@@ -1,0 +1,228 @@
+
+\section{Introduction}
+Let us start by noting the following quotes from famous programmers:
+ \begin{quote}
+{\it Let us change our traditional attitude to the construction of programs. Instead of imagining that our main task is to instruct a computer what to do, let us concentrate rather on explaining to human beings what we want a computer to do. The practitioner of literate programming can be regarded as an essayist, whose main concern is with exposition and excellence of style.}
+\end{quote}
+    - Donald E Knuth, in {\em Literate Programming} \cite{Knuth84literateprogramming}
+\begin{quote}
+{\it In the last 40 years we have written billions of lines of code that will keep programmers employed for trillions of man hours in the next few thousand years to clean up the mess we have made. All that stuff we wrote years ago, you know, these poor sods will be scratching their heads and going "What the hell does this stuff do?" right?  And it's terrible}
+\end{quote}
+    - Joe Armstrong, in his talk titled {\em "The Mess We're In"} \cite{theMessWeAreIn}
+ \begin{quote}
+{\it Programs are written for people to read, and only incidentally for machines to execute.}
+\end{quote}
+- Harold Abelson, in {\em Structure and Interpretation of Computer Programs} \cite{Abelson:1996:SIC:547755} \\\\
+Management and mitigation of code complexity is crucial to the sustenance of large long-lived software products. This goal is approached from many directions, some of which are listed below: 
+\begin{itemize}
+\item Separation of concerns (e.g. modularisation, layering, abstraction, etc.)
+\item Language imposed constraints (e.g. type safety, functional programming, variable immutability etc.)
+\item Documentation formalisms (e.g. UML)
+\item Shared vocabulary of design patterns, algorithms, and idioms
+\item Coding standards
+\item Code reviews
+\end{itemize}
+However diverse these directions and approaches might seem on the surface, deep down they have a central theme - that of making the code easier to understand. Ease of modification, maintenance, and extension follows as a result of ease of understanding. Programmers often talk about the notion of {\em beautiful} code, but any such subjective beauty when not strongly correlated to the objective notion of {\em cognitive ease} ends up making the code hard to maintain.\\ 
+Knuth's literate programming \cite{Knuth84literateprogramming} idea approaches this objective by documenting the progression of the development in an order that is most conducive to human understanding. A literate program is a combination of code and documentation that compiles into machine executable code as well into a richly formatted text that may be published as a book or used as a reference. Many notable programs and books have been written using this approach (e.g \cite{Fraser:1995:RCC:555424}, in which the authors note that the book not only describes the implementation of {\tt lcc} (a C compiler), it {\em is} the implementation. Literate programming, for all its beautiful outcomes, did not really catch on, perhaps due to short-term commercial pressures taking priority over long term maintainability in the software industry. Here we introduce an alternative approach that has some aspects in common with literate programming, but can potentially be a better fit with mainstream programming practice because of its incremental approach - in that its adoption doesn't need a big change in the practice, and the adoption level can vary continuously from zero to full-blown adoption. The approach is called {\em rich programming} (RP) - i.e. programming with rich-text. Here we use the term {\em rich text} in a broad sense in that it allows beautiful text formatting (using fonts, colours, underlines, highlighting, hyper-links, etc.) along with multimedia (images, audio, video etc.).\\
+Rich text is more conducive to human perusal due to the availability of additional visual cues and options of interactivity. So it is a common practice to have additional richer material describing the code - in which parts of the code is excerpted and presented along with diagrams and multimedia. For example, the photo in figure \ref{fig:guy_steele} is taken from a google tech-talk video, in which Guy L Steele is presenting some code, and note how he uses highlighting to emphasize some salient lines. So we asked ourselves - wouldn't it be nice if the coding itself could generally be done in a rich text environment, where one could highlight, annotate, hyperlink, and so on to make the code easier to understand?
+\begin{figure}
+\centering
+\includegraphics[width=\linewidth]{pics/guy_steele}
+\caption{Guy L Steele showing highlighted code}
+\label{fig:guy_steele}
+\end{figure}
+ 
+To explore that possibilty, we developed a new kind of text editor (which we named the {\em Spectral Editor}) that can make programming more fun and programs easier to read. It is a WYSWYG tool that allows you to edit rich text in the said format while automatically maintaining the underlying plain-text file. 
+The central idea of this editor is a marriage between rich text and plain text formats which brings about the best of both worlds. It begets the maintainability merits of plain text (e.g. simplicity of automatic merging, concatenation, and version management) alongside the visual appeal of rich text (e.g. fonts, color, graphics, etc.).  The editor is built around a file format that represents rich text in a way that preserves line-to-line correspondence with the plain text content. The {\em rich text view} would incorporate pictures, notes, audio, video etc. to enrich the programming and program comprehension experience, while the corresponding plain text source code is preserved all along with an intuitive mapping between the plain and the rich text. The video in  \cite{spectralQuickTour1} gives a quick tour of the basic features of spectral.\\
+This work arguably belongs in the body of literature on {\em program comprehension}. Readers looking for a broader survey on precursor work are advised to consult publications made in the annual International Conference on Program Comprehension - ICPC. The papers published in that conference are behind pay-walls, but some  precursor works that could be found on public-access sites are \cite{Dunsmore98comprehensionand}, \cite{Anderson01softwareinspection}, \cite{vonMayrhauser:1995:PCD:619000.620287} and \cite{Storey:2006:TTR:1147798.1147829}. Despite the substantial literature on program comprehension, its toolkit continues to be the (i) debugger, (ii) the profiler, and (iii) log files, driven by deep and preferably uninterrupted thinking, assisted by a pencil and scratchpad. Figure \ref{fig:programmer_interrupted} illustrates this activity in a light vein. The proposed rich text editor aims at augmenting this toolkit, by allowing programmers to accumulate explanations, annotations, and diagrams on the code text to keep the additional information in context. The following sections delve into the details of this tool.
+\begin{figure}
+\centering
+\includegraphics[width=0.99\linewidth]{pics/programmer_interrupted}
+\caption{Cartoon depiction of the program comprehension process}
+\label{fig:programmer_interrupted}
+\end{figure}
+\section{The Rich Text File Fromat}\label{sec:richTextFileFormat}
+The proposed rich text file format is a textual sequence of records, each record identified by its type followed by its details. The record type descriptor tells as to what kind of record is represented by the details that follow - i.e. it tells whether it is a text record, whether it is an image record, an audio/visual record, a span record, and so on. A text record's type descriptor is the letter \verb|T|, which is followed by the text itself. The type descriptors and the detail blocks are mutually separated by white-space, as are the records. The blocks are enclosed by braces where such delimiting is required due to internal white-space within the block. Alternately spaces in a block can be escaped using a backslash. Nothing out of the ordinary so far, but here is the crux - {\em the only blocks that can have a new-line in them are text details, and every new-line in a text detail block corresponds to a new-line in the underlying plain text}. This requirement, in itself, ensures that there is a line-to-line correspondence between the rich-text and its plain text equivalent. The font and colours are described by spans. Spans are regions of text enclosed by records of type span-start (given by the type descriptor \verb|S|) and span-end (given by the type descriptor \verb|/S|). The detail block for a span record is a name, whose properties may be described in a property (\verb|P|) record. There are record types for images, multimedia files, and so on. New record types can be introduced without getting in the way of existing record types, because all we need to take off on the new type's meaning is a unique type identifier symbol. Figure \ref{fig:spectral_format_sample} presents the content of a sample rich text file, which when rendered by spectral would look like what is shown in Figure \ref{fig:visual_rendering_of_sample}.
+\begin{figure}
+\centering
+\includegraphics[width=\linewidth]{pics/spectral_format_sample}
+\caption{Sample of Spectral rich text file}
+\label{fig:spectral_format_sample}
+\end{figure}
+
+\begin{figure}
+\centering
+\includegraphics[width=\linewidth]{pics/visual_rendering_of_sample}
+\caption{Visual rendering of the rich text given in Figure \ref{fig:spectral_format_sample}}
+\label{fig:visual_rendering_of_sample}
+\end{figure}
+
+\begin{figure}
+\centering
+\includegraphics[width=\linewidth]{pics/spectral_format_sample_colored}
+\caption{Annotated version of the text in Figure \ref{fig:spectral_format_sample}}
+\label{fig:spectral_format_sample_colored}
+\end{figure}
+
+Figure \ref{fig:spectral_format_sample_colored} shows the text content of figure \ref{fig:spectral_format_sample} with some color annotations. The yellow highlighted boldfaced characters in figure \ref{fig:spectral_format_sample_colored} represent record type descriptors. The first one among them is a \verb|P| or property type descriptor, followed by its details - i.e. the red-highlighted part - that describes the properties of a span called \verb|"h1"| (this span is subsequently used for the title text). The details say that the font for the \verb|"h1"| spans would be boldfaced \verb|"Cambria"|, of size 14, and teal in color. The first text block (i.e. one preceded by the type descriptor \verb|T|) contains the text \verb|"This is the Title"|. It is surrounded by the span blocks \verb|"S h1"| and \verb|"/S h1"| meaning that the font and colour properties of the \verb|"h1"| span applies to that text. There are some pre-defined span tags (e.g. \verb|bg_yellow| and \verb|bg_turquoise| in this example) named after the background color that applies to their spanned text.\\
+ A user of the editor does not need to deal with the above details since the editor presents a what-you-see-is-what-you-get (WYSWYG) interface. One can simply open a text file (let's say a source code file named \verb|"main.cpp"|) on this editor, and add value to it using color, fonts, graphics, audio, etc. Each time the file is saved, the editor will save the plain-text changes to the original file (\verb|"main.cpp"|) and the rich text to a file named by appending \verb|".hlt"| to the original file's name, which in this case will be \verb|"main.cpp.hlt"|. If one subsequently changes the original file using some other editor, the \verb|".hlt"| file will go out of sync with the original text but the next time it is  opened on spectral, the change will be merged into the rich text. The merged regions of the text will be highlighted with a special background and a helpful merge report will be displayed in a pop-up window. The rich-text merge report would include all the pre-existing content that got modified or deleted due to the merge, and if required these may be copied and pasted back to the editor window.  If we store \verb|".hlt"| files in a source control system (e.g. svn, git, perforce, etc.), and if merge conflict markers are introduced by a merge from concurrent changes to the same file, the markers will not corrupt the file. Instead the conflict markers will get superposed into the rich-text, within a text block. This is a slight deviation from the file format described above. The handling of conflict markers may be seen as an additional pre-processing that scans the files for conflict markers and convert them into text records that comply with the format described earlier. If the conflict block happens to have some graphics in it, the graphics will also be displayed as shown in figure \ref{fig:merge_conflict_marker}.
+ 
+\begin{figure}
+\centering
+\includegraphics[width=\linewidth]{pics/merge_conflict_marker}
+\caption{Merge conflict markers displayed on Spectral}
+\label{fig:merge_conflict_marker}
+\end{figure}
+
+Concatenation of two such rich text files would not corrupt the file, and result in the naturally expected concatenation - one that preserves the rich text markup and graphics while concatenating the textual content. It is also possible to make the \verb|hlt| format the primary code format in a project where Makefile rules are used to extract the source code files from \verb|hlt| files before further compilation. The \verb|hlt| format is so simple that a mere five line script in a common scripting language can serve as the plain text extraction tool.
+
+\section{A Richer Programming Environment}
+The rich text editor concept consists of the following relatively orthogonal ideas built around the aforementioned rich text format:
+\begin{itemize}
+\item {\bf Richer program text -} fonts, colors, highlights, images, audio, etc.
+\item {\bf Richer search -} regular expression search within notes, within selection, in the vicinity of listed locations, with left/right context, and so on.
+\item {\bf Richer selection -} rectangular selection, and selecting multiple regions of various shapes.
+\item {\bf Richer insertion -} multiple insertion cursors.
+\item {\bf Richer find/replace -} computed replace, replace in selection, replace in the vicinity of listed locations.
+\item {\bf Richer tracing -} integrating tracing, profiling, and coverage analysis, and pattern analysis in traces. 
+\end{itemize}
+We shall present the details of the above ideas in the following subsections : 
+\subsection {Richer Program Text}
+The spectral format supports images, audio, video, notes, hyperlinks, and references to other files, which in turn can help produce value-added code that is cross referenced with other bits of code, data, and multimedia. There are many possible creative uses of these features. For example, one might want to use spectral to record audio clips during a code walk-through or review meeting. The audio so recorded would be attached with the current cursor/caret position when the record button is clicked, thereby keeping it in the context of the code that was being discussed. \\
+Notes i.e. textual annotations that don't result in change to the underlying source code or plain text files may be similarly attached with code locations. One use of notes is to store dead code. Sometimes people comment out dead code just in case they need to refer to them later. This is arguably a bad practice because it takes up screen real-estate rendering the alive code harder to read. Of course deleting the dead-code is better (because after all the source control system would have the old versions), but if it actually becomes necessary to consult dead code, the existing tools don't really offer a good way of fishing out deleted code. It seems to be a good solution to tuck away dead-code into notes while adding a special keyword (say "dead-code") to notes that contain dead code. That way it would be easier to search for them later.\\
+As an application of highlights, one can define commenting standards with highlight colour codes. For example, green highlighted comments might be targeted at new recruits who don't know much about the code-base yet, yellow comments might be for assumptions and requirements, red comments might be for caveats, purple might be used for describing the purpose, and so on.\\
+The spectral editor window has a set of widgets to select a highlighter (which is defined by a background color or foreground colour, or font, or a combination thereof). Once a highlighter is selected, one can apply the highlight on a text region using the usual text selection method, or one can double-click a word and apply the same highlight on all occurrences of that word. One can also pre-select some text and apply the highlight by a button-click or use a set of regular expressions to apply highlights.  When no highlighter is chosen, double clicking on words (for the default binding of double-click that is) applies a randomly chosen background color to all occurrences of the same word. It might seem frivolous at first glance but the act of highlighting significantly enhances the speed of comprehension, since the reader can identify all occurances of individual symbols using the more conspicuous visual cue of color (rather than actually reading through the text). Figure \ref{fig:color_patterns} shows some glimpses of code on spectral editor with highlights applied using a few double-clicks. During the early stages of program comprehension it is useful to observe how some salient symbols in the code are interacting. This sort of observation is expedited by the colorful highlights. Dyslexic programmers can greatly benefit from this feature as it reduces the {\em reading} effort.\\
+\begin{figure}
+\centering
+\includegraphics[width=1\linewidth]{pics/color_patterns}
+\caption{Editor views with highlighted salient symbols}
+\label{fig:color_patterns}
+\end{figure}
+{\em An example of use:}  Suppose there is a method that computes a computationally expensive mathematical function of several variables and its gradient (i.e. the grad or $\nabla$). This is the sort of method that gets passed to equation solver or optimisation routines. Let's say that our job is to slice the method into two methods - one that evaluates just the function and the other for just the gradient. The function value and the gradient have a number of common sub-expressions that are computed and stored in certain variables for shared use. There are also sub-expressions and variables that contribute exclusively to either the function value or to the gradient.  In order to do the slicing, we need to visually distinguish between these three categories. When we choose a highlighter and double-click on the variables used on the RHS of the assignmentsthat assign to the gradient, we highlight the variables that feed into the gradient. Where these variables are on the LHS of an assignment, we could double-click on the variables used in the RHS, and repeat this process until we reach a closure (i.e. no new variable are on the LHS of an assignment whose RHS hasn't been thoroughly highlighted) . Next we choose another highlighter with settings that don't fully override the previous highlighter (e.g. the previous highlighter might be all about background color and the new highlighter might be about foreground color or font). Now we could carry out the aforementioned procedure (i.e. highlight till you reach closure) starting with the assignments to the function value. At the end of this whole process, the variables contributing to {\em both} the gradient and the function value would have {\em both} the highlights. Likewise the initially chosen highlighter would show the variables that exclusively contribute to the gradient and the subsequently chosen one would show the variables exclusively contributing to the function value. Thus it would become very easy to visually distinguish the three categories. 
+\subsection{Richer Search}
+It seems efficacious to take advantage of the rich text using an enhanced search functionality. The following sub-sections describe the features developed to that effect.
+\subsubsection{Multiple {\em always-present} search widgets and commands}\label{sec:search_widgets}
+Search is one of the frequently used actions during the program comprehension process. So it can enhance productivity if several search boxes are always present on the editor screen (rather than a single search box that pops up as a modal dialog in most other editors). Spectral's top bar has as many as 6 search boxes, one under each highlighter widget. This helps the user to simultaneously search for multiple patterns and highlight them differently. There is a {\em multiple pattern search} feature where one can specify multiple patterns which are searched and the result reported in the order of occurrence. It also displays an abbreviated result string where each pattern from the pattern set is assigned a single letter and occurrences listed as a sequence of these letters. These letters are hyperlinks, so on the one hand one could mouse-click on them to jump to the actual occurrence, and on the other hand one could search for patterns in them. 
+{\em An example of use:} Say we are looking at a program trace on spectral, and we are interested in knowing how often two points of code are hit within a certain scope. In this case 4 patterns are of interest - the two code points of interest, the entry to the said scope and the exit from it. We would have to identify these 4 patterns of text and invoke a multi-pattern search with them. In response, spectral will, alongside search result hyperlinks, assign 4 abbreviation symbols (say \verb|a|, \verb|b|, \verb|c|, and \verb|d|) to these patterns and show a string made of \verb|a|, \verb|b|, \verb|c|, and \verb|d| in the order of occurrence. By the way, these letters are stable hyperlinks - i.e. won't go stale if additional text or lines are inserted in the editor. Once the string is produced, one can search for patterns of interest within that string. For example we could search for 
+\verb|c[^ac]*([^ac]*a[^ac]*a[^ac]*)*[^ac]*a[^ac]*b| to find cases for which the code point \verb|b| is hit after an odd number of hits to \verb|a| on entering the scope \verb|c|. In a string segment
+\texttt{...caabdcaabaabaaabaaabd...} it would match \verb|caabaabaaab|. \\
+Similarly, if the objective is to find a scope in which a or b is hit the most number of times, one could invoke the search command \verb|match_longest c[ab]+d|. After a match is found on the abbreviated representation of the patterns, one can jump to the actual occurrences in the trace text since the abbreviated letters are stable hyperlinks to the actual occurrences.\\
+It may be argued that one can produce a regex in terms of the original patterns to achieve the same effect but such regular expressions may become very long and unwieldy. The proposed approach breaks the task into two logically disparate stages and thus helps to mitigate its complexity, and it takes advantage of the hyperlinks feature of spectral's rich text.
+\subsubsection{Support for multi-attribute search indexes} 
+During program comprehension process it is common to ask questions of the following kind:
+\begin{itemize}
+\item What functions take this type as argument? How about the ones that take it as non-const reference?
+\item What are the subclasses of this class?
+\item What are the functions that return this type?
+\item What are the "workhorse" functions in this module (i.e. longer than a certain specified length)?
+\item Which functions use this symbol within its body?
+\item Which functions insert into this table? Which ones update this table?
+\item Which functions consult these tables but don't modify them?
+\item What tables are modified by the methods of this class?
+\item Which functions are not hit by the test-suite?
+\item Which classes are defined under a specified directory or a set of directories?
+\end{itemize}
+Spectral supports querying tables made for answering such queries. 
+\subsubsection{Search by proximity}
+Spectral allows us to set proximity filters while searching for patterns. Such filtered search is based on a listing of code locations (which in turn could be compiler errors, warnings, previous search results and so on). In addition to a listing of locations, one has to specify the extent of proximity for the filter, which is represented by two numbers $n_1$ and $n_2$ (which can be positive or negative). For each listed location $L$, the filtered search will be carried out in the line range [$L+n_1$,$L+n_2$].  One can also choose to do pattern substitution  (i.e. replace) on such filtered search.
+\subsubsection{Search patterns with additional constraints}
+Section \ref{sec:search_widgets} briefly mentioned the \verb|match_longest <regex>| command. It finds the longest string matching the given regular expression. Likewise there is its counterpart \verb|match_shortest <regex>|. Similar is the command: 
+\begin{verbatim}
+match_length_range <regex> <shortest_length> <longest_length>
+\end{verbatim} 
+that specifies the length range for the match. These commands take an additional optional argument representing a transformer expression, which, when specified, transforms the match, and the length used by the filter is the length of the transformed string. These features come particularly handy for analysis and comprehension of program trace.\\
+The \verb|match_with_context <regex> <left> <right>| command specifies regular expressions for left and right context. A match won't be accepted by this method unless the beginning and end of the match satisfies the left and right context expressions. This begets some additional matching power which can help in some situations.
+\subsubsection{Searching notes}
+The notes are meant to contain annotations added for various reasons, accumulated over an extended period, perhaps the entire life-cycle. It is advisable to have an agreed convention or standard about putting some metadata on the note. For example, each note might start with a heading line, starting with the text "\verb|heading:|" followed by a descriptive text, something like \verb|"heading:Dave's handover"|, \verb|"heading:Weekly code walkthrough 2016-12-23"|, \verb|"heading:Dead code"| etc. In addition there could be an author line starting with the word "\verb|author:|". Spectral has widgets for searching in notes for the current file, and a command called "\verb|grepnotes|" for regular expression search within notes, recursively within a directory tree. 
+\subsection{Richer Text Replace}
+The text replacement functionality of spectral builds on the aforementioned search filters (i.e. left/right context filters, proximity filters, selection filters) and supports a powerful feature called {\em computed replacement}. It means that the replacement text in the {\em find-replace} operation can be produced dynamically (i.e. can be a function of the match, or maybe a number incremented at each match, maybe a random string, a GUID etc.). 
+This can have many uses in en masse transformations and rewriting. Following is an application of this feature that helps with program comprehension - that of instrumented tracing. Since this is quite an elaborate arrangement, we dedicate a section to it rather than including it within the current section.
+
+\subsection{Richer Tracing}
+Analysing program trace is a key method of investigating the runtime behavior of a program. Some programmers use the debugger as their primary tool for such investigations, while others use trace analysis. In our experience, especially for heavily multi-threaded programs, trace analysis is a faster and more reliable method of investigation than debugging. The {\em computed replace} feature helps with tracing by instrumenting the source files in a way that it associates a unique id or number with every {\em branching point} or {\em point of interest} in the source code. The instrumentation so added is just a call to a function or macro, called with the unique id as argument. Let us call these unique ids the {\em location identifiers}, as it is unique to the location in code. This function or macro can do a number of things at run-time to assist us with program comprehenssion.
+Firstly it can write the id to the trace stream, indicating that the instrumented location has been hit. It can also update a map indexed by the current context and location id, so that it records a hit-count for that location within a given context. The current context could be an identifier for the current test, if it is a test run, or it could be an id for the dataset that is being currently processed, or it could just be a constant default if no such distinction is needed. We use a scope oriented instrumentation for C and C++ since these languages allow detection of scope-exit. In C++ the RAII mechanism (i.e. destructor of an automatic variable) helps detect scope exit, and in C the \verb|__cleanup__| attribute does the same. So for each scope, the instrumentation code ends up calling a scope entry handler and a scope exit handler and passes the location id to them. 
+Following is the pseudocode for such scope entry and exit handlers:
+\begin{verbatim}
+function scope_entry(location_id)
+{
+    lock_the_global_mutex();
+    context_id = get_current_context_id(); 
+    thread_id = get_current_thread_id();
+    increment scope_depth[thread_id] by 1;
+    write_to_trace('E',thread_id, scope_depth[thread_id], location_id);
+    increment hit_count[context_id, location_id] by 1;
+    unlock_the_global_mutex();
+}
+function scope_exit(location_id as argument)
+{
+    lock_the_global_mutex();
+    thread_id = get_current_thread_id();   
+    write_to_trace('X',thread_id, scope_depth[thread_id], location_id);
+    decrement scope_depth[thread_id] by 1;
+    unlock_the_global_mutex();
+}
+\end{verbatim}
+In the above pseudocode there are two maps (or dictionaries) - (i) \verb|scope_depth|, which is indexed by \verb|thread_id|, and (ii) \verb|hit_count| which is indexed by the pair \verb|<context_id,location_id>|. The \verb|scope_depth| map keeps track of the current stack frame depth, whereas \verb|hit_count| keeps track of the number of times a given \verb|location_id| is hit within a given \verb|context|.
+The addition in the trace file for a scope entry is the quadruple \begin{verbatim}
+<'E', thread_id, scope_depth, location_id> \end{verbatim}, and that for a scope exit is the quadruple\\
+ \verb|<'X', thread_id, scope_depth, location_id>|. A time-stamp may also be included for completeness, if that is not too expensive. Such a trace contains enough information to reconstruct the scope stack (which is a superset of the function-call stack) at any point in the trace. For a particular trace format (whose description is not included in this article), one could load the trace file on spectral and check the backtrace at any point of the trace. A particular binding of mouse double-click (selectable from the options menu), allows the user to show the source code location corresponding to the location id written on the trace file. A single mouse-click on the back-trace also shows the actual source file location.\\
+The \verb|hit_count| map shown above keeps a record of the number of time each instrumented location was hit within given contexts. This map can be used to automatically annotate the source code with such information. We have written a little program that loads the \verb|hit_count| data after a session, and substitutes the instrumented calls in the source file with an annotation containing the tuple \verb|<location_id, context_count, hit_count>|. Such an annotated source file is very useful for assessing unit test coverage as the code gets thoroughly annotated with hit counts. Figure \ref{fig:hitcount_annotation} shows such an annotated code as displayed on spectral.
+\begin{figure}
+\centering
+\includegraphics[width=\linewidth]{pics/hitcount_annotation}
+\caption{Source code annotated with hit counts}
+\label{fig:hitcount_annotation}
+\end{figure}
+  It is easy to do a reverse-lookup on the contexts based on context id. For example, if each individual context is a unit test, spectral allows the user to list the unit test names that had hit a specified instrumented location, thanks to the \verb|hit_count| table.
+\subsection{Richer Selection and Insertion}
+The selected text serves as operand for a number of operations in Spectral, not just cut, copy and delete. Besides supporting column selection mode, spectral allows a highlight to be converted into selection. The conversion from highlight to selection makes way for having multiple selections at the same time. Many commands apply its action on the selected region. Following are a few examples:
+\begin{itemize}
+\item When a selection exists, find+replace commands will apply the substitutions only in the selected regions.
+\item The \verb|uc| and \verb|lc| commands will turn the selection to upper case and lower case respectively. 
+\item The menu "Hyperlink to Selection" on a highlighter will hyperlink the corresponding highlighted text to the selected region.
+\item The menu "Copy to HTML Clipboard" copies the selected region into html formatted clipboard (used for transferring formatted text from spectral to office tools like MS Word or Outlook) 
+\item The left-edge of a rectangular selection is used as {\em multiple insertion} cursor.
+\item On pressing Ctrl+r on spectral, the text-to-speech reader feature reads aloud the selected text. 
+\end{itemize}
+\subsection{Commands and Scripting}
+The editor is scriptable in Tcl \cite{tclbook2010}. There is a plugin loader architecture whereby users can add new functionality to the editor. The users can easily add new commands, new menus, new language syntax handlers, new key bindings and so on. The full Tcl 8.6 language is available along with the commands added by spectral. Tcl is a homoiconic language, and it follows the paradigm "everything is a string", in the same way that "everything is a list" in Emacs lisp. This property allows for a certain succinctness or laconicness in its syntax that many programmers find very appealing. 
+\subsection{Compatibility with Other Systems}
+Our editor of choice has been \verb|Vi| ({\em gvim} really), which meant a number of \verb|Vi| reflexes have become second nature to us. In order not to miss them on spectral, we have added many of the commonly used \verb|Vi| key bindings. Here are a few examples that \verb|Vi| users will find familiar.
+\begin{itemize}
+\item Esc takes focus to the command prompt.
+\item The \verb|:w| command saves the file.
+\item The \verb|:!<command>| command runs an external command.
+\item \verb|/<regex>| searches for the regex.
+\item \verb|yy| copies the current line (to clipboard), likewise \verb|10yy| copies 10 lines, and so on. Please note that the copy operation copies the rich text with graphics fonts and all, not just the plain text.
+\item \verb|dd| deletes the current line, \verb|10dd| deletes 10 lines, and so on.
+\item \verb|dw| deletes the current word, \verb|yw| copies the current word.
+\item \verb|:%s <regex> <replacement>| does regex substitution in the entire file, \verb|:10,25s <regex> <replacement>| does the substitution between lines 10 and 25. \verb|:10s <regex> <replacement>| would do the substitution in 10 lines starting with the current.
+\item \verb|p| pastes from clipboard.
+\item \verb|:q| quits the editor, \verb|:wq| saves and quits.
+\end{itemize}
+Not all vim commands have been implemented, only the ones that the authors missed the most. Some commands behave differently. For example, \verb|dw| (and \verb|yw|) deletes (copies) the full word no matter where the cursor is within the word, not just the trailing part. This behavior seemed more convenient as it doesn't require the user to take the cursor precisely to the beginning to delete/copy the whole word. The substitute command syntax is also slightly different (in that it uses space and not slash as separator, and if space is required within the expressions the expressions can be enclosed in brace). This particular difference was chosen for ease of implementation (i.e. avoid wrestling) in Tcl. It doesn't seem to cause any inconvenience because the muscle-memory reflex attenuates out by the time the first couple of characters are typed. Since concious thinking takes over towards writing the expressions, it becomes easy to see that we are not actually on gvim and space separation is required here. The video in \cite{usingViCommandInSpectral} presents a demonstration of the \verb|Vi| bindings.\\
+Another word on compatibility is that the MS windows version of spectral supports an HTML formatted clipboard that allows transfer of spectral's rich text to office tools like MS word and outlook.
+\subsection{Richer Static Assertions and Macro Expansion}
+Spectral has a built-in static assertion checker and macro expander functionality that can help with reducing errors and enhancing productivity. These macro expansion and assertion scripts are embedded in comments in a fairly language independent manner (i.e. spectral doesn't care if the comments start with \#, ;, \%, //,etc.). When the macro expansion (\verb|macexp|) or assertion checker (\verb|ascheck|) commands are invoked, spectral looks for these definitions within the text and carries out the expansion and checking. The assertions are about the code text and there are many situations in which such assertions make sense. Suppose you are writing a complex mathematical code in which you know that there is a symmetry between coordinate directions (\verb|x|, \verb|y| and \verb|z|). In that case you could assert that within the relevant region of code the number of occurrences of \verb|x|, \verb|y| and \verb|z| should be equal. Spectral would not only report if there is a violation of the equality, it would show run-length sequences of symbols, so that the likely location of error is easily pinpointed. Assertions could be about interleaving/alternation patterns of mutually conjugate symbols (e.g. open-vs-close, beginTransact-vs-endTransaction etc.), or about prohibited patterns (e.g. you might want to assert that some symbols are not used in a given region). The assertions not only allow for checking for errors, they convey additional information to the reader in program comprehension stage. \\
+The macro expander also finds out definitions and calls within comments and carries out the expansion. It supports a number of neat things like variable number of arguments, symbolic permutation/combination generator, string interpolation etc. When invoked for a file, spectral cleans up previous expansions and generates new ones to replace them. The expanded code is clearly marked to avoid inadvertent manual modification.\\
+Both the checker and the macro expander provide a declarative interface but if needed the entire Tcl 8.6 language is available for unboundedly powerful checks and expansions. 
+\clearpage
+\section{Conclusion and Future Work}
+We obtained some feedback by presenting the idea on the social bookmarking forum called {\em reddit}. Some were outright discouraging, like the following :
+\begin{quotation}
+{\em "it sounds like you are brand new to software development. Nobody will buy this you moron holy shit. Why did you even waste your time on this.??????"}
+\end{quotation}
+While the others were rather encouraging, like the following : 
+\begin{quotation}
+{\em “Ignore the haters – I love seeing stuff like this. How we write code has pretty much stagnated for decades so it’s nice to see new and creative approaches to decade-old pain points.”}
+\end{quotation}
+\begin{quotation}
+{\em “I like the concept, its similar to some of the crazy ideas in TempleOS, but It’s too far removed from normal documentation to work. I imagine this software being the bane of my life when I go to contribute to a project and find that I can only read the documentation with a proprietary third party editor I never wanted in the first place that I now have to pay for just so I can understand the code.”}
+\end{quotation}
+\begin{quotation}
+{\em “Sounds like a project a lot of Tcl users would be interested in if it could be used for Tcl code writing as well as plugin hacking.”}
+\end{quotation}
+We believe the backlash on reddit happened because we had tried to position spectral as a programming editor (i.e. not as a niche tool for code annotation and comprehension). Programmers tend to be quite religious about editors \cite{editorWar}, but if we position spectral as a special-purpose tool for program comprehension, it might not seem as repulsive. After all, the cognitive ease that colorful highlighting provides is undeniable. We find it a delight to use even well after the initial elation we felt about the file-format idea has died out. A few colleagues and friends who have used the editor have given us encouraging feedback. \\
+Since all the advantages of plain text is retained in the spectral rich text format (due to the line-to-line correspondence with plain text, as described in section \ref{sec:richTextFileFormat}), there is no reason why rich text programming can't go main-stream. After all, it doesn't force anything new, only adds some extra features that can be useful sometimes.\\
+We plan to devote future work on the user manual and external tool integrations with spectral. The first three in the pipeline are (i) diff-merge integration, (ii) the GNU debugger (debugger) using the GDB/MI protocol, and (iii) some LLVM/Clang tooling integration. The existing command line diff/merge tools suffice for the spectral format because of the line-to-line correspondence. The new development merely involves showing the difference in rich-text mode. We made an early prototype based on the {\em tkdiff} tool, as demonstrated in \cite{tkdiffSpectral}. 
+

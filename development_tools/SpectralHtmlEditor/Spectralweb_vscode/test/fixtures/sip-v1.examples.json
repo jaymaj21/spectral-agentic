@@ -1,0 +1,908 @@
+[
+  {
+    "request": {
+      "v": 1,
+      "id": "hello-1",
+      "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "op": "hello"
+    },
+    "response": {
+      "v": 1,
+      "id": "hello-1",
+      "op": "hello",
+      "ok": true,
+      "result": {
+        "doc": "d_kdtree_01",
+        "revision": "r_104",
+        "name": "kdtree.js",
+        "grants": [
+          "rich.insert",
+          "source.insert",
+          "source.read",
+          "anchors.read",
+          "asset.stage",
+          "document.save"
+        ],
+        "payloadKinds": [
+          "source",
+          "note",
+          "styled-text",
+          "rich-html",
+          "svg",
+          "media",
+          "link"
+        ],
+        "positionKinds": [
+          "source",
+          "source-byte",
+          "editor-edge",
+          "element",
+          "point",
+          "rich-text",
+          "index"
+        ],
+        "indexSpaces": [
+          "source",
+          "editor"
+        ],
+        "limits": {
+          "frameBytes": 1048576,
+          "assetBytes": 67108864,
+          "sessionAssetBytes": 134217728
+        }
+      }
+    }
+  },
+  {
+    "request": {
+      "v": 1,
+      "id": "inspect-1",
+      "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "op": "inspect",
+      "doc": "d_kdtree_01",
+      "view": "anchors",
+      "limit": 50
+    },
+    "response": {
+      "v": 1,
+      "id": "inspect-1",
+      "op": "inspect",
+      "ok": true,
+      "result": {
+        "doc": "d_kdtree_01",
+        "revision": "r_104",
+        "view": "anchors",
+        "anchors": [
+          {
+            "handle": "p_caret_104",
+            "kind": "caret"
+          },
+          {
+            "handle": "p_part_end_104",
+            "kind": "element",
+            "elementId": "kd-partition",
+            "at": "after",
+            "preview": "Partition diagram"
+          },
+          {
+            "handle": "p_label_104",
+            "kind": "rich-text",
+            "elementId": "kd-points",
+            "at": "text-offset",
+            "offset": 5,
+            "textNode": "node_kd_label_104",
+            "length": 42
+          }
+        ]
+      }
+    }
+  },
+  {
+    "request": {
+      "v": 1,
+      "id": "inspect-2",
+      "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "op": "inspect",
+      "doc": "d_kdtree_01",
+      "view": "source",
+      "limit": 20
+    },
+    "response": {
+      "v": 1,
+      "id": "inspect-2",
+      "op": "inspect",
+      "ok": true,
+      "result": {
+        "doc": "d_kdtree_01",
+        "revision": "r_104",
+        "view": "source",
+        "startLine": 1,
+        "startColumn": 0,
+        "startByte": 0,
+        "text": "class node {\r\n constructor(coords) {\r\n",
+        "encoding": "utf-8",
+        "indexUnit": "unicode-scalar",
+        "nextCursor": "cursor_1_104"
+      }
+    }
+  },
+  {
+    "request": {
+      "v": 1,
+      "id": "insert-note",
+      "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "op": "insert",
+      "doc": "d_kdtree_01",
+      "baseRevision": "r_104",
+      "items": [
+        {
+          "target": {
+            "kind": "source",
+            "line": 12,
+            "column": 4,
+            "affinity": "after-rich"
+          },
+          "payload": {
+            "kind": "note",
+            "text": "The invariant: points stay on their designated side of the split.",
+            "id": "ai-invariant"
+          }
+        }
+      ]
+    },
+    "response": {
+      "v": 1,
+      "id": "insert-note",
+      "op": "insert",
+      "ok": true,
+      "result": {
+        "doc": "d_kdtree_01",
+        "revision": "r_105",
+        "applied": 1,
+        "sourceBytesAdded": 0,
+        "richItemsAdded": 1,
+        "insertedIds": [
+          "ai-invariant"
+        ],
+        "saveRequested": false,
+        "sourceChanged": false
+      }
+    }
+  },
+  {
+    "request": {
+      "v": 1,
+      "id": "insert-diagrams",
+      "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "op": "insert",
+      "doc": "d_kdtree_01",
+      "baseRevision": "r_105",
+      "items": [
+        {
+          "target": {
+            "kind": "element",
+            "id": "kd-partition",
+            "at": "after"
+          },
+          "payload": {
+            "kind": "svg",
+            "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 24\"><path d=\"M 0 12 H 100\" stroke=\"#222222\"/><circle cx=\"50\" cy=\"12\" r=\"4\" fill=\"#00aaff\"/></svg>",
+            "alt": "A partition line and pivot",
+            "id": "ai-pivot"
+          }
+        },
+        {
+          "target": {
+            "kind": "editor-edge",
+            "at": "end"
+          },
+          "payload": {
+            "kind": "rich-html",
+            "html": "<section><h3>Review checklist</h3><ul><li>Check the split invariant.</li><li>Check the base case.</li></ul></section>",
+            "id": "ai-review"
+          }
+        }
+      ]
+    },
+    "response": {
+      "v": 1,
+      "id": "insert-diagrams",
+      "op": "insert",
+      "ok": true,
+      "result": {
+        "doc": "d_kdtree_01",
+        "revision": "r_106",
+        "applied": 2,
+        "sourceBytesAdded": 0,
+        "richItemsAdded": 2,
+        "insertedIds": [
+          "ai-pivot",
+          "ai-review"
+        ],
+        "saveRequested": false,
+        "sourceChanged": false
+      }
+    }
+  },
+  {
+    "request": {
+      "v": 1,
+      "id": "insert-code",
+      "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "op": "insert",
+      "doc": "d_kdtree_01",
+      "baseRevision": "r_106",
+      "items": [
+        {
+          "target": {
+            "kind": "source",
+            "line": 17,
+            "column": 0,
+            "affinity": "after-rich"
+          },
+          "payload": {
+            "kind": "source",
+            "text": "const pivot = 5;\n",
+            "eol": "document",
+            "decorations": [
+              {
+                "from": 0,
+                "to": 5,
+                "style": {
+                  "bold": true,
+                  "foreground": "#4455AA"
+                }
+              }
+            ],
+            "enrichments": [
+              {
+                "at": 16,
+                "content": {
+                  "kind": "note",
+                  "text": "An illustrative pivot value, not executable by the command server.",
+                  "id": "pivot-note"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "response": {
+      "v": 1,
+      "id": "insert-code",
+      "op": "insert",
+      "ok": true,
+      "result": {
+        "doc": "d_kdtree_01",
+        "revision": "r_107",
+        "applied": 1,
+        "sourceBytesAdded": 18,
+        "richItemsAdded": 1,
+        "insertedIds": [
+          "pivot-note"
+        ],
+        "saveRequested": false,
+        "sourceChanged": true
+      }
+    }
+  },
+  {
+    "request": {
+      "v": 1,
+      "id": "asset-1",
+      "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "op": "asset.begin",
+      "doc": "d_kdtree_01",
+      "mime": "text/plain",
+      "bytes": 13,
+      "sha256": "56a18b1250e0e353be20ef430bca94001d831693f494b8d5020ef60f350aad0d"
+    },
+    "response": {
+      "v": 1,
+      "id": "asset-1",
+      "op": "asset.begin",
+      "ok": true,
+      "result": {
+        "handle": "asset_q12",
+        "nextOffset": 0,
+        "expiresInSeconds": 600
+      }
+    }
+  },
+  {
+    "request": {
+      "v": 1,
+      "id": "asset-2",
+      "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "op": "asset.chunk",
+      "doc": "d_kdtree_01",
+      "handle": "asset_q12",
+      "offset": 0,
+      "base64": "cmV2aWV3IG5vdGVzCg=="
+    },
+    "response": {
+      "v": 1,
+      "id": "asset-2",
+      "op": "asset.chunk",
+      "ok": true,
+      "result": {
+        "handle": "asset_q12",
+        "nextOffset": 13
+      }
+    }
+  },
+  {
+    "request": {
+      "v": 1,
+      "id": "asset-3",
+      "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "op": "asset.seal",
+      "doc": "d_kdtree_01",
+      "handle": "asset_q12"
+    },
+    "response": {
+      "v": 1,
+      "id": "asset-3",
+      "op": "asset.seal",
+      "ok": true,
+      "result": {
+        "handle": "asset_q12",
+        "bytes": 13,
+        "sha256": "56a18b1250e0e353be20ef430bca94001d831693f494b8d5020ef60f350aad0d",
+        "mime": "text/plain"
+      }
+    }
+  },
+  {
+    "request": {
+      "v": 1,
+      "id": "insert-asset",
+      "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "op": "insert",
+      "doc": "d_kdtree_01",
+      "baseRevision": "r_107",
+      "items": [
+        {
+          "target": {
+            "kind": "editor-edge",
+            "at": "end"
+          },
+          "payload": {
+            "kind": "media",
+            "presentation": "attachment",
+            "asset": {
+              "kind": "staged",
+              "handle": "asset_q12"
+            },
+            "alt": "Review notes",
+            "filename": "review.txt",
+            "id": "ai-attachment"
+          }
+        }
+      ]
+    },
+    "response": {
+      "v": 1,
+      "id": "insert-asset",
+      "op": "insert",
+      "ok": true,
+      "result": {
+        "doc": "d_kdtree_01",
+        "revision": "r_108",
+        "applied": 1,
+        "sourceBytesAdded": 0,
+        "richItemsAdded": 1,
+        "insertedIds": [
+          "ai-attachment"
+        ],
+        "saveRequested": false,
+        "sourceChanged": false
+      }
+    }
+  },
+  {
+    "request": {
+      "v": 1,
+      "id": "stale-1",
+      "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "op": "insert",
+      "doc": "d_kdtree_01",
+      "baseRevision": "r_104",
+      "items": [
+        {
+          "target": {
+            "kind": "point",
+            "handle": "p_caret_104"
+          },
+          "payload": {
+            "kind": "note",
+            "text": "A stale request.",
+            "id": "stale-note"
+          }
+        }
+      ]
+    },
+    "response": {
+      "v": 1,
+      "id": "stale-1",
+      "op": "insert",
+      "ok": false,
+      "error": {
+        "code": "STALE_REVISION",
+        "message": "The document changed; inspect current positions before retrying.",
+        "retryable": false,
+        "currentRevision": "r_108"
+      }
+    }
+  },
+  {
+    "request": {
+      "v": 1,
+      "id": "unsafe-1",
+      "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "op": "insert",
+      "doc": "d_kdtree_01",
+      "baseRevision": "r_108",
+      "items": [
+        {
+          "target": {
+            "kind": "editor-edge",
+            "at": "end"
+          },
+          "payload": {
+            "kind": "rich-html",
+            "html": "<p onclick=\"alert(1)\">unsafe</p>"
+          }
+        }
+      ]
+    },
+    "response": {
+      "v": 1,
+      "id": "unsafe-1",
+      "op": "insert",
+      "ok": false,
+      "error": {
+        "code": "UNSAFE_CONTENT",
+        "message": "HTML event attributes are not permitted.",
+        "retryable": false,
+        "itemIndex": 0
+      }
+    }
+  },
+  {
+    "request": {
+      "v": 1,
+      "id": "inspect-3",
+      "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "op": "inspect",
+      "doc": "d_kdtree_01",
+      "view": "anchors",
+      "limit": 50
+    },
+    "response": {
+      "v": 1,
+      "id": "inspect-3",
+      "op": "inspect",
+      "ok": true,
+      "result": {
+        "doc": "d_kdtree_01",
+        "revision": "r_108",
+        "view": "anchors",
+        "anchors": [
+          {
+            "handle": "handle_label_108",
+            "kind": "rich-text",
+            "elementId": "ai-review",
+            "textNode": "node_review_text_108",
+            "length": 24
+          }
+        ]
+      }
+    }
+  },
+  {
+    "request": {
+      "v": 1,
+      "id": "insert-interior",
+      "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "op": "insert",
+      "doc": "d_kdtree_01",
+      "baseRevision": "r_108",
+      "items": [
+        {
+          "target": {
+            "kind": "rich-text",
+            "node": "node_review_text_108",
+            "offset": 5
+          },
+          "payload": {
+            "kind": "styled-text",
+            "text": " [check] ",
+            "style": {
+              "bold": true,
+              "background": "#FFFFCC"
+            },
+            "id": "check-label"
+          }
+        }
+      ]
+    },
+    "response": {
+      "v": 1,
+      "id": "insert-interior",
+      "op": "insert",
+      "ok": true,
+      "result": {
+        "doc": "d_kdtree_01",
+        "revision": "r_109",
+        "applied": 1,
+        "sourceBytesAdded": 0,
+        "richItemsAdded": 1,
+        "insertedIds": [
+          "check-label"
+        ],
+        "saveRequested": false,
+        "sourceChanged": false
+      }
+    }
+  },
+  {
+    "request": {
+      "v": 1,
+      "id": "insert-inline",
+      "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "op": "insert",
+      "doc": "d_kdtree_01",
+      "baseRevision": "r_109",
+      "items": [
+        {
+          "target": {
+            "kind": "source-byte",
+            "offset": 42,
+            "affinity": "before-rich"
+          },
+          "payload": {
+            "kind": "media",
+            "presentation": "attachment",
+            "asset": {
+              "kind": "inline",
+              "mime": "text/plain",
+              "base64": "bGl0ZXJhbCBpbmVydCBhdHRhY2htZW50IGJ5dGVz",
+              "sha256": "236283fb298a43c56ad64ed8c912e2a7a59f719fc6a710bb45f7561029ec9256"
+            },
+            "filename": "excerpt.txt",
+            "alt": "Excerpt",
+            "id": "inline-excerpt"
+          }
+        }
+      ]
+    },
+    "response": {
+      "v": 1,
+      "id": "insert-inline",
+      "op": "insert",
+      "ok": true,
+      "result": {
+        "doc": "d_kdtree_01",
+        "revision": "r_110",
+        "applied": 1,
+        "sourceBytesAdded": 0,
+        "richItemsAdded": 1,
+        "insertedIds": [
+          "inline-excerpt"
+        ],
+        "saveRequested": false,
+        "sourceChanged": false
+      }
+    }
+  },
+  {
+    "request": {
+      "v": 1,
+      "id": "save-1",
+      "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "op": "save",
+      "doc": "d_kdtree_01",
+      "baseRevision": "r_110"
+    },
+    "response": {
+      "v": 1,
+      "id": "save-1",
+      "op": "save",
+      "ok": true,
+      "result": {
+        "doc": "d_kdtree_01",
+        "revision": "r_110",
+        "savedRevision": "r_110",
+        "name": "kdtree.js",
+        "source": "saved",
+        "rich": "saved",
+        "status": "saved"
+      }
+    }
+  },
+  {
+    "request": {
+      "v": 1,
+      "id": "save-2",
+      "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "op": "save",
+      "doc": "d_kdtree_01",
+      "baseRevision": "r_110"
+    },
+    "response": {
+      "v": 1,
+      "id": "save-2",
+      "op": "save",
+      "ok": true,
+      "result": {
+        "doc": "d_kdtree_01",
+        "revision": "r_110",
+        "savedRevision": "r_110",
+        "name": "kdtree.js",
+        "source": "already-current",
+        "rich": "already-current",
+        "status": "already-saved"
+      }
+    }
+  },
+  {
+    "request": {
+      "v": 1,
+      "id": "save-stale",
+      "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "op": "save",
+      "doc": "d_kdtree_01",
+      "baseRevision": "r_104"
+    },
+    "response": {
+      "v": 1,
+      "id": "save-stale",
+      "op": "save",
+      "ok": false,
+      "error": {
+        "code": "STALE_REVISION",
+        "message": "Document revision changed; no save was attempted.",
+        "retryable": false,
+        "currentRevision": "r_110"
+      }
+    }
+  },
+  {
+    "request": {
+      "v": 1,
+      "id": "save-partial",
+      "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "op": "save",
+      "doc": "d_kdtree_01",
+      "baseRevision": "r_111"
+    },
+    "response": {
+      "v": 1,
+      "id": "save-partial",
+      "op": "save",
+      "ok": false,
+      "error": {
+        "code": "SAVE_PARTIAL",
+        "message": "Source persistence confirmed, but the rich companion could not be confirmed.",
+        "retryable": false,
+        "currentRevision": "r_111",
+        "saveState": {
+          "source": "confirmed",
+          "rich": "unconfirmed",
+          "recoveryAvailable": true
+        }
+      }
+    }
+  },
+  {
+    "request": {
+      "v": 1,
+      "id": "save-unconfirmed",
+      "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "op": "save",
+      "doc": "d_kdtree_01",
+      "baseRevision": "r_112"
+    },
+    "response": {
+      "v": 1,
+      "id": "save-unconfirmed",
+      "op": "save",
+      "ok": false,
+      "error": {
+        "code": "SAVE_UNCONFIRMED",
+        "message": "Source save was not confirmed; companion write not attempted.",
+        "retryable": false,
+        "currentRevision": "r_112",
+        "saveState": {
+          "source": "unconfirmed",
+          "rich": "not-attempted",
+          "recoveryAvailable": true
+        }
+      }
+    }
+  },
+  {
+    "request": {
+      "v": 1,
+      "id": "inspect-index",
+      "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "op": "inspect",
+      "doc": "d_kdtree_01",
+      "view": "editor-index",
+      "limit": 20
+    },
+    "response": {
+      "v": 1,
+      "id": "inspect-index",
+      "op": "inspect",
+      "ok": true,
+      "result": {
+        "doc": "d_kdtree_01",
+        "revision": "r_112",
+        "view": "editor-index",
+        "startLine": 1,
+        "startColumn": 0,
+        "text": "class node {\n constructor(coords) {\n",
+        "indexUnit": "unicode-scalar",
+        "nextCursor": "edit_index_cursor_112"
+      }
+    }
+  },
+  {
+    "request": {
+      "v": 1,
+      "id": "insert-index",
+      "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "op": "insert",
+      "doc": "d_kdtree_01",
+      "baseRevision": "r_112",
+      "items": [
+        {
+          "target": {
+            "kind": "index",
+            "index": "2.3",
+            "space": "source",
+            "affinity": "after-rich"
+          },
+          "payload": {
+            "kind": "note",
+            "text": "An indexed insertion.",
+            "id": "idx-note"
+          }
+        },
+        {
+          "target": {
+            "kind": "index",
+            "index": "2.end",
+            "space": "editor",
+            "affinity": "before-rich"
+          },
+          "payload": {
+            "kind": "styled-text",
+            "text": " explanation",
+            "id": "idx-end-line"
+          }
+        },
+        {
+          "target": {
+            "kind": "index",
+            "index": "end",
+            "space": "editor",
+            "affinity": "after-rich"
+          },
+          "payload": {
+            "kind": "styled-text",
+            "text": "End of walkthrough",
+            "id": "idx-end"
+          }
+        }
+      ]
+    },
+    "response": {
+      "v": 1,
+      "id": "insert-index",
+      "op": "insert",
+      "ok": true,
+      "result": {
+        "doc": "d_kdtree_01",
+        "revision": "r_113",
+        "applied": 3,
+        "sourceBytesAdded": 0,
+        "richItemsAdded": 3,
+        "insertedIds": [
+          "idx-note",
+          "idx-end-line",
+          "idx-end"
+        ],
+        "saveRequested": false,
+        "sourceChanged": false
+      }
+    }
+  },
+  {
+    "request": {
+      "v": 1,
+      "id": "source-proposal-hello",
+      "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "op": "hello"
+    },
+    "response": {
+      "v": 1,
+      "id": "source-proposal-hello",
+      "op": "hello",
+      "ok": true,
+      "result": {
+        "doc": "d_kdtree_01",
+        "revision": "r_104",
+        "name": "kdtree.js",
+        "grants": [
+          "source.propose"
+        ],
+        "payloadKinds": [
+          "source"
+        ],
+        "positionKinds": [
+          "index",
+          "source",
+          "source-byte"
+        ],
+        "indexSpaces": [
+          "source"
+        ],
+        "limits": {
+          "frameBytes": 1048576,
+          "assetBytes": 0,
+          "sessionAssetBytes": 0
+        }
+      }
+    }
+  },
+  {
+    "request": {
+      "v": 1,
+      "id": "source-proposal-1",
+      "token": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "op": "source.propose",
+      "doc": "d_kdtree_01",
+      "baseRevision": "r_104",
+      "items": [
+        {
+          "target": {
+            "kind": "index",
+            "index": "4.3",
+            "space": "source",
+            "affinity": "after-rich"
+          },
+          "payload": {
+            "kind": "source",
+            "text": "/* review */ ",
+            "eol": "verbatim"
+          }
+        }
+      ]
+    },
+    "response": {
+      "v": 1,
+      "id": "source-proposal-1",
+      "op": "source.propose",
+      "ok": true,
+      "result": {
+        "doc": "d_kdtree_01",
+        "revision": "r_104",
+        "proposalId": "p_local_104",
+        "status": "pending-local-review",
+        "itemCount": 1,
+        "itemsSha256": "84d35bed7bdaf7cb1305903e89828bc989ad2a3d9df4a294fb4e89646462f10f",
+        "candidateSourceSha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "proposedSourceBytesAdded": 13,
+        "mappingMode": "unique-normalized-origin",
+        "expiresInSeconds": 300,
+        "sourceChanged": false,
+        "applied": false,
+        "saveRequested": false
+      }
+    }
+  }
+]

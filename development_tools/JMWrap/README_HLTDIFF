@@ -1,0 +1,62 @@
+hltdiff Quick Start
+===================
+
+This repository contains many unrelated projects. This file is a focused
+quick start for `hltdiff` only.
+
+What hltdiff is
+---------------
+- Visual diff/merge tool derived from `tkdiff`
+- Extended to handle Spectral HLT (`.hlt`) files
+
+Quick launch
+------------
+- Tcl script:
+  - `wish hltdiff.tcl FILE1 FILE2`
+- Common shortcuts:
+  - `wish hltdiff.tcl FILE`
+  - `wish hltdiff.tcl -conflict FILE`
+  - `wish hltdiff.tcl -a ANCESTOR -o MERGE_OUT FILE1 FILE2`
+
+Windows build (optional)
+------------------------
+- `build_hltdiff.bat`
+- Produces `hltdiff.exe` (via `freewrap.exe`)
+
+Basic usage in UI
+-----------------
+1. Navigate diffs: `Prev`, `Next`, `First`, `Last`, `Center` (`p/n/f/l/c`).
+2. Mark a diff:
+   - Toolbar `Mark -> Set` or menu `Mark -> Mark Current Diff`.
+   - A marker button like `[12]` appears on the toolbar.
+3. Merge a diff chunk:
+   - Choose `L`, `R`, `LR`, or `RL` (or keys `1/2/3/4`).
+4. Preview merge:
+   - `Merge -> Show Merge Window`.
+5. Save merge output:
+   - `Merge -> Write Merge File...`.
+
+Notes
+-----
+- Marking works only when at least one diff exists.
+- Merge choice is per diff chunk.
+- If using `-o`, that merge output path is preselected.
+
+Full documentation
+------------------
+- See `hltdiff_user_guide.md` for detailed behavior and troubleshooting.
+
+HLTDIFF tests
+-------------
+- Run the dedicated hltdiff testsuite:
+  - `wish run_hltdiff_tests.tcl`
+- Windows convenience launcher:
+  - `run_hltdiff_tests.bat`
+- POSIX shell convenience launcher:
+  - `sh run_hltdiff_tests.sh`
+
+Current suite includes:
+- `hltdiff_tests/test_hltdiff_alignment.tcl`
+- `hltdiff_tests/test_hltdiff_merge_span_integrity.tcl`
+- `hltdiff_tests/test_hltdiff_merge_choice_matrix.tcl`
+- `hltdiff_tests/test_hltdiff_render_note_button.tcl`

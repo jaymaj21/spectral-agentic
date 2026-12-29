@@ -1,0 +1,265 @@
+# Spectral Web Rich Editor for VS Code
+
+This is the HTML-native alternative to `Spectral_vscode`.
+
+The important design choice is that the rich layer is not a JSON-HLT model. It is the Spectral HTML representation itself:
+
+```html
+<div id="editor" class="editor" contenteditable="true">
+  ...
+</div>
+```
+
+For a source file named:
+
+```text
+Myclass.java
+```
+
+the extension saves:
+
+```text
+Myclass.java
+Myclass.java.html
+```
+
+`Myclass.java.html` contains a Spectral-style `#editor` div, inline style/script support, the text popup, and metadata. Loading reuses `#editor.innerHTML` directly.
+
+## Start here: Spectral Workbench
+
+Open the native Command Palette (**Ctrl+Shift+P**) and select
+**Spectral Web: Open Workbench**. [Workbench quick-start](WORKBENCH.md)
+groups editor actions, visual diff/merge, source proposals and narrow
+secure AI augmentation sessions. The individual commands are still
+available. No remote commands or permissions are created by opening the menu.
+
+## Review and insert literal source locally (unsaved)
+
+When an AI prepares a separate literal insertion-items JSON file, you can now
+apply a small verified proposal to a clean open named Spectral rich editor:
+**Spectral Web: Review and Insert Literal Source (Unsaved)** from the Command
+Palette or Workbench → Source proposals. This is a **local human-confirmed**
+command, not a SIP listener capability. It does not execute the inserted code.
+
+Keep Auto Save off and save/review both layers first. The default uses the
+conservative exact raw projection with no expansion of existing rich/named
+scopes. Choose the JSON, inspect every literal addition and the
+original/candidate source hashes in the native confirmation, then choose
+**Insert in unsaved editors**. One undoable native source insertion and a
+verified rich preview preserve the original note/media identities, their
+order and exact anchors. Both saved files remain unchanged; explicit rich
+Ctrl+S is a separate decision. A private local recovery directory contains
+the exact original pair, JSON, candidate source and prepared editor fragment.
+Cancel or an unverified snapshot/position leaves the editors untouched;
+if a native or rich receipt is uncertain, keep both editors and recovery,
+and review or use native Undo rather than automatically retrying.
+
+Bounded scope: 1–16 source-only items, up to 4 KiB of added UTF-8 and a
+complete modal preview (no clipping). If and only if the initial proof
+specifically refuses an existing scope or legacy raw projection, the native
+command offers a separate explicit **Review same-line source scope extension**
+or **Review unique legacy source positions** choice. The broader scope is
+still narrow: one existing recognized source-line or non-atomic formatting
+span may extend on its original line, keeping its exact own tags, existing
+styles, IDs, order and all nested original enrichments; no new newline inside
+that scope. In a legacy normalized view, exact source bytes remain authority,
+only uniquely proved original source and raw renderer positions qualify.
+Both modes require the actual browser-prepared HTML to equal the exact
+independently planned serialized candidate, plus raw/projection/identity
+transport proof. No silent fallback or annotation scope changes. Ambiguous
+hidden positions, arbitrary structure/link scopes, changed declared contexts,
+independently edited rich drafts, dirty source, stale companion or listener
+refuse. Larger and unsupported proposals can still be inspected and exported
+as a separate isolated pair. See [the AI guide](../../spectral-protocol/Spectral-AI-Command-Client-Guide.md)
+for literal JSON examples and the distinction from remote SIP.
+
+## Stage AI-proposed source through the structured client
+
+**Start SIP Source Proposal Session** grants only staging one bounded literal
+source proposal, not remote editing, code execution, source inspection or Save.
+Use the Node or Tcl client and `source.propose` (see the [AI guide](../../spectral-protocol/Spectral-AI-Command-Client-Guide.md)).
+The response explicitly states pending local review. **Review Incoming Source
+Proposal** stops/revokes that listener before showing locally approved exact
+source insertion review for the same unchanged bound document. Explicitly
+choose the local mode and approve the full modal; no implicit Save. Cancel,
+expiry, changed file identity/source/rich revision all refuse safely. This is
+not a new grant for the Tcl/Tk editor or existing rich explanation sessions.
+Tcl command client proposal receipt verification uses the fixed shipped local
+Node digest helper; ordinary Tcl client commands retain their previous runtime.
+
+## Source-safe clipboard
+
+Ordinary rich Copy and line yank/delete keep rich HTML and plain source separate.
+[Source clipboard design and limitations](SOURCE_CLIPBOARD.md) explains the guarantee,
+including selections within diagram labels and the legacy renderer's byte-fidelity limit.
+
+## Explore the k-d tree example
+
+Why can a nearest-neighbor search for `(6, 2)` skip two of the five points?
+Compare the source in [kdtree.js](../../kdtree.js) with the illustrated walkthrough in [kdtree.js.html](../../kdtree.js.html).
+Open `kdtree.js.html` locally in a browser and click the **N** buttons for notes.
+To explore it in VS Code, keep both files together and open `kdtree.js` with **Spectral Web Rich Editor**.
+
+[SPECTRAL_CODE_WALKTHROUGHS.md](../../SPECTRAL_CODE_WALKTHROUGHS.md) explains how to add diagrams,
+highlights and notes while preserving the source code. The guide's Node.js example,
+[companion.cjs](./companion.cjs), illustrates the branch-skipping test with one highlight, one SVG and one note.
+
+To try it, copy only `kdtree.js` into a new `demo` folder beside `companion.cjs`.
+From the folder containing the script, run
+
+```sh
+node companion.cjs demo/kdtree.js .
+```
+
+The final `.` selects the local extension's HTML builder. Omit it to use the standalone
+version. The script creates `demo/kdtree.js.html` and refuses to overwrite an existing file.
+
+## Current Scope
+
+- Opens a source file in a VS Code custom editor.
+- Converts initial plain text to Spectral-style escaped HTML with `<br/>` line breaks.
+- Treats `#editor.innerHTML` as the canonical rich layer.
+- Converts `#editor` HTML back to plain text using the same recursive rules as `html2text.js`.
+- Supports bold, italic, underline, clear formatting, seven Spectral highlighter colors, notes, attachments, and double-click word highlighting.
+- Rich editor `Ctrl+S` follows guarded source/companion saving. Ordinary plain-editor `Ctrl+S` saves source without destroying rich enrichments. An open, clean rich editor automatically attempts a verified preview refresh (or on returning to a hidden rich tab). See the conflict choices below.
+
+### Audio in visual review
+
+Native visual diff and merge panels can compare canonical embedded PCM WAV
+annotations and the known passive native Java Sound voice-recording WAV profile using independently validated, bounded waveform envelopes, duration,
+sample rate, channel count and payload SHA-256. Short verified clips can be
+played explicitly using a new local data-only native audio control (no
+autoplay and no external URL). Larger verified clips show waveform and
+metadata without copying playback bytes to the review panel. The native
+16 kHz mono G.711 μ-law voice profile is arithmetically decoded to a strict
+PCM preview instead of loading the original audio codec; both original and
+decoded PCM digests are shown. Other unknown/noncanonical, external, forged
+or unsupported media stay inventory-only;
+original companion and source bytes are not modified. Review budgets cap both
+validation work and playback payloads, including late diff-change pages.
+
+Where both versions have verified audio, the change card distinguishes
+identical embedded audio payloads from identical decoded PCM. With matching
+duration, rate and channels and two short verified playback previews, it
+also shows how many aligned 16-bit samples differ, the largest absolute
+sample difference and RMS difference. Waveform-only comparisons label peak
+differences as advisory, not proof of equal recordings. Clips with differing
+timelines are not compared sample-wise. Merge review shows the corresponding
+ancestor/left/right comparisons for competing audio annotations. Playing a second
+preview pauses the first, and closing or hiding a preview pauses it; nothing
+plays automatically.
+
+### Plain source and rich view: automatic reconciliation
+
+- **Refresh shortcut:** with the rich tab active, press **Ctrl+Alt+Shift+R** (macOS Cmd+Alt+Shift+R), or run **Spectral Web: Refresh Rich View from Saved Source**. This retries the same checked reconciliation without closing the tab, saving either file, or discarding a rich draft. Save the plain source first. If the rich view was already current, it stays untouched.
+- **Clean open rich view:** save the plain source. Spectral attempts to reconcile the current rich view with the saved source and refreshes the preview only if the source, companion, annotation anchors, and actual live webview snapshot all verify. A hidden tab is reconciled when visible again, including when its opening snapshot arrives late. A previously reconciled clean preview can refresh again without prematurely saving its companion; unresolved or semantically uncertain opening previews still require review. For a genuine whole-line append, Spectral can use independently replayed native, version-bound change ranges instead of guessing between duplicate lines. Every original annotation, opaque element and source-line ID must retain its logical position in the detached and accepted preview; passive empty trailing layout rows can keep their original IDs at the preceding source boundary. For native whole-line interior insertion/deletion with exact flat or single-container layouts, bounded unchanged-origin runs distinguish otherwise identical duplicate source lines. In a verified multi-section layout, bounded pure native whole-line interior insertions can resolve each editable child boundary independently against the original HTML and preserve every original serialized byte. All cuts must prove unique and nonoverlapping; one ambiguous or context-invalidating cut prevents a partial refresh. The detached proof transports all original raw anchor ranges, including intact hidden intervals; deletion or a nonunique cut is not guessed. An otherwise clean textual candidate may be used only when its native atom transport proof independently verifies in the supported insertion path. The detached preview must retain exact raw and projected source anchors, original payloads and declared local context; touched or ambiguous identities remain open for review. If the event evidence is incomplete, or any content/anchor proof fails, the ordinary conservative merge/review path remains in force. The saved HTML companion is not changed until explicit rich-editor Ctrl+S.
+- **Independently edited rich view:** Spectral preserves the draft and offers **Merge saved source into rich draft** (only when the rich source projection still matches its starting source), **Keep rich draft**, or **Review rich version**. A merge retains independent notes and other safely anchored rich changes; an ambiguous or changed anchor leaves the view untouched for review.
+- **Both source views independently edited:** choose **Review combined version**. Spectral uses the last synchronised logical source as ancestor, the exact saved plain source and the guarded reconstructed rich source. Nonoverlapping edits compose in a candidate; overlapping source groups require explicit ancestor/plain/rich choices after showing the complete exact alternatives. Repeated/ambiguous alignment, stale copies, unsafe projection or displaced/semantically stale annotations refuse the combined preview. The new same-directory `.spectral-live-review-…` folder contains exact isolated input copies, a source review, and (only if verified) `combined-source.txt` plus its paired HTML and receipt. The native source diff compares saved plain source with combined source; **Review combined rich layer** opens the existing inert visual diff of rich draft versus combined pair. This preview deliberately does not replace either editor or save either original. Keep the review folder until done. If you explicitly choose **Use combined version in unsaved editors**, with the original rich tab visible and VS Code Auto Save off, Spectral checks the original and isolated versions again, probes the candidate in detached HTML without touching the live view or undo history and verifies exact annotation/opaque payloads and same-source anchor positions, performs the version-bound undoable native source-buffer edit, then verifies a generation/epoch-bound rich preview replacement. Only a fully confirmed result re-enables rich editing/saving; nothing is automatically saved to disk. Mixed or non-native line endings remain isolated. If a further change, refused or uncertain rich result interrupts the operation, the source buffer may contain the intended unsaved candidate while the rich editor remains conflicted. Inspect or undo the native buffer and reopen/review; the original and combined isolated copies and latest observed rich draft stay recoverable. A successful adoption creates a separate local adoption receipt; explicit rich Ctrl+S is still the commit point. Use Review rich version separately if you want to uphold just that version.
+- **Uphold the rich version:** choose Review rich version to open a native source diff of two isolated, verified copies. If you choose **Use rich version in source buffer** after reviewing, Spectral rechecks the source and rich snapshot, then makes an undoable version-bound edit of the native unsaved source buffer. Auto Save must be off. Nothing is implicitly saved. Review and save from the rich editor to commit source and companion.
+- **Conservative refusal:** an unverified projection, changed companion, open note/media popup, concurrent edit, stale reply, or insufficiently unambiguous annotation anchoring prevents a live replacement. A saved original and any captured rich draft remain recoverable. Finish any active dialog or media operation and use the refresh shortcut to retry; close and reopen for the existing reconciliation/review workflow if needed.
+
+- **Asynchronous insertion safety:** media/SVG/attachment/file chooser, delayed file or clipboard reads, indexed host-file insertions and PlantUML rendering hold a local generation/DOM-epoch lease and retain an exact original target. Clean automatic refresh is deferred/refused while a valid mutating operation is pending. A changed, detached, expired or superseded target is refused with a retry message; late results cannot choose a fresh caret. Cancel, error, abort and timeout release their leases. The older line-wise clipboard command that rebuilt plain HTML now refuses enriched or structured editors instead of stripping their rich material; use ordinary paste for those documents. Native/browser recording permission and conversion remain busy until completion. If a completed recording can no longer be inserted at its original target, use the visible **Insert retained recording at caret** action after choosing a location. The editor retains the captured media in memory and attempts a separate, verified local `.spectral-recording-recovery-…` media file (bounded supported audio/video containers up to 32 MiB); it never writes source or canonical HTML. Keep the editor open until reinserted or a separate recovery copy is confirmed. This is a local recovery action, not a new SIP command.
+Preview refresh never evaluates remote commands and does not extend SIP capabilities. Prior rich editor undo/range history belongs to the old source and is reset only after a verified preview replacement; pending rich editing operations prevent replacement. Source bytes (including BOM, whitespace and line endings) are not rewritten by automatic refresh.
+
+This is intentionally a separate project from `Spectral_vscode`. That project explores a structured JSON-HLT model. This project explores the faster path: keep compatibility with `spectralMultiCursor.html` so functions from that file can be moved over incrementally.
+
+## Insert an audio recording
+
+When running from a source checkout, build the Java helper once with `npm run build:audio`
+in this folder (Maven and a JDK are required). Packaging the extension builds the
+helper automatically. Recording uses desktop Java from `JAVA_HOME` or your PATH.
+
+1. Put the caret where you want the player. A selection stays intact, with the player inserted after it.
+2. Press **Ctrl+L**, choose **Record audio** on the **Ctrl+B** toolbar, or run **Spectral Web: Insert Audio Recording** from the Command Palette.
+3. Choose **Start recording** to use the default microphone. In the Java dialog, choose **Stop and insert** or **Cancel**.
+4. Use the inline controls to listen. Press **Ctrl+S** to save the WAV inside the companion HTML. The recording travels with that file, leaving the source code free of audio markup.
+
+Use **+ Media** to embed a recording from a file instead.
+
+## Recent standalone commands
+
+For supported AI/TCP augmentation, prefer the [typed SIP/1 runtime](SIP_RUNTIME.md)
+and [AI Command Client Guide](../../spectral-protocol/Spectral-AI-Command-Client-Guide.md).
+Workbench offers the narrow typed sessions and a separate current-name Save grant.
+The [legacy remote control prototype](REMOTE_CONTROL.md) evaluates received code
+when deliberately enabled; it is unsafe and is not a production fallback.
+
+Use these from **JS Cmd** (`Ctrl+Q`):
+
+- `commands("diff", { includeBuiltIns: false })` lists matching editor commands, aliases and registered plugins. It also accepts `maxDepth` and `format: "names"`, `"tagged"`, or `"entries"`. `resetCommandBaseline()` resets the comparison baseline.
+- `snippetToGetGithubDiffContent()` returns the browser DevTools snippet for copying GitHub's diff container.
+- `quickfixGitHubDiff()` snapshots and rebuilds pasted GitHub diff tables or plain diff lines into colored, readable lines. `undo()` restores the snapshot. The existing `fixGitHubDiffLayout()` repairs the table layout without flattening it.
+- `geminitolatex()` copies Gemini-style content as LaTeX, preserving dollar-delimited formulas across inline formatting. `exportGeminiToLatex()` returns that text without copying or changing the editor. Ordinary `tolatex()` keeps its existing behavior.
+
+## Development orientation
+
+Future Codex sessions should read these files first:
+
+1. `DEVELOPMENT_LOG.md`
+2. `DESIGN.md`
+3. `TESTING.md`
+4. [Parity plan](PARITY_PLAN.md) and [implementation tracker](PARITY_TRACKER.md)
+
+Then inspect:
+
+1. `extension.js`
+2. `media/editor.js`
+3. `media/editor.css`
+
+
+## Visual diff/merge
+
+Experimental command **Spectral Web: Open Visual Merge Review**
+(Ctrl+Shift+P) opens a separate three-way VS Code webview. Choose
+ancestor/left/right source and Spectral HTML pairs, compare source
+and enrichments separately, resolve explicit conflicts, verify the
+complete result and optionally export to a new directory with
+separate local approval. Safe SVG thumbnails display only a bounded
+validated subset; original multimedia stays intact. See
+[VSCODE_VISUAL_MERGE.md](VSCODE_VISUAL_MERGE.md) for the user workflow,
+security limits and native test status.
+
+**Spectral Web: Open Visual Diff Review** (Ctrl+Shift+P) compares two saved source/HTML pairs without an ancestor. The visual diff has separate raw source and semantic rich changes, matched-context/ambiguity review, filters, and native navigation to verified original source anchors. Both review commands can display bounded safe re-encoded PNG previews and inert decoded-byte identity/size/MIME evidence for supported embedded downloads and videos, without opening or playing the originals.
+
+For normal prog.java + prog.java.html companions, use **Spectral
+Web: Compare Conventional Source/HTML Pairs** or **Merge Conventional
+Source/HTML Pairs**. Select just the two sources (or base/left/right),
+then explicitly confirm the checked, displayed companions and snapshot
+fingerprints. This is a faster entry to the same read-only visual
+review and separately approved isolated merge export. Known stale or
+unsupported companions never get silently paired: use the original
+four/six-file commands for explicit selection and review. The Review &
+merge section of the Spectral Workbench includes both fast paths.
+
+
+### Complete annotation review checklist
+
+Use node spectral-merge-annotation-audit.cjs with the same six saved
+inputs and verified combined merge choices to obtain every output
+annotation's construction evidence and an unreviewed checklist, then
+check declared decisions against a fresh exact recomputation. See
+[ANNOTATION_REVIEW_AUDIT.md](ANNOTATION_REVIEW_AUDIT.md). This read-only
+audit is independent of export approval; declarations do not certify
+authorship or correctness. The verified visual merge panel also has
+Save complete annotation audit and Check review declarations controls
+for the same exact native-file workflow.
+
+For everyday before/after review, the separate
+spectral-diff-annotation-audit.cjs and Visual Diff panel cover all
+matched, changed, added, removed and unpaired ambiguous annotations
+with exact four-input binding and the same declaration-only checklist.
+
+If a user-selected Visual Diff/Merge review becomes stale, save or review the
+originals and choose **Start fresh review of these files**. This avoids picking
+every input again, but does not silently apply old merge decisions to new bytes.
+A new native path/hash confirmation is required, and conventional pairs must
+still verify. See VSCODE_VISUAL_MERGE.md.
+
+Produce a private static two-way visual comparison outside VS Code with
+`spectral-visual-diff-page.cjs LEFT.html RIGHT.html --left-source LEFT.js --right-source RIGHT.js --output NEW-report.html`.
+The explicit new file cannot overwrite existing source or companions. See
+SEMANTIC_DIFF.md; share reports containing source and notes intentionally.
+
+For a private offline visual snapshot from pinned Git history or saved worktree
+against a baseline, use `spectral-git-visual-diff-page.cjs` (output outside
+repository, no Git/source writes). See SEMANTIC_DIFF.md.

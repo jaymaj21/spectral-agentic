@@ -1,0 +1,22 @@
+:root{color-scheme:light dark;--bg:#101922;--panel:#1b2935;--border:#3b5365;--fg:#eef5f7;--dim:#b1c4ce;--accent:#70e0c1;--warn:#ffce87;--blue:#a8ceff}*{box-sizing:border-box}
+body{font:16px/1.55 system-ui,sans-serif;background:var(--bg);color:var(--fg);margin:0}header,main{width:min(1280px,95%);margin:auto}header{padding:32px 0 20px}h1,h2,h3,p{margin:.2em 0 .55em}h1{font-size:clamp(1.6rem,4vw,2.6rem);line-height:1.15}h2{font-size:1.25rem}h3{font-size:1rem}.brand{letter-spacing:.16em;font-weight:800;color:var(--accent);font-size:14px}.brand span{color:var(--dim);font-weight:400}
+section{background:var(--panel);border:1px solid var(--border);padding:20px;border-radius:12px;margin:0 0 18px}fieldset{border:1px solid var(--border);border-radius:10px;margin:18px 0;padding:14px;min-width:0}legend{font-weight:600;padding:0 6px}button{font:inherit;font-weight:650;color:#11252a;background:var(--accent);border:0;padding:10px 18px;border-radius:6px;cursor:pointer;margin:4px 8px 4px 0}button:disabled{opacity:.45;cursor:not-allowed}input{accent-color:var(--accent)}button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--blue);outline-offset:4px}.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.choice{display:block;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px;min-width:0}.choice:has(input:checked){border:2px solid var(--accent);padding:11px}.choice label{font-weight:700;display:block;cursor:pointer;letter-spacing:.03em}pre,code,.hash{font-family:ui-monospace,Consolas,monospace;overflow-wrap:anywhere;white-space:pre-wrap}pre{background:var(--bg);padding:10px;border-radius:6px;max-height:360px;overflow:auto;font-size:.9rem;tab-size:4}.hash,.muted{color:var(--dim);font-size:.8rem}.badge{font-size:.9rem;color:var(--accent);border:1px solid currentColor;border-radius:20px;display:inline-block;padding:3px 12px;margin-bottom:12px}.warn{color:var(--warn)}.decision{border-top:1px solid var(--border);padding:9px 0}.decision:first-child{border-top:0}summary{cursor:pointer;color:var(--blue);margin:8px 0}.bar{display:flex;align-items:center;flex-wrap:wrap;gap:12px}.bar p{margin:0}main{padding-bottom:45px}[hidden]{display:none!important}
+@media(max-width:760px){.cards{grid-template-columns:1fr}section{padding:12px}fieldset{padding:8px}}
+@media print{body{background:white;color:#111}section,.choice,pre{background:white;color:#111}button{display:none}}
+
+select{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:7px 10px;margin:5px 0;max-width:100%}select:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+
+.diagram-thumbnail{overflow:auto;border:1px solid var(--border);border-radius:6px;padding:6px;background:#fffefa;color:#122f32;max-height:360px}.diagram-thumbnail svg{display:block;width:100%;max-width:100%;height:auto;min-width:150px}
+
+.source-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0 16px}.source-remove{border-left:4px solid #f38b83}.source-add{border-left:4px solid #70e0c1}@media(max-width:600px){.source-pair{grid-template-columns:1fr}}
+.diff-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:10px 0}.diff-pair .choice{min-width:0}input[type="search"]{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:7px 10px;margin:5px 12px;max-width:100%}input[type="search"]:focus-visible{outline:3px solid var(--blue);outline-offset:3px}@media(max-width:650px){.diff-pair{grid-template-columns:1fr}}
+
+.raster-thumbnail{overflow:auto;border:1px solid var(--border);border-radius:6px;padding:6px;background:#fffefa;max-height:420px}.raster-thumbnail img{display:block;max-width:100%;height:auto}
+
+.audio-review-preview{border:1px solid var(--vscode-panel-border, #cdd7dc);border-radius:8px;padding:8px;margin:6px 0;max-width:440px;}
+.audio-waveform{display:block;width:100%;height:auto;color:var(--vscode-textLink-foreground,#0c6b75);}
+.audio-review-preview audio{display:block;max-width:100%;width:100%;margin-top:6px;}
+
+.audio-comparison{border-left:3px solid var(--vscode-textLink-foreground,#0c6b75);padding:6px 10px;margin:8px 0;max-width:100%;}
+.audio-comparison h4{margin:0 0 5px;font-weight:600;}
+.audio-comparison p{margin:4px 0;}

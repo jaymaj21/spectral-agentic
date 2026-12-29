@@ -1,0 +1,612 @@
+# Spectral: Windows validation handoff
+Private development snapshot, 29 December 2026.
+
+## Why this check matters
+The original Windows baseline passed all 11 groups (reported by Jayanta). Since then the suite has substantially expanded and cloud headless verification covers source integrity, command protocol, visual review and merge, and application-model tests. The cloud does **not** have the native Windows/VS Code/Tk/Chromium desktop prerequisites. These steps validate the new build on your own Windows machine, if you choose, without touching your live jmtools or richcode repositories.
+
+## 1. Extract and run the test matrix locally
+Extract the ZIP into a **new disposable folder**. Do not extract over an existing checkout or import the redacted Oracle plugin placeholders. Open a PowerShell terminal at the extracted root, where `START-HERE.md` and `check-spectral.cjs` are located.
+
+Check Node 18+ and Tcl/Tk 8.6 (with Thread for the native Tk suite). For browser tests: Java on PATH, bundled PlantUML and installed Chrome/Chromium/Edge. For host tests: installed desktop VS Code in a graphical session. If needed set literal actual paths (examples only, adjust for your installation):
+
+```powershell
+$env:VSCODE_PATH = 'C:\Program Files\Microsoft VS Code\Code.exe'
+$env:CHROME_PATH = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+# Optional: $env:TCLSH = 'C:\Tcl\bin\tclsh.exe'
+node check-spectral.cjs
+node check-spectral.cjs --browser --optional-only
+node check-spectral.cjs --tk --optional-only
+node check-spectral.cjs --host --optional-only
+```
+
+Or run the complete matrix in one invocation:
+
+```powershell
+node check-spectral.cjs --browser --tk --host
+```
+
+Each invocation prints the outcome tally and sets `$LASTEXITCODE`: 0 means all requested groups passed, 1 means a test failed, 2 means at least one requested group could not start because a prerequisite was absent and none failed. SKIPPED means not requested; it is not a pass. Explicit `--optional-only` skips the core to let you retry any one optional group without waiting for the full core run. It never suppresses failures. The host uses a unique temporary VS Code profile/extensions directory and only passes after all fixture assertions report final completion. The browser and native fixtures use temporary files. Run only against trusted local files. No dependencies are fetched or installed by these commands.
+
+## 2. Open the development extension
+In ordinary VS Code, open the extracted
+`development_tools\SpectralHtmlEditor\Spectralweb_vscode` folder. Run Debug → Run Extension (F5, or see [local testing instructions](development_tools/SpectralHtmlEditor/Spectralweb_vscode/TESTING.md)).
+In the Extension Development Host, make a separate writable disposable test directory. Copy the shipped `development_tools\kdtree.js` and `kdtree.js.html` into it together. Keep a second untouched copy outside this directory.
+
+No live repository use is needed for these checks. Ordinary Ctrl+S and manual rich Save are deliberately different. Record actual results before integrating modified files.
+
+## 3. High-value smoke checks
+
+| Test | Actions | Expected |
+|---|---|---|
+| Workbench open | Open copied kdtree.js in plain editor; Ctrl+Shift+P → Spectral Web: Open Workbench → Edit & explain → Open rich editor | Existing rich companion, diagrams and notes shown. No source overwrite. If focus guard refuses, focus intended source and reopen Workbench. |
+| Plain source Ctrl+S | Keep rich view open, add a comment to a uniquely unannotated plain-source line and Ctrl+S. Repeat with rich tab hidden and then return to it. | Clean rich view refreshes automatically when visible if fully verified; otherwise original view and companion retained for review. No canonical HTML write until explicit rich Ctrl+S. |
+| In-flight media/import | Start media/SVG/attachment/source import at a known caret; save plain source during pending conversion. Repeat with a new rich edit, cancel, and elapsed picker. | Pending work blocks automatic replacement. Successful read stays at original caret. Changed/expired target refuses, no accidental insertion at new caret. Retry works. |
+| Retained recording | Record native audio or browser audio/video, change the rich draft while recording, stop recording and select new caret. | No late insertion at arbitrary location; completed recording retained in memory and supported bounded local sibling recovery; explicit Insert retained recording at caret. Source/companion unchanged until explicit rich Save. |
+| Independent rich draft | Edit a note, then save a different plain source line. Choose Keep rich draft or Merge saved source into rich draft. | Neither version wins silently; keep retains draft, merge retains independently edited notes and updates preview only when verified. |
+| Divergent plain and rich source | Independently edit two code locations in separate views before the rich edit reaches plain source; save the plain edit and choose Review combined version. Repeat with overlap, explicit choices, cancel, then stale review. | Disjoint exact source edits compose only in isolated copy; source diff and inert rich diff preserve notes/media; overlapping groups require explicit answer; refusal/cancel emits no pair; originals unchanged. Review and optionally deliberately adopt both unsaved editors using the separate guarded action. No implicit disk save. |
+| Combined version adoption | In verified combined review, keep original rich tab visible and Auto Save off; review source and rich diff, select Use combined version in unsaved editors. Repeat with note popup/pending media, changed version/review and mixed EOL. | Detached probe must not mutate rich view before native edit. On success both buffers match candidate and previous files remain exact until explicit rich Ctrl+S; adoption receipt. On partial/uncertain failure leave native undo and recovery, rich save conflicted; no forced overwrite. |
+| Uphold rich version | With Auto Save off, independently change rich source, then save a different plain source edit. Review rich version, examine isolated diff, and optionally choose Use rich version in source buffer. | Original source and HTML bytes unchanged until an explicit rich Save. Native buffer adoption is undoable and guarded; stale choices refuse. |
+| Rich annotation-only save | Add or edit one note; Ctrl+S in rich view; reopen. Compare compiler-visible source with bytes immediately before the note edit. | Exact source bytes retained, including EOL, whitespace and Unicode; note changed. |
+| Visual two-way | Copy saved pairs before and after an annotation change into different folders. Workbench → Review & merge → Visual diff. | Source and explanation changes separate; read-only review; safe previews. Any report must be a new JSON. |
+| Visual three-way | Use three disposable copies of a saved pair; make an independent source change on one and a rich change on another; use Workbench → Review & merge → Visual merge. | Exact projection and explicit choices. If exporting a verified pair, select a different new folder. Base/left/right source and companions remain unchanged. |
+| Rich clipboard | Copy source with literal tabs and complete notes/SVG; paste into a separate disposable rich editor and a plain editor. Select a partial SVG label and copy. | Tabs in the producer’s rich/plain MIME have matching source projection; partial atomic label does not become code. Complete annotations retained when copied whole. Verify actual Windows clipboard handling. |
+| Line yank/delete | Run yy/dd on a disposable line with complete enrichments; if clipboard cannot write both flavours dd refuses. Try snapshot undo (Ctrl+Alt+Z in webview). | No destructive plain-only copy; async stale range/caret refusal; undo restores pre-delete content. Native Ctrl+X is not the guarded line operation. |
+| Normalize HTML | In disposable rich editor containing literal tabs, click Normalize HTML (old Sanitize). Separately try an unindented literal newline and a whole note/SVG. | Tab/indentation conversion refused; verified local LF-to-BR only if source and original complete rich nodes unchanged. Check snapshot undo. Ctrl+C rich HTML preserves indentation for email with exact source-only plain MIME; no separate Email HTML button. Test actual Outlook/Gmail paste and rich-to-rich paste with tabs, spaces and SVG. |
+| Native Visual Diff complete paging | Compare two saved companions with more than 180 classified changed items; select filter, search ID/preview from a later row, click Search all changes, Previous/Next and source anchor; repeat via Historical and Git-vs-Saved Working Copy. Change saved source while page open; move historical ref separately. | All matching classified changes searchable in 20-row pages, exact total, safe bounded SVG/PNG previews and host-issued source navigation. Saved/working edits invalidate, pinned historical remains read-only. No writes; native desktop behavior still needs local verification. |
+| Native Visual Diff complete context paging | In a verified comparison with >180 matched annotations, change nearby source and search a late context comparison; page review/shift/all and open its source anchors; switch between rich/context pages; repeat historical/working. | Exact full matched count and bounded source previews, independent page navigation bindings, saved file drift invalidates; pinned historical remains read-only. |
+| Native Tk clipboard cut | In a disposable barebones document select disjoint source ranges and a separate note/media range, Ctrl+C/Ctrl+X; copy a secondary popup selection. Use Edit → Recover last cut to clipboard after overwriting clipboard. | Exact source and HLT data; reverse-order cuts on correct widget only, no deletion on clipboard failure, recover latest captured rich content. Inspect actual native Tk undo separately. |
+| Native Tk embedded clipboard | In a disposable file select source, styles and embedded note/media; Edit → Copy To Spectral, clear selection, set caret and Paste From Spectral. Also attempt empty/malformed clipboard with selections, conflicting styles, and Edit → Recover last paste input after a failed restore. | Literal source and embedded items retained, selection never deleted by this menu command, incompatible input refused before mutation. Partial restore reports uncertainty and no plain fallback. Verify native undo and sidecars separately. |
+| Native Tk ordinary paste | In a disposable multiline file Ctrl+V rich source/notes/media, Ctrl+Alt+V with different plain and HLT representations, multi-select two same-line and one other-line ranges and paste multiline text. Try M multi-row data with valid/short target columns, clipboard changed during selection dialog, and a missing rich sidecar. | One captured input, reverse target order, exact intended source/items; malformed/unsupported or stale target refused; no automatic padding or fallback after partial restore. Recover last ordinary paste input. Native undo/image helper still verify locally. |
+| Native Tk quick line clipboard | In disposable document, quick commands yy, 2yy, -1yy, dd with ordered line/column pairs; paste p/pn/yp before/after last line, including no-final-LF and note-only line. Compare Ctrl+V and Ctrl+Alt+V against exact clipboard source. Inject missing/foreign clipboard marker (or external app copy), then try p. | Exact HLT and STRING (no extra sentinel); local verified marker gives line-after, unmarked data caret insertion; explicit ranges reverse cut only after complete verified publication. Invalid/stale input or publication failure refuses before deletion. Test native marker ownership, undo and rich item survival separately. |
+| Native Tk direct delete | Use del with two disjoint selections, delline matching two selections on same row, dellines 3 1 3, keeplines 2/no selection, delete_empty_lines with note-only row. Compare clipboard before/after; recover from Edit → Recover last direct deletion to clipboard. | Only intended native original ranges removed in descending order, half-open line selection and dedup exact; no OS clipboard mutation, note-only empty source line retained, independent deletion recovery. Invalid/stale/no-op/partial native outcomes report refusal or uncertainty. |
+| AI permission/cancel | Focus the rich editor. Workbench → AI augmentation → Notes only; choose Insert only, then cancel native consent. Repeat choosing the separate current-file Save variant, cancel. | No listener started on cancellation; permission prompt distinguishes types. Repeat and accept only if you want to exercise a local typed session, then stop it. No legacy eval. |
+| Audio | On a disposable rich file, select Record audio; first cancel native microphone consent, then optionally record a short sample. | Cancel changes nothing; if recording locally authorized the helper embeds audio without adding audio markup to source. Helper build/JDK/Maven may be required; see README. |
+
+For exact source bytes, compare SHA-256 immediately before and after the **annotation-only** operation:
+
+```powershell
+Get-FileHash .\kdtree.js -Algorithm SHA256
+```
+
+If a compiler-visible edit was intended, compare against the intended edited source instead. Keep backup copies of the HTML companion and any recovery files. Do not manually overwrite original HTML to make a test pass.
+
+## 4. Reporting
+Please distinguish actual native Windows results from the cloud's headless results. Useful bug reports contain the exact test command, pass/fail/blocked summary, actual error text, disposable fixture and step that reproduces the outcome. Omit credentials, tokens, private source or sensitive paths. For rich reconciliation, include whether the source and companion hashes changed. Do not report a skipped or blocked GUI suite as passing.
+
+See [Workbench quick-start](development_tools/SpectralHtmlEditor/Spectralweb_vscode/WORKBENCH.md) and [AI Command Client Guide](development_tools/spectral-protocol/Spectral-AI-Command-Client-Guide.md). These are user-driven local tests, not automatic access to or modification of your PC.
+
+## Native interior line-origin refresh (29 Dec)
+
+For an exact flat/single-source-container rich document, place a note on the
+second of two identical source lines. In the native plain tab insert a third
+identical line immediately before them, save, and verify the note remains on
+its original line after the shift, not on the inserted text. Delete an
+unannotated duplicate, save and confirm the same original note survives.
+Delete the actual annotated original in a disposable test copy and verify
+refresh refuses with review/recovery available. An independent rich draft
+must still require its established explicit merge/keep/review decision.
+Ctrl+Alt+Shift+R retries safely; normal plain Ctrl+S must leave companion bytes
+unchanged, and only explicit reviewed rich Ctrl+S commits a companion.
+A previously verified local context that changes due to a nearby insertion
+must be review-only, even when the annotated code line survives.
+
+## Actual multi-section walkthrough, single native interior insertion
+
+Use disposable kdtree.js and its existing companion in the rich and plain
+tabs. Insert a duplicate complete original code line immediately before the
+first indented return; line in the native plain tab, Ctrl+S. Where the exact
+native edit and editable child cut are verifiable, the rich preview should
+contain the new line with all original 24 notes, 21 SVGs and line IDs, without
+moving an existing annotation. Original companion still unchanged until
+reviewed rich Ctrl+S. An unavailable origin, ambiguous hidden boundary,
+changed declared local context, deletion or multiple native section insertions
+must not be guessed; existing review/recovery and Ctrl+Alt+Shift+R remain.
+
+## Actual multi-section walkthrough, atomic native multi-insertion
+
+In a disposable kdtree.js with original rich companion, make two separate
+native complete-line insertions at known source line boundaries (e.g. duplicate
+the source line at line 14 and first indented return; at line 90, adjusting for
+earlier inserts), then Ctrl+S once. If both native cuts prove exact, refresh
+updates the entire clean rich preview atomically, with all 24 notes, 21 SVGs,
+and line IDs preserved. The canonical HTML remains unchanged. Add another
+insertion at an ambiguous layout-only blank row in a disposable case: no
+partial live swap or silent annotation relocation; review/recovery available.
+Ctrl+Alt+Shift+R retries safely; reviewed explicit rich Ctrl+S commits.
+
+## PCM audio in visual diff and merge review
+
+On a disposable pair of sources with canonical typed embedded WAV media,
+open the native Spectral visual diff or merge review. Confirm waveform,
+duration/rate/channels and digest; a short verified clip has explicit local
+playback controls with no autoplay. Larger validated audio is waveform-only,
+and arbitrary external or noncanonical audio remains inventory-only. Check
+the same behavior on a late rich-change page and chosen merge output. Verify
+original files remain byte-identical until a separately approved merge export.
+
+For the existing Java native audio recorder, its known passive 16 kHz mono
+G.711 μ-law voice WAV also has an exact decoded PCM preview, displaying the
+original WAV hash and decoded PCM hash. Keep a short disposable recording
+under playback budget for the Windows smoke; larger recordings show just
+a waveform and metadata. Unsupported codecs and external audio URLs must
+remain as inert inventory records, never loaded.
+
+
+## Local literal source adoption (not a remote grant)
+
+Use a disposable exact source and companion, e.g. `ab` with two existing
+notes at the boundary between `a` and `b`. Clean/save both editors first;
+turn off Auto Save. Select separate JSON with two source-space `1.1`
+insertions: `X` with `before-rich`, `Y` with `after-rich`, both `eol`
+`verbatim`. Focus the rich tab and run **Spectral Web: Review and Insert
+Literal Source (Unsaved)**. Review complete modal and approve. Confirm native
+source buffer is dirty `aXYb`, rich view is `aX` then the two unchanged notes
+in original order then `Yb`. Disk source and canonical HTML must still be
+byte-identical. Check the private recovery files reported. Native Undo should
+restore source without auto-writing either file; rich stays available for
+conflict/reconciliation rather than losing its draft. On a fresh fixture
+review successful candidate then explicitly rich Ctrl+S to persist. Cancel
+picker/modal, test dirty source, independently changed rich, Auto Save on,
+external companion change and active SIP listener; all must refuse safely.
+Try literal `<` and `&`, Unicode and native CRLF; code should be text, not
+markup. A legacy normalized or touched annotation scope may refuse by design.
+Host/VM tests are not a claim of native Windows results.
+
+
+## Explicit existing-layout compatibility and scope extension
+
+On a fresh disposable copy of the shipped annotated `kdtree.js`/`.html`,
+open its rich view; ensure both source and rich layers are reviewed/saved,
+Auto Save off, no command listener. Select strict JSON with two same-line
+comments `/*A*/ ` at `4.3` and `/*B*/ ` at `5.3`, `space:source`,
+`affinity:after-rich`, `eol:verbatim`, through **Review and Insert Literal
+Source (Unsaved)**. If the old renderer is legacy normalized, choose the
+explicit **Review unique legacy source positions** option; confirm the
+modal shows unique-normalized-origin and affected L4/L5 source-line scopes.
+The exact browser-prepared HTML must verify (if not, safely refuse). Check
+both exact source additions, all 24 notes/21 SVGs, original ordering and
+unchanged saved source and companion; native Undo remains explicit. For a
+separate exact fixture, insert literal text inside a known source-line and
+formatting span; choose explicit same-line scope extension, confirm inherited
+style and unchanged nested annotations. Try newline within this scope,
+unknown/link scope, ambiguous hidden document start/end, changed rich draft
+or cancel; no mutation. Compatibility does not grant remote source edits.
+
+
+## AI source-proposal-only session → local reviewed insertion
+
+On a disposable, reviewed, saved named rich document with Auto Save off,
+start **Spectral Web: Start SIP Source Proposal Session** and explicitly
+confirm. Use the Node `sip_client.cjs` and actual token/port/revision; send
+`source.propose` strict source items (see AI guide). Confirm `hello` grants
+only `source.propose`, successful receipt is `pending-local-review` with
+unchanged revision and `applied`, `sourceChanged`, `saveRequested` false.
+No native/rich buffer or disk changes merely from submission. Replay exact
+ID, second different proposal, direct `insert` or `save`: no mutation. Focus
+same rich tab, choose **Review Incoming Source Proposal**, verify local
+listener stopped/token revoked, review exact modal and approve. Native and
+rich candidate should be unsaved; original files unchanged. Cancel/restart,
+change source, replace same-byte companion physically, switch rich tab, let
+proposal expire, or stop listener: refuse/clear safely. Test actual kdtree
+unique legacy mode with explicit local mapping consent. Native Undo is
+explicit, normal rich Ctrl+S separate. Tcl CLI/backend remain note-only or
+previous rich subset, not source proposal grant.
+
+
+Cross-check **the Tcl client against an actual VS Code source proposal
+listener** using `tclsh sip_client.tcl PORT --json request.json` from JMWrap
+(with Node available to its shipped digest helper). Exact pending receipt,
+unchanged revision/no mutation, and same request replay via Node client.
+If the helper is missing, Tcl client must refuse before send. Attempt the
+same proposal on the Tcl/Tk note listener: it must return FORBIDDEN. Test
+new compact AI client kit independently using its README and manifest.
+
+
+## Audio-before/after and competing merge versions
+
+On disposable copies, insert two brief different recorded WAV annotations
+or supported bounded synthetic PCM fixtures at the same stable annotation
+identity; save each copy, open visual diff and then three-way merge review.
+Check original/decoded digest distinction, shared timeline and exact
+sample-delta summary for short verified PCM; different duration/rate/channel
+must not claim time-aligned sample comparison. Waveform-only summaries must
+not imply equal audio. Open a late page and an audio conflict: comparison
+must appear for verified paired records. Play one short preview, then
+another: the first should pause. Collapse/hide or remove the playing
+preview: it should pause, never restart automatically. Verify no original
+file or annotation was modified. Native/browser execution on a physical
+host remains to be checked.
+
+
+## Separate experimental Native Tk notes + current companion Save
+
+Use disposable source/HLT copies and the existing env opt-in. Start the
+default note-only session: Save must be FORBIDDEN. Stop and explicitly
+choose **Start authenticated notes + current companion Save**; new token
+and hello grants document.save. Insert a literal Unicode/CRLF note at
+a verified source index. Use either typed client with the exact returned
+revision and Save request. Verify named source bytes and identity unchanged,
+note reference or embedded note exact, HLT on disk and modified indicator
+clean, same-ID replay and already-current no-op, no stale local latest-batch
+undo. Reopen strict HLT and verify note payloads/positions. Rapid next
+operation during clean bookkeeping may be conservatively refused; do not
+blindly retry. External HLT or source replacement, unsupported media/layout,
+unknown index or no consent must not overwrite or switch files. Inspect
+explicit uncertainty/recovery, preserve note sidecar files, no automatic
+retry, no Save As or arbitrary path. Actual optional native persistence
+test includes this separate grant; cloud physical GUI still unavailable.
+
+
+## Passive mixed-media current-name Tk Save
+
+In a disposable native Tk source, add existing passive file and media
+buttons and a default-geometry photo locally (not via remote insertion).
+Use local Ctrl+S to bind exact source, enable separately consented notes +
+current companion Save, send note insert and Save via actual Node client,
+then replay identical request with actual Tcl client. Source bytes/identity
+stay exact, HLT position/order/media payloads retained, no duplicate write,
+no stale undo. Repeat in reference and embedded mode. I reference photo
+requires exact file bytes equal native PNG; EI exact captured native PNG,
+default Text image geometry. A differently encoded or resized/padded image,
+legacy alternate .mp3 sibling, unsupported button callback, active legacy
+metadata or unproved external links must refuse safely and direct local
+review/ordinary Ctrl+S. Reopen both reference and embedded HLT to check
+compiler source and note/file/media/photo payloads. No automatic playback
+or file opens. Native physical test authored but display unavailable in
+cloud.
+
+
+## Strict named HLT Unicode reopen and visible tag proof
+
+Use a disposable native Tk document containing a supplementary Unicode
+character before a note/file/photo, overlapping **disjoint** foreground
+and highlight style and a tag extending through EOF. Enable the separate
+current-name Save, save the verified current HLT; reopen it and compare
+exact source bytes, ordered rich atoms, actual styled span boundaries
+around supplementary source and no inadvertent tag on a later rich
+atom. Overlapping conflicting foreground tags or nonportable custom
+style/binding must refuse rather than guess priority; ordinary local
+review remains available. Also try malformed HLT split surrogate token
+on disposable copy: strict preflight refuses before mutation. Actual
+native test fixture includes this; independent scalar and UTF-16 models
+are not proof of physical Tk/Windows behavior.
+
+
+## Paired Visual Diff/Merge fast path
+
+With disposable versions of example.js and their conventional
+example.js.html companions, invoke **Compare Conventional Source/HTML
+Pairs** (two source picks) or **Merge Conventional Source/HTML Pairs**
+(three). Confirm the exact displayed pairs and digest prefixes; the
+same native visual review opens read-only and recheck verifies original
+snapshots. Cancel picker/modal, remove or replace companion, use dirty
+input or known stale metadata, or change a selected file between
+confirmation and opening: no panel using guessed/stale pair. For
+nonstandard filenames use the original explicit 4/6-file review.
+Check source bytes and companion remain untouched until separately
+approved isolated merge export. Native desktop fixture authored, not
+physically run in cloud.
+
+## Embedded attachment/video byte evidence
+
+In disposable pairs, insert a local embedded download then rename its
+download attribute with same payload in another copy. Compare changes:
+binary SHA and count identify the same payload despite metadata/label
+change. A different video data payload must show changed bytes, not
+automatically play, open or expose the data URL; unsupported external
+or over-budget media gets an unavailable/inert warning. Compare a
+late page and competing branch merge; originals stay unchanged and
+export only through separately approved isolated merge. Native actual
+DOM fixture authored; no native GUI claim from headless tests.
+
+### Restart stale captured local visual review
+
+Open a disposable explicit-file or conventional pair Visual Diff/Merge review.
+Change and save an original source and (for conventional mode) its verified
+companion. Recheck originals: old panel is stale and has only a fresh-review
+button. Click it; confirm the NEW paths/hash prefixes in the native modal.
+Check same inputs, new session, new code and rich notes; old panel closes only
+after new panel opens. Cancel and try again. Dirty, missing, changed during modal,
+redirected or mismatching conventional pair must refuse; select another explicit
+review if needed. Old merge choices and export approvals are invalid, and no
+original or prior export file is modified. Programmatic isolated combined
+preview remains inert when stale. The optional native paired-review fixture
+drives the real authored Recheck and fresh-review buttons; run on a physical
+supported desktop separately from headless tests.
+
+### Local offline two-way review
+
+Run the documented `spectral-visual-diff-page.cjs` command on disposable source
+and companion pairs and a new file. Verify JSON receipt hash and open locally.
+Source/rich differences, safe previews and bounded counts should appear without
+native navigation/recheck/export. Try occupied destination, invalid/missing or
+aliased input; originals must remain unchanged. Physical browser smoke remains
+separate from the authored VM tests.
+
+### Local exclusive offline Git review
+
+Create a disposable local repository and commit two source/companion pairs.
+Use the documented two-committed-ref and saved-working Git visual report CLI
+examples, selecting new HTML paths outside the repo. Change/stage a different
+note from the saved note; the saved-working report must show saved bytes, not
+staged or unsaved buffers. Open locally; pinned commit IDs/digests and inert
+rich comparisons appear. Try existing destination or output inside repo:
+refuse. Verify HEAD, index, refs and source/companion bytes unchanged. Browser
+GUI smoke is separate from headless view and actual local Git checks.
+
+### Semantic native image roundtrip and HTML export (new optional native fixture)
+
+Run the optional Tk suite on a disposable supported desktop:
+`node check-spectral.cjs --optional-only --tk`. The native image-alt fixture
+creates a genuine Tk photo, applies a reserved semantic no-style tag to one
+image cell, serializes and strictly restores ordinary HLT, and independently
+checks protected coordinates and pixel digest. Verify direct exporter HTML
+also presents the literal alt text and a stable namespaced ID with unchanged
+compiler-visible source. A stale digest, clipped span, duplicate identity or
+style must refuse rather than write incorrect data. This is not yet a remote
+media-insertion capability; no new capability is advertised by SIP hello.
+
+### Native semantic image comparison and merge review
+
+Use disposable HLT companions with a verified reserved semantic image tag
+over one actual referenced or embedded PNG. Compare the same pixels with
+different alt text; the source should not change, but image metadata is
+a reviewable difference. In Merge Preview > Inspect metadata verify the
+full decoded literal alt, stable logical ID and canonical digest, including
+empty alt. Change the image asset on disk after review: the captured
+inspector should mark stale and guarded side/merge save must refuse.
+A manually mixed stale pixel digest, malformed/clipped/duplicate/image
+label must cause raw fallback rather than a falsely verified preview or
+commit. A merge output cannot alias a referenced image; verify both
+original HLT streams and image bytes remain unchanged. Native physical
+display and actual photo behavior remain separately unverified.
+
+### Native PNG foundations: transport versus exact sample identity
+
+Run the ordinary default suite (the new PNG stage and ownership checks
+are headless/proof-only; the decoded RGBA fixture is independent Node).
+V1 semantic image tags still verify their canonical transport encoding;
+do not infer physical Tk decoder/re-encoder equivalence from these
+tests. V2 pixel-identity tags and typed bridge are not yet implemented.
+Before enabling a native image grant, separately test actual Tk PNG
+re-encode with changed PNG filter/compression/RGB versus RGBA, alpha,
+full image and thumbnail map, old style/mark/media evidence, exact source
+and companion bytes, and owned rollback. No live native PNG grant.
+
+### Explicit v2 semantic image metadata
+
+Use a disposable file with an explicit v2 tag over one valid PNG image
+span (developer fixture only; not a SIP grant). Compare equivalent
+PNG filter encodings and a changed sample. Review and HTML must show
+the literal alt and distinguish v1 canonical transport from v2 decoded
+RGBA hash. Strict HLT v2 restore checks input and actual decoded photo,
+retains embedded transport bytes, and refuses invalid/mixed pixel
+identity or partial tag-only restore. Guarded reference v2 Save can
+accept equivalent transport re-encoding, not altered pixels, while
+original v1 behavior remains exact. Real Tk decoding including alpha
+and invisible RGB, native overview and owned rollback remain explicit
+physical checks before enabling any native image insertion.
+
+### Local native image placement and overview proof prerequisites
+
+The default suite now exercises explicit v2 local staging/ownership,
+protected scalar/UTF16 placement plans, exact 3x thumbnail pixel grid and
+old overview map evidence, and local actual Text/photo hooks on independent
+headless models. These hooks are not activated by the application or
+advertised by SIP. On a supported physical Tk display, independently
+verify actual decoder preserves decoded RGBA including alpha/invisible
+RGB and actual native Text image naming/index behavior; overview copy
+-subsample 3 3 must match the expected grid, including odd dimensions.
+Require complete prior source/rich/overview evidence, exact local
+generated names and safe undo before future capability activation.
+If thumbnail/photo remains in use or any partial state cannot be proved,
+keep staged assets and recovery; never delete an unrelated photo or
+overwrite source.
+
+The local-only orchestrated transaction additionally exercises a
+same-anchor batch, verified clean second-placement refusal/reverse
+rollback and partial-thumbnail uncertainty preservation in headless
+tests. Physical supported desktop test must reproduce source and
+companion byte preservation, real thumbnail and photo samples, order,
+owned reverse removal and no event pumping on success/refusal. No new
+listener grant is offered yet.
+
+### Physical native v2 image proof (optional, no SIP listener)
+
+In a disposable extracted snapshot, from its root run:
+
+    tclsh development_tools/JMWrap/test_tk_native_v2_image_transaction.tcl
+
+or run the complete native optional tests:
+
+    node check-spectral.cjs --optional-only --tk
+
+Use a real Tk display. Current cloud has no DISPLAY/Xvfb; this new
+physical fixture was syntax-checked but not executed physically.
+Optional-only root must mark missing prerequisites as blocked, not
+pass, and a real test failure must remain a failure. The fixture checks
+actual native decoder/thumbnail, generated Text image names/indices,
+same-anchor local transaction, original source+companion byte equality,
+guarded I/EI candidate Save and strict restore, exact clean rollback and
+explicit uncertain preservation. For alpha/invisible RGB it reports
+exact sample preservation or source-safe explicit refusal, never silently
+changes decoded identity. A physical pass is a prerequisite (not
+automatic grant) for a later native image feature.
+
+The headless local Controller and one-shot Undo proof remain not
+activated by app UI or SIP. Local controller result contains only
+status/logical IDs; guarded dirty/no-pump and exact after-state are
+independently checked. A later observed edit invalidates local undo;
+committed sidecars stay intact.
+
+### Moved/renamed Git source and HTML pair review
+
+In a new disposable Git repository (not your live checkout), commit a
+source and matching HTML pair. Create two branches from that commit and
+move/rename each pair using Git. Keep the HTML metadata and editor
+framing unchanged for this first smoke; make small distinct code or
+rich-note edits that preserve exact source projection.
+
+* In **Spectral Web: Compare Moved/Renamed Pairs in Git History**, enter
+  the two revisions and independently select earlier/later source and HTML
+  repository-relative paths. Both displayed source links must open the
+  pinned read-only versions, not the current checkout.
+* In **Spectral Web: Compare Moved/Renamed Saved Pair to Git**, choose a
+  pinned baseline pair and separate saved working paths. A later local
+  edit/unsaved document must invalidate review rather than retarget it.
+* In **Spectral Web: Merge Moved/Renamed Pairs in Git History**, choose a
+  common ancestor and both branches and confirm all six paths. Review
+  source and rich conflicts; the preview must not change source, HTML,
+  HEAD, index or working files. If exporting, select a fresh outside
+  parent and approve the exact new pair separately. Cancel must write
+  nothing. Existing metadata filename is retained rather than inferred.
+* A missing pair, traversal, dirty working file or unrelated ancestor
+  must be refused. A rename that also changes outer HTML metadata may
+  block the ordinary merge under the existing shell guard. Use the separate
+  native identity preview for the recognized path-only case below; do not
+  bypass it.
+
+These are commands added to the release's host-model coverage; the
+graphical Windows smoke is not a cloud test result.
+
+
+For a second disposable rename smoke, open the rich layer at each renamed
+branch path in the development host and explicitly save so native identity
+metadata changes. Commit the matching pair normally in each branch, then
+choose **Spectral Web: Review Native Renamed Identity and Merge (Preview)**.
+The initial screen must require an explicit base/left/right identity before
+source/rich decisions. Choose a branch, review source and rich conflicts,
+navigate to original pinned source, and inspect the verified preview. Use
+Choose another identity to reset all stale choices. No audit/export
+buttons or source/HTML/Git writes should occur. An additional change to
+unrecognized outer HTML/CSS or an inconsistent filename/URI must block
+identity normalization rather than be silently ignored. This preview
+does not yet authorize output publication. Native Windows smoke pending.
+
+
+For a deliberately approved new pair, use the separate **Spectral Web:
+Merge Native Renamed Identity and Export Isolated Pair** command with
+the same disposable branch fixture. Before completing all three choice
+stages, export must be unavailable. A parent inside the repository and
+a stale approval after identity reset must be refused. Choose an existing
+parent outside the repository, check all exact hashes and native filename,
+cancel the final modal once and confirm absence of output, then prepare
+and approve a new output. Verify the receipt's original path history,
+identity normalization, choices and exact source/companion hashes; ensure
+HEAD/index and inputs unchanged. Historical local URI is data, not output
+destination. The preview-only command should still never export.
+
+### Explicit delete-versus-edit annotation conflict
+
+In a disposable visual three-way merge, start from an identified rich-only
+note or diagram (stable editor ID); delete it in one branch and modify its
+payload in the other without moving its anchor. Select all three exact
+source/HTML pairs. The competing annotation must show ancestor, changed
+payload and explicit deleted alternative. Select retain and inspect preview,
+then select deleted side and recompute; only that annotation may disappear,
+code and other media stay exact. Prior proof/approval must be invalidated
+when choices change. The isolated export modal, approval and receipt must
+bind the explicit deletion proof. A moved or ambiguous restoration must
+refuse rather than attach at a guessed source position.
+
+### Ordinary source and rich save staging (reported Windows error)
+
+If the previous build reports “Cannot stage file in its original local
+directory” while an editor is dirty, use File > Save HLT File to a NEW
+recovery filename in the same source directory before closing. The
+standalone explicit recovery does not use the affected ordinary save
+guard. Do not overwrite an existing companion. Verify the recovery first.
+
+The patched ordinary Save creates exclusive literal sibling stages and
+never relies on Tcl's platform-dependent tempfile directory template.
+After safely restarting the updated editor, test on a disposable source
+with and without an existing .hlt companion. Perform an annotation-only
+Ctrl+S, verify source bytes and mtime unchanged, then save actual source
+changes and confirm exact surrounding EOL. Check that normal subsequent
+rich saves work and no .spectral-save-* stage remains after confirmed
+save. A concurrently changed original must still be refused. Exercise
+HLT diff on disposable paths containing spaces with explicit test temp
+directory, then verify no owned capture remains.
+
+The error was reproduced and refixed in actual headless Save dispatcher
+and comparison tests under simulated wrong-directory tempfile behavior.
+Please confirm actual Windows Tcl/Tk because cloud display is unavailable.
+
+For faster focused checks, see SPECTRAL_TEST_SELECTION.md: exact suite
+list and scoped receipts. Do not equate a selected-suite pass with a
+complete regression run.
+
+### Same-ID competing new annotations at one exact gap
+
+In a disposable three-way test, make both branches add a different
+source-neutral annotation payload using the same stable editor ID at
+the same exact source/HTML gap (the ID is not in the ancestor). The
+ancestor alternative should be clearly labelled as absent/omit; both
+branch alternatives must be explicit. Choosing either keeps exactly one
+selected payload; choosing ancestor omits both new payloads. Original
+source/annotations stay exact. Verify proof in the review and any
+separately approved isolated output receipt. Same ID at different placements still refuses. Distinct IDs at one exact
+gap require an explicit ordering choice as below, never automatic order.
+
+
+### Explicit order of independent new distinct-ID rich records
+
+In a disposable merge, add different stable annotation IDs in both
+branches at the same exact source/HTML gap, with no other unresolved
+rich conflict. There must be no default choice. Select both in either
+order and verify the exact sequence and all original source/media;
+select omit/either and verify only the explicitly unselected new records
+disappear. Review evidence must invalidate after any changed choice.
+A normal existing-payload conflict must reject a forged both-order
+choice. Different raw gaps, overlapping IDs or multiple unresolved
+collision groups must be refused. In the native relocated merge route,
+choose branch identity, source then order; any new isolated export
+requires separate approval and receipt with selected/omitted IDs and
+order digest. Do not test on live source.
+
+
+For multiple distinct proven collision points, add two separate groups
+of disjoint new rich IDs to each branch. Each group must offer its own
+explicit sequence; choosing one leaves the other pending. Select opposite
+orders/one-side in the two groups and inspect exact branch payload/sequence
+and source. Reordering or omitting group decisions must be refused; the
+complete audit and separately approved new-only output name each group.
+Mixed competing payload or deletion conflicts with these multi-groups
+remain blocked until a separate safe composition proof.
+
+### Prepare older anonymous notes before branching (native GUI)
+On a disposable original k-d tree source/companion pair, close all rich
+editor panels and save/close any dirty source tab. Command Palette →
+Spectral Web: Prepare Stable Note IDs in Common Ancestor, or Workbench →
+Review & merge. Verify 24 eligible legacy notes, no selection by default.
+Choose a subset, select a real existing isolated output parent and new
+folder, inspect exact hashes, then approve. Original pair stays byte
+identical; new source is byte identical, new companion differs only in
+selected note ID attrs, original 21 SVGs unchanged, receipt exact. Cancel
+at every picker; change source / open rich draft during approval; no
+writes expected. New-only destination never overwrites existing folders.
+Use one prepared pair as the future common ancestor; already-diverged
+anonymous notes must not be guessed. Verify native GUI on Windows.
+
+### Compact semantic Git textconv
+In a disposable trusted repo opt in to the existing local textconv
+configuration with `--compact-anchors`. Use a prepared stable-ID note
+at a unique source neighborhood. Insert a line well before the note;
+the source diff should show the insertion, but the unchanged rich
+record should not churn. Move the note to another line; the rich record
+must change. Repeated source neighborhoods or anonymous legacy notes
+retain projected coordinates. Git index/HEAD stay unchanged. No automatic
+Git config or attributes changes.
+
+### HLTdiff stability – unequal layout and scroll feedback
+In disposable HLT comparisons with a tall image on one side and material
+line spacing on the other, scroll through the first visible image, then
+scroll near bottom where one pane clamps earlier. Ensure the initiating
+pane does not bounce back, gutters track actual top lines, and repeated
+alignment passes settle. Enable autoselect and scroll; diff highlight may
+change but the viewport must not repeatedly recenter. Test horizontal
+scroll with unequal content widths; toggle sync off/on; rediff or load a
+new document at the same viewport. Check original rich formatting and
+source files remain unchanged. Optional native Tk alignment suite now
+measures actual repeated line heights and counts callbacks; headless
+model reproduces old 70/20 oscillation and fixed 22 assertions.

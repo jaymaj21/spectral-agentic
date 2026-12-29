@@ -1,0 +1,85 @@
+'use strict';
+const assert=require('node:assert/strict'),{createHash}=require('node:crypto');
+const {prepareStyledText}=require('../lib/sipStyledText'),{recognizeStyledExplanation}=require('../lib/styledExplanationReview');
+const {declareMediaContext,declareMediaAnchorContext,parseMediaAnchorContext,ANCHOR_VERSION,ANCHOR_ATTR,capturedMediaMarkup,stripMediaContextSuffix}=require('../lib/mediaContextEvidence');
+const {inspectEditorHtml,createEditorBoundaryIndex}=require('../lib/semanticRichDiff');
+const {previewSvgThumbnail}=require('../lib/mergeSvgThumbnail');
+const {buildDiffAnnotationAudit}=require('../lib/diffAnnotationReviewAudit');
+const {reviewCombined}=require('../lib/semanticCombinedReview');
+const {buildAnnotationReviewAudit}=require('../lib/annotationReviewAudit');
+const {buildMediaContextQueue}=require('../lib/noteContextReview');
+const {renderReviewHtml}=require('../lib/semanticReviewPage'),{runPage}=require('./semantic-review-page-tests');
+const sha=s=>createHash('sha256').update(s,'utf8').digest('hex');
+const s='head;\r\nfirst;\r\nmark;\r\nafter;\r\ntail;',point=s.indexOf('mark;')+5,id='card';
+const p=prepareStyledText({kind:'styled-text',id,text:'Explanation 🦉 <literal>',style:{bold:true}},id);
+const g=declareMediaContext(sha(s),id,'styled-text',p.markup),a=declareMediaAnchorContext(g,s,point),stamp=capturedMediaMarkup(p.markup,g,a);
+const br=x=>x.replace(/\r\n|\r|\n/g,'<br>'),fragment=(source,offset=source.indexOf('mark;')+5,m=stamp)=>br(source.slice(0,offset))+m+br(source.slice(offset));
+const wrap=(source,f)=>'<html><body><div id="editor" data-source-file="x.js">\n'+f+'\n</div><script id="spectralweb-metadata" type="application/json">'+JSON.stringify({format:'spectralweb-vscode-html',version:1,plainText:source})+'</script></body></html>';
+const input=(source,f)=>{const html=wrap(source,f);return{source,html,sourceSha256:sha(source),htmlSha256:sha(html)};};
+const inspect=(source,f=fragment(source),bytes=true)=>{const i=input(source,f);return inspectEditorHtml(i.html,{sourceText:source,...(bytes?{sourceByteHash:i.sourceSha256}:{})});};
+const record=x=>x.inventory.find(r=>r.kind==='svg'),evidence=x=>record(x).mediaContext;
+module.exports=test=>{
+    test('local canonical media capture uses distinct domain, exact raw neighbourhood and whole media binding; root suffix remains safe',()=>{
+        const c=parseMediaAnchorContext(a),relative=point-s.indexOf('first;'),text=s.slice(s.indexOf('first;'),s.indexOf('tail;'));
+        const h=sha(JSON.stringify([ANCHOR_VERSION,text,relative]));
+        assert.equal(c.contextSha256,h);assert.equal(c.bindingSha256,sha(JSON.stringify([ANCHOR_VERSION,g,point,h])));
+        const stripped=stripMediaContextSuffix(stamp);assert.equal(stripped.markup,p.markup);assert.equal(stripped.declaration,g);assert.equal(stripped.localDeclaration,a);
+        const inv=inspect(s),x=record(inv);assert.equal(x.mediaContext.identityAndPayload,'matches-declaration');
+        assert.equal(x.mediaContext.localAnchor.sourceNeighborhood,'matches-declaration');assert.equal(x.mediaContext.localAnchor.currentUtf16Offset,point);
+        assert.equal(x.mediaContext.localAnchor.binding,'matches-declaration');assert.equal(x.mediaContext.localAnchor.positionShifted,false);
+        assert.deepEqual(recognizeStyledExplanation(stamp,id),recognizeStyledExplanation(p.markup,id));
+        assert.equal(createEditorBoundaryIndex(fragment(s)).raw,createEditorBoundaryIndex(br(s)).raw);
+        assert.equal(previewSvgThumbnail(fragment(s),x,'preview').state,'static');
+    });
+    test('distant source edit keeps local match, nearby whitespace drift differs, payload and local independent',()=>{
+        const changed=s.replace('head;','distant longer;'),d=evidence(inspect(changed));
+        assert.equal(d.sourceText,'differs-from-declaration');assert.equal(d.identityAndPayload,'matches-declaration');
+        assert.equal(d.localAnchor.sourceNeighborhood,'matches-declaration');assert.equal(d.localAnchor.positionShifted,true);
+        const near=s.replace('first;','first;  '),n=evidence(inspect(near));assert.equal(n.localAnchor.sourceNeighborhood,'differs-from-declaration');
+        const updated=prepareStyledText({kind:'styled-text',id,text:'Revised'},id),m=capturedMediaMarkup(updated.markup,g,a),changedCard=evidence(inspect(s,fragment(s,point,m)));
+        assert.equal(changedCard.identityAndPayload,'differs-from-declaration');assert.equal(changedCard.localAnchor.sourceNeighborhood,'matches-declaration');
+        const q=buildMediaContextQueue(inspect(changed).inventory);assert.equal(q.summary.sourceDriftLocalMatch,1);assert.equal(q.summary.needsInspection,1);
+    });
+    test('same-source shifted SVG with repeated identical neighbourhood still flags position change',()=>{
+        const source='A;\nmark;\nB;\nseparator;\nA;\nmark;\nB;\nend;',p1=source.indexOf('mark;')+5,p2=source.lastIndexOf('mark;')+5;
+        const whole=declareMediaContext(sha(source),id,'styled-text',p.markup),local=declareMediaAnchorContext(whole,source,p1),m=capturedMediaMarkup(p.markup,whole,local);
+        const inv=inspect(source,fragment(source,p2,m)),c=evidence(inv),q=buildMediaContextQueue(inv.inventory);
+        assert.equal(c.sourceText,'matches-declaration');assert.equal(c.identityAndPayload,'matches-declaration');
+        assert.equal(c.localAnchor.sourceNeighborhood,'matches-declaration');assert.equal(c.localAnchor.positionShifted,true);assert.equal(q.summary.needsInspection,1);
+    });
+    test('malformed, tampered, misplaced and orphan media local suffix fails closed without weakening canonical renderer',()=>{
+        const bad=a.slice(0,-1)+(a.endsWith('0')?'1':'0'),m=stamp.replace(a,bad),c=evidence(inspect(s,fragment(s,point,m)));
+        assert.equal(c.canonicalPayloadVerified,true);assert.equal(c.identityAndPayload,'matches-declaration');
+        assert.equal(c.localAnchor.binding,'differs-from-declaration');assert.equal(c.localAnchor.sourceNeighborhood,'unverified');
+        const q=buildMediaContextQueue(inspect(s,fragment(s,point,m)).inventory);assert.equal(q.summary.localBindingDrift,1);assert.equal(q.summary.needsInspection,1);
+        const malformed=stamp.replace(a,'bad'),inv=inspect(s,fragment(s,point,malformed)),x=record(inv);
+        assert.equal(x.mediaContext.localAnchor.declared,false);assert.equal(x.mediaContext.canonicalPayloadVerified,false);assert.equal(x.styledExplanation,undefined);
+        assert.equal(previewSvgThumbnail(fragment(s,point,malformed),x,'badpreview').state,'unavailable');
+        const moved=stamp.replace(' data-spectral-media-context="'+g+'" '+ANCHOR_ATTR+'="'+a+'"',' '+ANCHOR_ATTR+'="'+a+'" data-spectral-media-context="'+g+'"');
+        assert.equal(evidence(inspect(s,fragment(s,point,moved))).localAnchor.binding,'unverified');
+        const orphan=stamp.replace(' data-spectral-media-context="'+g+'"','');assert.equal(evidence(inspect(s,fragment(s,point,orphan))).localAnchor.binding,'unverified');
+        assert.throws(()=>capturedMediaMarkup(p.markup,undefined,a));assert.throws(()=>capturedMediaMarkup(p.markup,g,'bad'));
+        assert.equal(parseMediaAnchorContext(a+'\n'),null);
+    });
+    test('no local claim for oversized, split-scalar, CRLF interior or unverified current mapping and BOM ambiguity',()=>{
+        const huge='x'.repeat(9000),gg=declareMediaContext(sha(huge),id,'styled-text',p.markup);
+        assert.equal(declareMediaAnchorContext(gg,huge,3),null);assert.equal(declareMediaAnchorContext(g,s,s.indexOf('\r\n')+1),null);
+        const unicode='x🦉y',ug=declareMediaContext(sha(unicode),id,'styled-text',p.markup);assert.equal(declareMediaAnchorContext(ug,unicode,2),null);
+        const hidden='  mark;',hg=declareMediaContext(sha(hidden),id,'styled-text',p.markup),ha=declareMediaAnchorContext(hg,hidden,2);
+        assert.equal(evidence(inspect(hidden,capturedMediaMarkup(p.markup,hg,ha)+'mark;')).localAnchor.sourceNeighborhood,'unverified');
+        const disk='\uFEFF'+s,c=evidence(inspect(disk,fragment(s)));assert.equal(c.sourceTextObservation,'leading-utf8-bom-ambiguous');
+        assert.equal(c.localAnchor.sourceNeighborhood,'unverified');
+    });
+    test('complete media local evidence survives diff and merge audit, independent bounded queue and literal styled recognition',()=>{
+        const changed=s.replace('head;','long distant;'),L=input(s,fragment(s)),R=input(changed,fragment(changed)),diff=buildDiffAnnotationAudit({left:L,right:R});
+        assert.equal(diff.mediaContextSummary.right.sourceDriftLocalMatch,1);
+        assert.equal(diff.allRecords[0].evidence.right.mediaContext.localAnchor.sourceNeighborhood,'matches-declaration');
+        assert.equal(diff.allRecords[0].evidence.flags.payloadChanged,false);
+        const m=reviewCombined(R.html,R.html,R.html,{baseSource:R.source,leftSource:R.source,rightSource:R.source,baseSourceHash:R.sourceSha256,leftSourceHash:R.sourceSha256,rightSourceHash:R.sourceSha256},undefined,{includeAllOutputAnnotations:true});
+        assert.equal(m.status,'verified-combined-preview',m.reason);assert.equal(m.companionHtml,R.html);
+        const audit=buildAnnotationReviewAudit(m);assert.equal(audit.mediaContextSummary.sourceDriftLocalMatch,1);assert.equal(audit.allRecords[0].evidence.styledExplanation.text,'Explanation 🦉 <literal>');
+        const u=runPage(renderReviewHtml(m)),ctl=u.all().find(x=>x['aria-label']==='Filter Selected output captured SVG/styled context');
+        ctl.value='distant';ctl.change();assert.ok(u.all().some(x=>x.tagName==='p'&&x.textContent.startsWith('1 of 1 displayed match filter')));
+        assert.ok(u.all().some(x=>x.tagName==='p'&&x.textContent.includes('Captured local neighbourhood (advisory): matches declaration')));
+    });
+};

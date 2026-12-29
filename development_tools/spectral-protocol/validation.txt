@@ -1,0 +1,6 @@
+48 request/response example frames passed schema validation.
+20 invalid request shapes rejected.
+Unsafe HTML example is intentionally schema-valid: sanitation/authorization checks are separate implementation requirements.
+23 complete AI-client guide frames validated after placeholder token injection.
+1 local literal-source preview example arrays validated.
+12 complete protocol documentation frames validated.

@@ -1,0 +1,256 @@
+{
+  "name": "spectralweb-vscode",
+  "displayName": "Spectral Web Rich Editor",
+  "description": "VS Code custom editor that persists Spectral-style #editor HTML beside the source file.",
+  "version": "0.0.1",
+  "publisher": "local",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onCommand:spectralweb.openWorkbench",
+    "onCommand:spectralweb.openRichEditor",
+    "onCommand:spectralweb.refreshRichView",
+    "onCommand:spectralweb.openVisualMergeReview",
+    "onCommand:spectralweb.openVisualDiffReview",
+    "onCommand:spectralweb.openPairedVisualDiffReview",
+    "onCommand:spectralweb.openPairedVisualMergeReview",
+    "onCommand:spectralweb.openHistoricalDiffReview",
+    "onCommand:spectralweb.openWorkingDiffReview",
+    "onCommand:spectralweb.openMappedHistoricalDiffReview",
+    "onCommand:spectralweb.openMappedWorkingDiffReview",
+    "onCommand:spectralweb.openHistoricalMergeReview",
+    "onCommand:spectralweb.openMappedHistoricalMergeReview",
+    "onCommand:spectralweb.openRelocatedHistoricalMergeReview",
+    "onCommand:spectralweb.openRelocatedHistoricalMergeExportReview",
+    "onCommand:spectralweb.inspectCapturedNotes",
+    "onCommand:spectralweb.exportIsolatedLiteralProposal",
+    "onCommand:spectralweb.prepareLegacyNoteAncestor",
+    "onCommand:spectralweb.reviewNativeSourceReadiness",
+    "onCommand:spectralweb.reviewAndInsertLiteralSource",
+    "onCommand:spectralweb.startSipSourceProposalSession",
+    "onCommand:spectralweb.reviewIncomingSourceProposal",
+    "onCommand:spectralweb.stopSipSourceProposalSession",
+    "onCommand:spectralweb.saveLiteralImpactAudit",
+    "onCommand:spectralweb.reviewLiteralAnnotationImpact",
+    "onCommand:spectralweb.reviewSourceProposal",
+    "onCommand:spectralweb.inspectCapturedExplanations",
+    "onCommand:spectralweb.saveRichLayer",
+    "onCommand:spectralweb.startSipNoteSession",
+    "onCommand:spectralweb.startSipNoteSaveSession",
+    "onCommand:spectralweb.startSipDiagramSession",
+    "onCommand:spectralweb.startSipDiagramSaveSession",
+    "onCommand:spectralweb.startSipExplanationSession",
+    "onCommand:spectralweb.startSipExplanationSaveSession",
+    "onCommand:spectralweb.startSipImageSession",
+    "onCommand:spectralweb.startSipImageSaveSession",
+    "onCommand:spectralweb.startSipAudioSession",
+    "onCommand:spectralweb.startSipAudioSaveSession",
+    "onCommand:spectralweb.startSipStagedMediaSession",
+    "onCommand:spectralweb.startSipStagedMediaSaveSession",
+    "onCommand:spectralweb.stopSipNoteSession",
+    "onCustomEditor:spectralweb.richEditor"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "menus": {
+      "explorer/context": [
+        { "command": "spectralweb.openWorkingDiffReview", "when": "resourceScheme == file && !explorerResourceIsFolder", "group": "spectral@10" }
+      ]
+    },
+    "keybindings": [
+      { "command": "spectralweb.refreshRichView", "key": "ctrl+alt+shift+r", "mac": "cmd+alt+shift+r", "when": "activeCustomEditorId == spectralweb.richEditor" }
+    ],
+    "commands": [
+      { "command": "spectralweb.refreshRichView", "title": "Spectral Web: Refresh Rich View from Saved Source" },
+      {
+        "command": "spectralweb.openWorkbench",
+        "title": "Spectral Web: Open Workbench"
+      },
+      {
+        "command": "spectralweb.openRichEditor",
+        "title": "Spectral Web: Open Rich Editor"
+      },
+      {
+        "command": "spectralweb.openVisualMergeReview",
+        "title": "Spectral Web: Open Visual Merge Review"
+      },
+      {
+        "command": "spectralweb.openVisualDiffReview",
+        "title": "Spectral Web: Open Visual Diff Review"
+      },
+      {
+        "command": "spectralweb.openPairedVisualDiffReview",
+        "title": "Spectral Web: Compare Conventional Source/HTML Pairs"
+      },
+      {
+        "command": "spectralweb.openPairedVisualMergeReview",
+        "title": "Spectral Web: Merge Conventional Source/HTML Pairs"
+      },
+      {
+        "command": "spectralweb.openHistoricalDiffReview",
+        "title": "Spectral Web: Open Historical Visual Diff Review"
+      },
+      {
+        "command": "spectralweb.openWorkingDiffReview",
+        "title": "Spectral Web: Compare Saved Working Copy to Git"
+      },
+      {
+        "command": "spectralweb.openMappedHistoricalDiffReview",
+        "title": "Spectral Web: Compare Moved/Renamed Pairs in Git History"
+      },
+      {
+        "command": "spectralweb.openMappedWorkingDiffReview",
+        "title": "Spectral Web: Compare Moved/Renamed Saved Pair to Git"
+      },
+      {
+        "command": "spectralweb.openRelocatedHistoricalMergeExportReview",
+        "title": "Spectral Web: Merge Native Renamed Identity and Export Isolated Pair"
+      },
+      {
+        "command": "spectralweb.openRelocatedHistoricalMergeReview",
+        "title": "Spectral Web: Review Native Renamed Identity and Merge (Preview)"
+      },
+      {
+        "command": "spectralweb.openMappedHistoricalMergeReview",
+        "title": "Spectral Web: Merge Moved/Renamed Pairs in Git History"
+      },
+      {
+        "command": "spectralweb.openHistoricalMergeReview",
+        "title": "Spectral Web: Open Historical Visual Merge Review"
+      },
+      {
+        "command": "spectralweb.inspectCapturedNotes",
+        "title": "Spectral Web: Inspect Captured Notes"
+      },
+      {
+        "command": "spectralweb.prepareLegacyNoteAncestor",
+        "title": "Spectral Web: Prepare Stable Note IDs in Common Ancestor"
+      },
+      {
+        "command": "spectralweb.exportIsolatedLiteralProposal",
+        "title": "Spectral Web: Export Isolated Literal Source Proposal"
+      },
+      {
+        "command": "spectralweb.reviewNativeSourceReadiness",
+        "title": "Spectral Web: Check Native Source Insertion Readiness"
+      },
+      {
+        "command": "spectralweb.reviewAndInsertLiteralSource",
+        "title": "Spectral Web: Review and Insert Literal Source (Unsaved)"
+      },
+      {
+        "command": "spectralweb.startSipSourceProposalSession",
+        "title": "Spectral Web: Start SIP Source Proposal Session"
+      },
+      {
+        "command": "spectralweb.reviewIncomingSourceProposal",
+        "title": "Spectral Web: Review Incoming Source Proposal"
+      },
+      {
+        "command": "spectralweb.stopSipSourceProposalSession",
+        "title": "Spectral Web: Stop SIP Source Proposal Session"
+      },
+      {
+        "command": "spectralweb.saveLiteralImpactAudit",
+        "title": "Spectral Web: Save Source Insertion Impact Audit"
+      },
+      {
+        "command": "spectralweb.reviewLiteralAnnotationImpact",
+        "title": "Spectral Web: Review Source Insertion Impact"
+      },
+      {
+        "command": "spectralweb.reviewSourceProposal",
+        "title": "Spectral Web: Review Literal Source Insertion Proposal"
+      },
+      {
+        "command": "spectralweb.inspectCapturedExplanations",
+        "title": "Spectral Web: Inspect Captured Explanations"
+      },
+      {
+        "command": "spectralweb.saveRichLayer",
+        "title": "Spectral Web: Save Rich HTML Layer"
+      },
+      {
+        "command": "spectralweb.insertAudioRecording",
+        "title": "Spectral Web: Insert Audio Recording"
+      },
+      {
+        "command": "spectralweb.startSipNoteSession",
+        "title": "Spectral Web: Start SIP Note Session"
+      },
+      {
+        "command": "spectralweb.startSipNoteSaveSession",
+        "title": "Spectral Web: Start SIP Note + Save Session"
+      },
+      {
+        "command": "spectralweb.startSipDiagramSession",
+        "title": "Spectral Web: Start SIP Diagram Session"
+      },
+      {
+        "command": "spectralweb.startSipDiagramSaveSession",
+        "title": "Spectral Web: Start SIP Diagram + Save Session"
+      },
+      {
+        "command": "spectralweb.startSipExplanationSession",
+        "title": "Spectral Web: Start SIP Explanation Session"
+      },
+      {
+        "command": "spectralweb.startSipExplanationSaveSession",
+        "title": "Spectral Web: Start SIP Explanation + Save Session"
+      },
+      {
+        "command": "spectralweb.startSipImageSession",
+        "title": "Spectral Web: Start SIP Image Explanation Session"
+      },
+      {
+        "command": "spectralweb.startSipImageSaveSession",
+        "title": "Spectral Web: Start SIP Image Explanation + Save Session"
+      },
+      {
+        "command": "spectralweb.startSipAudioSession",
+        "title": "Spectral Web: Start SIP Audio Explanation Session"
+      },
+      {
+        "command": "spectralweb.startSipAudioSaveSession",
+        "title": "Spectral Web: Start SIP Audio Explanation + Save Session"
+      },
+      {
+        "command": "spectralweb.startSipStagedMediaSession",
+        "title": "Spectral Web: Start SIP Staged Media Explanation Session"
+      },
+      {
+        "command": "spectralweb.startSipStagedMediaSaveSession",
+        "title": "Spectral Web: Start SIP Staged Media Explanation + Save Session"
+      },
+      {
+        "command": "spectralweb.stopSipNoteSession",
+        "title": "Spectral Web: Stop SIP Note Session"
+      }
+    ],
+    "customEditors": [
+      {
+        "viewType": "spectralweb.richEditor",
+        "displayName": "Spectral Web Rich Editor",
+        "selector": [
+          {
+            "filenamePattern": "*"
+          }
+        ],
+        "priority": "option"
+      }
+    ]
+  },
+  "scripts": {
+    "build:audio": "mvn -f SpectralMultimediaHelper/pom.xml package",
+    "vscode:prepublish": "npm run build:audio",
+    "lint": "node --check extension.js && node --check media/editor.js && node --check media/rich-refresh.js && node --check media/deferred-editor-actions.js && node --check lib/localRecordingRecovery.js && node --check test/deferred-editor-actions-tests.js && node --check test/local-recording-recovery-tests.js && node --check test/rich-refresh-tests.js && node --check lib/liveRichThreeWay.js && node --check lib/nativeAppendEvidence.js && node --check lib/nativeEditOrigins.js && node --check lib/nativeSectionSplice.js && node --check test/native-section-splice-tests.js && node --check test/native-multi-splice-audit.cjs && node --check test/native-edit-origins-audit.cjs && node --check test/native-line-origin-tests.js && node --check test/native-append-evidence-tests.js && node --check test/live-rich-three-way-tests.js && node --check media/latex.js && node --check test/command-catalog-tests.js && node --check lib/spectralwebCore.js && node --check cmd_client.js && node --check plugins/plugin_append_stamp.js && node --check plugins/plugin_cmd_server.js && node --check plugins/plugin_plantuml.js && node --check test/run-tests.js && node --check lib/sipProtocol.js && node --check lib/sipSession.js && node --check lib/sipLoopback.js && node --check lib/sipEditorAdapter.js && node --check test/sip-runtime-tests.js && node --check test/sip-editor-adapter-tests.js && node --check test/legacy-command-consent-tests.js && node --check sip_client.cjs && node --check test/sip-client-tests.js && node --check lib/sipSourceAnchors.js && node --check lib/sipNativeNote.js && node --check lib/semanticRichDiff.js && node --check test/sip-source-anchor-tests.js && node --check lib/sipCurrentSave.js && node --check test/sip-current-save-tests.js && node --check lib/sipStaticSvg.js && node --check media/sipStaticSvg.js && node --check lib/sipStaticSvgPreview.js && node --check test/sip-static-svg-tests.js && node --check test/source-clipboard-tests.js && node --check test/clipboard-line-transaction-tests.js && node --check test/guarded-normalization-tests.js && node --check test/protected-span-normalization-tests.js && node --check lib/annotationContextReview.js && node --check test/annotation-context-review-tests.js && node --check media/merge-review.js && node --check lib/outputAnnotationProvenance.js && node --check test/output-annotation-provenance-tests.js && node --check lib/vscodeMergeReview.js && node --check test/vscode-merge-review-tests.js && node --check test/merge-review-native-host.js && node --check lib/mergeSvgThumbnail.js && node --check test/merge-svg-thumbnail-tests.js && node --check lib/vscodeReviewInputs.js && node --check lib/diffChangePaging.js && node --check lib/vscodeVisualDiff.js && node --check lib/visualDiffPage.js && node --check media/visual-diff.js && node --check test/vscode-visual-diff-tests.js && node --check test/diff-review-native-host.js && node --check lib/reviewPngThumbnail.js && node --check lib/reviewAudioPreview.js && node --check media/review-audio.js && node --check test/review-audio-preview-tests.js && node --check media/review-raster.js && node --check test/review-png-thumbnail-tests.js && node --check lib/sipStyledText.js && node --check test/sip-styled-text-tests.js && node --check lib/styledExplanationReview.js && node --check test/styled-review-audit-host.cjs && node --check lib/annotationReviewAudit.js && node --check spectral-merge-annotation-audit.cjs && node --check test/annotation-review-audit-tests.js && node --check lib/vscodeAnnotationAuditFiles.js && node --check test/vscode-annotation-audit-files-tests.js && node --check lib/diffAnnotationReviewAudit.js && node --check spectral-diff-annotation-audit.cjs && node --check test/diff-annotation-review-audit-tests.js && node --check lib/vscodeAnnotationAuditActions.js && node --check lib/noteContextEvidence.js && node --check test/note-context-evidence-tests.js && node --check lib/noteContextReview.js && node --check media/note-context-review.js && node --check test/note-context-review-tests.js && node --check lib/noteAnchorContext.js && node --check test/note-anchor-context-tests.js && node --check lib/singleNoteContextAudit.js && node --check lib/singleNoteContextPage.js && node --check media/single-note-context.js && node --check spectral-note-context-audit.cjs && node --check test/single-note-context-audit-tests.js && node --check lib/vscodeSingleNoteContext.js && node --check test/vscode-single-note-context-tests.js && node --check test/single-note-native-host.js && node --check lib/mediaContextEvidence.js && node --check test/media-context-evidence-tests.js && node --check test/media-anchor-context-tests.js && node --check test/single-explanation-context-tests.js && node --check lib/sipInlinePng.js && node --check media/sipInlinePng.js && node --check test/sip-inline-png-tests.js && node --check lib/literalSourceRebase.js && node --check test/literal-line-rebase-tests.js && node --check test/parity-browser.js && node --check test/webview-cases.js && node --check sip_prepare_png.cjs && node --check test/sip-prepare-png-tests.js && node --check lib/sipInlineWav.js && node --check media/sipInlineWav.js && node --check lib/sipInlineMedia.js && node --check test/sip-inline-wav-tests.js && node --check sip_prepare_wav.cjs && node --check lib/sipLocalAssetSnapshot.js && node --check test/sip-prepare-wav-tests.js && node --check lib/sipAssetStore.js && node --check test/sip-asset-store-tests.js && node --check sip_stage_asset.cjs && node --check test/sip-stage-client-tests.js && node --check lib/sipLiteralSourcePreview.js && node --check test/sip-literal-source-preview-tests.js && node --check test/sip-legacy-source-preview-tests.js && node --check spectral-source-insertion-preview.cjs && node --check lib/literalSourceCompanionCandidate.js && node --check lib/literalAnnotationImpactPage.js && node --check lib/literalAnnotationImpactAudit.js && node --check test/literal-annotation-impact-tests.js && node --check test/literal-source-companion-tests.js && node --check lib/literalSourceExport.js && node --check lib/vscodeLiteralSourceExport.js && node --check test/vscode-literal-source-export-tests.js && node --check test/literal-source-export-native-host.js && node --check spectral-source-insertion-export.cjs && node --check test/literal-source-export-tests.js && node --check lib/sourceInsertionPreviewPage.js && node --check lib/vscodeWorkbench.js && node --check test/vscode-workbench-tests.js && node --check test/optionalPrerequisites.cjs && node --check test/optional-prerequisites-tests.js && node --check test/run-host.js && node --check lib/vscodeLiteralImpactAudit.js && node --check test/vscode-literal-impact-audit-tests.js && node --check test/literal-impact-audit-native-host.js && node --check lib/vscodeSourceProposalReview.js && node --check lib/vscodeLiteralSourcePlan.js && node --check test/vscode-literal-source-plan-tests.js && node --check test/literal-source-plan-native-host.js && node --check test/vscode-source-proposal-tests.js && node --check test/source-proposal-native-host.js && node --check test/sip-source-preview-cli-tests.js && node --check lib/canonicalTypedMedia.js && node --check test/typed-media-context-tests.js && node --check test/all-media-inspector-tests.js && node --check spectral-textconv.cjs && node --check test/spectral-textconv-tests.js && node --check lib/gitReviewObjects.js && node --check spectral-git-review.cjs && node --check test/git-review-objects-tests.js && node --check lib/gitReviewWorker.js && node --check lib/vscodeHistoricalDiff.js && node --check test/vscode-historical-diff-tests.js && node --check test/historical-diff-native-host.js && node --check lib/vscodeHistoricalSource.js && node --check lib/vscodeHistoricalMerge.js && node --check test/vscode-historical-merge-tests.js && node --check test/historical-merge-native-host.js && node --check lib/vscodeWorkingDiffInputs.js && node --check test/vscode-working-diff-tests.js && node --check test/working-diff-native-host.js && node --check spectral-git-working-review.cjs && node --check test/git-working-review-cli-tests.js && node --check lib/historicalMergeReview.js && node --check spectral-git-merge-review.cjs && node --check test/git-merge-review-tests.js && node --check lib/historicalMergeExport.js && node --check spectral-git-merge-export.cjs && node --check test/historical-merge-export-tests.js && node --check test/vscode-paired-review-tests.js && node --check lib/vscodeStaleReviewRestart.js && node --check test/stale-review-restart-tests.js && node --check spectral-visual-diff-page.cjs && node --check test/offline-visual-diff-tests.js && node --check spectral-git-visual-diff-page.cjs && node --check test/offline-git-visual-report-tests.js && node --check test/tk-png-preflight-helper-tests.js && node --check test/webVerificationPlan.cjs && node --check test/web-verification-plan-tests.js && node --check test/paired-review-native-host.js && node --check lib/reviewEmbeddedPayload.js && node --check media/review-payload.js && node --check test/review-embedded-payload-tests.js",
+    "test": "node test/run-tests.js",
+    "test:browser": "node test/parity-browser.js",
+    "test:host": "node test/run-host.js"
+  },
+  "devDependencies": {}
+}

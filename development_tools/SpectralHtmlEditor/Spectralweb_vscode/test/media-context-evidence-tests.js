@@ -1,0 +1,114 @@
+'use strict';
+const assert=require('node:assert/strict'),{createHash}=require('node:crypto');
+const {prepareStaticSvg,parseStaticSvg,validatePreparedTree,recognizeCanonicalStaticSvg}=require('../lib/sipStaticSvg');
+const {prepareStyledText}=require('../lib/sipStyledText');
+const {nativeNoteMarkup}=require('../lib/sipNativeNote');
+const {recognizeStyledExplanation}=require('../lib/styledExplanationReview');
+const {ATTR,VERSION,declareMediaContext,parseMediaContext,capturedMediaMarkup,stripMediaContextSuffix,inspectMediaContext}=require('../lib/mediaContextEvidence');
+const {inspectEditorHtml,createEditorBoundaryIndex}=require('../lib/semanticRichDiff');
+const {previewSvgThumbnail}=require('../lib/mergeSvgThumbnail');
+const {buildDiffAnnotationAudit}=require('../lib/diffAnnotationReviewAudit');
+const {reviewCombined}=require('../lib/semanticCombinedReview');
+const {buildAnnotationReviewAudit}=require('../lib/annotationReviewAudit');
+const {buildMediaContextQueue}=require('../lib/noteContextReview');
+const {previewStaticRichBatch}=require('../lib/sipStaticSvgPreview');
+const {renderReviewHtml}=require('../lib/semanticReviewPage');
+const {runPage}=require('./semantic-review-page-tests');
+const sha=s=>createHash('sha256').update(s,'utf8').digest('hex');
+const s='code;',diagramPayload=id=>({kind:'svg',id,svg:'<svg viewBox="0 0 40 20"><text x="2" y="6">A &amp; B 🦉</text></svg>',alt:'A & "B" <literal>'});
+const d=prepareStaticSvg(diagramPayload('diagram'),'diagram'),p=prepareStyledText({kind:'styled-text',text:'Why A < B 🦉\nInvariant',style:{bold:true,underline:true},id:'card'},'card');
+const declaration=(p,kind,source=s)=>declareMediaContext(sha(source),p.id,kind,p.markup);
+const stamp=(p,kind,source=s)=>capturedMediaMarkup(p.markup,declaration(p,kind,source));
+const wrap=(source,f)=>'<html><body><div id="editor" data-source-file="x.js">\n'+f+'\n</div><script id="spectralweb-metadata" type="application/json">'+JSON.stringify({format:'spectralweb-vscode-html',version:1,plainText:source})+'</script></body></html>';
+const input=(source,f)=>{const html=wrap(source,f);return {source,html,sourceSha256:sha(source),htmlSha256:sha(html)};};
+const inspect=(source,f)=>{const i=input(source,f);return inspectEditorHtml(i.html,{sourceText:source,sourceByteHash:i.sourceSha256});};
+const media=x=>x.inventory.filter(a=>a.kind==='svg');
+const rec=(x,id)=>media(x).find(a=>a.id===id);
+module.exports=test=>{
+    test('canonical static SVG capture binds whole source, literal escaped label, stable ID and stripped exact payload without widening typed grammar',()=>{
+        assert.ok(recognizeCanonicalStaticSvg(d.markup,d.id));assert.equal(recognizeCanonicalStaticSvg(d.markup,'other'),false);
+        const a=declaration(d,'svg'),st=capturedMediaMarkup(d.markup,a),v=parseMediaContext(a);
+        assert.equal(v.payloadSha256,sha(d.markup));assert.equal(v.bindingSha256,sha(JSON.stringify([VERSION,'svg',sha(s),d.id,sha(d.markup)])));
+        assert.equal(stripMediaContextSuffix(st).markup,d.markup);assert.equal(recognizeCanonicalStaticSvg(st,d.id),false);
+        assert.throws(()=>parseStaticSvg(st));const tree=JSON.parse(JSON.stringify(d.tree));tree.attrs.push([ATTR,a]);assert.throws(()=>validatePreparedTree(tree,d.id));
+        assert.throws(()=>declareMediaContext(sha(s),d.id,'styled-text',d.markup));
+        const x=rec(inspect(s,s+st),d.id);assert.equal(x.mediaContext.identityAndPayload,'matches-declaration');assert.equal(x.mediaContext.sourceText,'matches-declaration');
+        assert.equal(x.mediaContext.canonicalPayloadVerified,true);assert.equal(createEditorBoundaryIndex(s+st).raw,createEditorBoundaryIndex(s).raw);
+        const thumb=previewSvgThumbnail(s+st,x,'safe_preview');assert.equal(thumb.state,'static');assert.equal(thumb.sourceHash,x.rawHash);
+    });
+    test('expanded canonical output has its existing 2x read-only budget without widening remote SVG input budget',()=>{
+        const rect='<rect x="1" y="2" width="3" height="4" rx="1" ry="1" fill="#123456" stroke="#223344" stroke-width="1" opacity="0.9"/>';
+        const svg='<svg width="10" height="10">'+rect.repeat(1800)+'<text>'+'>'.repeat(30000)+'</text></svg>';
+        const {LIMITS}=require('../lib/sipStaticSvg');
+        assert.ok(Buffer.byteLength(svg)<LIMITS.bytes);
+        const a=prepareStaticSvg({kind:'svg',id:'big',svg,alt:'large'},'big');
+        assert.ok(Buffer.byteLength(a.markup)>LIMITS.bytes&&Buffer.byteLength(a.markup)<2*LIMITS.bytes);
+        assert.equal(recognizeCanonicalStaticSvg(a.markup,'big'),true);
+        const rootEnd=a.markup.indexOf('>'),root=a.markup.slice(0,rootEnd+1),
+            inner=root.replace(/ id="big" role="img" aria-label="large" contenteditable="false">$/,'>')+a.markup.slice(rootEnd+1);
+        assert.throws(()=>prepareStaticSvg({kind:'svg',id:'big',svg:inner,alt:'large'},'big'),/byte limit/);
+        assert.ok(declareMediaContext(sha(s),'big','svg',a.markup).startsWith(VERSION));
+    });
+    test('styled capture strips only exact metadata suffix and keeps whole canonical literal/style recognition and safe thumbnail',()=>{
+        const a=stamp(p,'styled-text'),x=rec(inspect(s,s+a),p.id);
+        assert.deepEqual(recognizeStyledExplanation(a,p.id),recognizeStyledExplanation(p.markup,p.id));
+        assert.equal(x.styledExplanation.text,'Why A < B 🦉\nInvariant');assert.equal(x.styledExplanation.style.underline,true);
+        assert.equal(x.mediaContext.kind,'styled-text');assert.equal(x.mediaContext.identityAndPayload,'matches-declaration');
+        assert.equal(previewSvgThumbnail(s+a,x,'preview').state,'static');
+        const changed=prepareStyledText({kind:'styled-text',text:'Changed',id:p.id},p.id);
+        const b=capturedMediaMarkup(changed.markup,declaration(p,'styled-text')),y=rec(inspect(s,s+b),p.id);
+        assert.equal(y.styledExplanation.text,'Changed');assert.equal(y.mediaContext.canonicalPayloadVerified,true);
+        assert.equal(y.mediaContext.identityAndPayload,'differs-from-declaration');assert.equal(y.mediaContext.sourceText,'matches-declaration');
+        const broken=a.replace('Invariant</text>','Other</text>'),z=rec(inspect(s,s+broken),p.id);
+        assert.equal(z.styledExplanation,undefined);assert.equal(z.mediaContext.canonicalPayloadVerified,false);assert.equal(z.mediaContext.identityAndPayload,'differs-from-declaration');
+    });
+    test('hostile lookalike with reproducible forged declaration cannot become canonical or executable; malformed suffix refuses recognition',()=>{
+        const raw=d.markup.replace('</svg>','<script>bad()</script></svg>'),payload=sha(raw),g=VERSION+':svg:'+sha(s)+':'+payload+':'+sha(JSON.stringify([VERSION,'svg',sha(s),d.id,payload]));
+        const forged=capturedMediaMarkup(raw,g),x=rec(inspect(s,s+forged),d.id);
+        assert.equal(x.mediaContext.identityAndPayload,'unverified');assert.equal(x.mediaContext.canonicalPayloadVerified,false);
+        assert.equal(previewSvgThumbnail(s+forged,x,'preview').state,'unavailable');
+        const st=stamp(p,'styled-text'),bad=st.replace(declaration(p,'styled-text'),'bad'),y=rec(inspect(s,s+bad),p.id);
+        assert.equal(y.styledExplanation,undefined);assert.equal(y.mediaContext.declared,false);assert.equal(previewSvgThumbnail(s+bad,y,'preview').state,'unavailable');
+        const moved=st.replace(' contenteditable="false" '+ATTR,' '+ATTR).replace('">','" contenteditable="false">'),z=rec(inspect(s,s+moved),p.id);
+        assert.equal(z.mediaContext.identityAndPayload,'unverified');assert.equal(z.styledExplanation,undefined);
+        assert.throws(()=>capturedMediaMarkup(p.markup,'<script>'));
+    });
+    test('source drift, payload drift, and exact physical BOM ambiguity are separate from canonical media status',()=>{
+        const a=stamp(d,'svg'),x=rec(inspect('other;','other;'+a),d.id);
+        assert.equal(x.mediaContext.sourceText,'differs-from-declaration');assert.equal(x.mediaContext.identityAndPayload,'matches-declaration');
+        const disk='\uFEFF'+s,y=rec(inspect(disk,s+a),d.id);assert.equal(y.mediaContext.sourceText,'unverified');assert.equal(y.mediaContext.sourceTextObservation,'leading-utf8-bom-ambiguous');
+        assert.equal(rec(inspect(s,s+d.markup),d.id).mediaContext,undefined);
+        const changed=a.replace('x="2"','x="3"'),z=rec(inspect(s,s+changed),d.id);assert.equal(z.mediaContext.identityAndPayload,'differs-from-declaration');
+        assert.equal(z.mediaContext.canonicalPayloadVerified,true);
+        const renamed=a.replace('id="diagram"','id="newid"'),w=rec(inspect(s,s+renamed),'newid');
+        assert.equal(w.mediaContext.identityAndPayload,'differs-from-declaration');assert.equal(w.mediaContext.canonicalPayloadVerified,true);
+    });
+    test('complete diff/merge media capture observations bind records, retain exact source projection and count only SVG/styled annotations',()=>{
+        const f=stamp(d,'svg')+stamp(p,'styled-text')+'<svg id="legacy" width="1" height="1"></svg>'+nativeNoteMarkup('note','manual');
+        const l=input(s,s+f),r=input('changed;','changed;'+f),a=buildDiffAnnotationAudit({left:l,right:r});
+        assert.equal(a.summary.rows,4);assert.equal(a.mediaContextSummary.left.bothMatch,2);assert.equal(a.mediaContextSummary.right.sourceDrift,2);assert.equal(a.mediaContextSummary.right.noDeclaration,1);
+        assert.equal(a.noteContextSummary.right.notes,1);assert.equal(a.noteContextSummary.right.sourceDrift,0);
+        const z=a.allRecords.find(x=>x.evidence.right.id===p.id).evidence;assert.equal(z.right.styledExplanation.text,'Why A < B 🦉\nInvariant');assert.equal(z.right.mediaContext.sourceText,'differs-from-declaration');assert.equal(z.flags.payloadChanged,false);
+        const m=reviewCombined(r.html,r.html,r.html,{baseSource:r.source,leftSource:r.source,rightSource:r.source,baseSourceHash:r.sourceSha256,leftSourceHash:r.sourceSha256,rightSourceHash:r.sourceSha256},undefined,{includeAllOutputAnnotations:true});
+        assert.equal(m.status,'verified-combined-preview',m.reason);assert.equal(m.companionHtml,r.html);
+        const audit=buildAnnotationReviewAudit(m);assert.deepEqual(audit.mediaContextSummary,a.mediaContextSummary.right);
+        assert.equal(m.outputAnnotationProvenance.mediaContextReview.rows.length,2);
+        const u=runPage(renderReviewHtml(m)),filter=u.all().find(x=>x['aria-label']==='Filter Selected output captured SVG/styled context');
+        assert.ok(filter);filter.value='source';filter.change();assert.ok(u.all().some(x=>x.tagName==='p'&&x.textContent.startsWith('2 of 2 displayed match filter')));
+        assert.ok(u.all().some(x=>x.tagName==='p'&&x.textContent.includes('media identity/payload matches declaration')));
+    });
+    test('bounded media queue retains rare edited canonical card despite whole-source drift volume and literal preview',()=>{
+        const many=Array.from({length:205},(_,i)=>{const q=prepareStaticSvg(diagramPayload('v'+i),'v'+i);return stamp(q,'svg','before;');}).join('');
+        const actual=prepareStyledText({kind:'styled-text',text:'Changed',id:p.id},p.id),edited=capturedMediaMarkup(actual.markup,declaration(p,'styled-text'));
+        const inv=inspect(s,s+many+edited+d.markup),q=buildMediaContextQueue(inv.inventory);
+        assert.equal(q.summary.svgAnnotations,207);assert.equal(q.summary.needsInspection,206);assert.equal(q.summary.sourceDrift,205);assert.equal(q.summary.identityPayloadDrift,1);
+        assert.equal(q.summary.noDeclaration,1);assert.equal(q.rows.length,120);assert.equal(q.omitted,86);
+        assert.ok(q.rows.some(x=>x.id===p.id&&x.mediaPreview==='Changed'));assert.equal(q.summary.canonicalUnverified,0);
+    });
+    test('static mixed preview carries exact media suffix with canonical tree unchanged and rejects remote-like attr or wrong syntax',()=>{
+        const target={kind:'index',space:'source',index:'1.2',affinity:'after-rich'},item={target,payload:diagramPayload('diagram'),mediaContext:declaration(d,'svg')};
+        const r=previewStaticRichBatch(s,s,[item]);assert.ok(r.editorHtml.includes(stamp(d,'svg')));assert.deepEqual(r.plans[0].tree,d.tree);
+        assert.equal(createEditorBoundaryIndex(r.editorHtml).raw,s);
+        assert.throws(()=>previewStaticRichBatch(s,s,[{...item,mediaContext:'bad'}]));
+    });
+};

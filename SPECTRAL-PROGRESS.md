@@ -1,0 +1,1466 @@
+# Spectral private development checkpoint
+
+2026-12-27 — initial pass (before week 1)
+
+Goal: rich explanations that do not alter compiler-visible source. Work only in
+the transferred jmtools layout; no publishing, push, local PC access or external
+services. All 145 baseline hashes verified first. Original transfer SHA-256:
+287617984f2b10b704f10a9b3916444b4df63ee8d0292960bc549ad456fc98c7.
+
+## Pass 1: fail-safe stale companions
+
+Two pre-fix regressions demonstrated stale source on reopen and an actual
+overwrite after external source change while open. The fix compares metadata
+with authoritative source, preserves older companion bytes in unique recovery
+HTML, and opens current source without attempting ambiguous note relocation.
+A DOM projection check also detects a stale layer whose metadata misleadingly
+matches current source. External edits invalidate the open rich view; its
+latest draft is preserved separately and canonical/source writes are refused.
+A normalized-unchanged projection no longer causes annotation-only source
+rewrites. Message edits are serialized per view and messages from superseded
+views are rejected.
+
+Tests: node check-spectral.cjs passed 8/8 groups (40 web tests, six Tcl scripts,
+24 loopback TCP checks). Seven new Node host-adapter cases use real disposable
+files and production provider methods. They cover stale companions on reopen,
+external edits, misleading metadata, representative unchanged whitespace bytes,
+ambiguous anchors, cancelled save, and intentional source edits. npm run lint
+passed. These are not live GUI tests.
+
+Cloud optional baseline: browser launcher missing its executable; Tk lacks
+xvfb-run/display/wish; VS Code desktop executable missing. Windows original
+11/11 groups passed according to Jayanta; not independently rerun.
+
+## Next focused pass
+
+Add real host/browser regression cases for the two external-edit scenarios and
+undo/reopen behavior; run those if a private usable executable becomes available.
+Improve source byte fidelity through DOM: separate strict compiler-visible
+projection from display normalization. Begin with LF/CRLF, tabs, whitespace,
+blank lines, Unicode, missing final newline, and note-only edits; add explicit
+tests showing intentional whitespace edits are saved. Investigate source changes
+during in-flight WorkspaceEdit and cancellation. Do not automatically relocate
+ambiguous notes; design explicit recovery/review later. Continue core tests if
+GUI is unavailable, and keep reporting Windows requirements.
+
+Recovery: original transfer plus cumulative patch reconstructs source; full
+source ZIP is an independent checkpoint. The original immutable manifest stays
+unchanged, so verify BASELINE.sha256 only against original, not patched source.
+
+## Pass 2 (27 Dec): ordinary VS Code Ctrl+S safety
+
+The generic onDidSaveTextDocument handler wrote the companion from cached rich
+state, including after the rich tab was closed. Four regression cases reproduced
+the actual registered save listener before changing it. The listener now never
+writes the canonical companion. Explicit rich saves retain their previous
+behavior. Ordinary source saves preserve exact companion bytes and source,
+recover acknowledged dirty rich drafts to separate HTML, and warn once for
+unchanged stale source. Disposing a rich tab removes stale cached state.
+No automatic anchor merge is attempted. The prior stale-companion recovery
+still protects notes when reopening. Real native host regression added to
+test/extension-host.js for subsequent Windows verification; cloud cannot launch
+VS Code. Core now 44 web tests, six Tcl suites, 24 TCP checks, all 8 groups pass.
+
+Next priority: compiler-visible byte fidelity through DOM, and an explicit
+review/reconciliation workflow for archived notes. Develop the Spectral HTML
+diff/merge tool as a separate tested product track with semantic editor-div
+representation, independent source/annotation differences and three-way
+conflict visibility. No publishing or local PC access.
+
+## Pass 3 (27 Dec): smart rich reopen preview
+
+Reopening after a plain-source edit now attempts bounded smart reconciliation
+rather than immediately discarding all visible enrichment. The original HTML is
+copied byte-for-byte to a unique recovery file; canonical companion is unchanged
+until explicit rich save. A balanced-markup parser verifies old and candidate
+source projections. Unique unchanged annotated lines and indivisible multiline
+blocks transport across other source edits; duplicate anchors require unique
+context and unchanged multiplicity. A same-line replacement inside plain text
+can preserve a unique marked anchor and adjacent note. Unresolved blocks are
+counted, not guessed; recovery path appears in the warning. An explicit
+single source-wrapper shell may be retained without cloning multiline style
+annotations. The actual webview separately checks its own projection and falls
+back if different.
+
+Six new production reopen tests pass (50 web tests, eight supported suites);
+six independently parsed lxml DOM examples match the latest source projection.
+Actual browser and native VS Code tests added, but both launch attempts fail
+because cloud executables are missing. Complex multiple source wrappers and
+extra formatting-only line breaks (including the supplied k-d tree walkthrough)
+remain safely unsupported; no automatic arbitrary DOM merge is claimed.
+Next build the semantic HTML diff/merge representation for multi-wrapper
+walkthroughs and strict byte-preserving projection, with reviewable conflicts.
+
+## 2026-12-27 23:56 UTC — actual kdtree multi-section smart reopen
+
+Jayanta reproduced the bounded merge fallback on the real kdtree walkthrough. The editor has six separate explicitly tagged source spans and seventeen zero-projection graphic/control spans, plus formatting-only line breaks. The saved HTML and canonical source match the actual renderer's normalization, not the previous strict raw line projection. Reconciliation now recognizes and verifies multiple structural source wrappers, associates section boundaries using unique stable anchors (including a narrowly validated header replacement), preserves unchanged sections and zero-projection siblings intact, and transports a contiguous source edit through layout-only blank lines before the existing conservative rich-anchor merge. The original companion stays archived byte-for-byte; explicit rich save preserves exact source bytes. Ambiguous section boundaries/unsupported markup still fall back and report recovery.
+
+Six real-fixture production host-adapter cases (insertion, replacement, deletion, prepend, append, section heading replacement) now pass. Independently parsed lxml DOM verifies every case reproduces the latest source under existing renderer normalization, retains all 24 note elements and 21 SVG elements identically; some changed or formatting-only line blocks remain unresolved (0/1/1/0/5/1), so no claim of arbitrary semantic merge. All 56 web tests and 8 supported core groups pass, optional browser and native host tests added but launch unavailable; Windows user verification pending. Next: general editor-div DOM mapping and review/repair of ambiguous annotations, preserve source bytes in all edit operations, avoid layout-specific overfitting.
+
+## 2026-12-28 00:27 UTC — truthful save and recovery notifications
+
+Jayanta reported the kdtree merge appears correct on his Windows installation, but saw confusing source-save failure and recovered-draft messages. The save lifecycle now distinguishes an unconfirmed source save from a proven concurrent/earlier save (exact UTF-8 disk bytes, optional BOM, unchanged document text). A real unconfirmed save leaves the canonical companion untouched, recovers the acknowledged rich-view snapshot, warns accurately, and returns failure to command clients; independently verified save proceeds. A closed rich tab recovers its unsaved host snapshot once and removes cached state. A later ordinary save mentions recovery only if that operation actually wrote a new snapshot, not because an old promise exists. Explicit rich save clears stale recovery state and startup hydration no longer sends a synthetic edit. Normal stale-source notice and zero-unresolved reconciliation are informational instead of failure warnings; unresolved rich material still warns. Four new regression cases failed before fix and pass now, including real cancellation and confirmed false result, explicit commit and closed-view recovery. Native Windows symptom was user-reported, the precise timing is not established. No source safeguard weakened.
+
+## 2026-12-28 00:30 scheduled pass — source byte fidelity for deliberate rich edits
+
+The previous host guarded annotation-only changes, but any changed projection still replaced the entire source with legacy normalized text (e.g. lost Python leading blank lines/indentation, trimmed trailing whitespace, collapsed blank runs, changed nonbreaking/invisible literal characters, or removed final newline). Five production save regressions in Python, Java, JS and Rust plus ambiguous NBSP deletion failed before the fix. The new dependency-free origin map in lib/sourceProjection.js mirrors the renderer projection, tracks raw UTF-16 spans, uses a bounded Myers edit script and verifies exact replay; source reconstruction retains untouched bytes and uniform EOL style. Inserts near hidden boundaries require uniquely verified placement; changed leading/trailing line boundaries must not move existing indentation or trailing whitespace to another line. Ambiguous hidden-character/whitespace edits are refused with a recoverable rich draft and negative save acknowledgement, preserving canonical companion and source; undo or plain-source editing remains possible. Legacy projection cannot express every precise whitespace operation, and exact source edits at such boundaries should use the plain editor. This is not a full lossless DOM/source mapping. WorkspaceEdit still replaces reconstructed full document; incremental/version-safe edit ranges are future work.
+
+12 new tests (5 host regressions and 7 unit/property groups), all pass; 72 web tests and 8 supported core groups, lint and independent kdtree lxml audit pass. 4096 deterministic origin cases and 4096 edit-script replays checked. The added native host actual rich edit test is not runnable in cloud due missing desktop. Next: structural source/annotation mapping and explicit review/repair, including stable edited-line anchors, before broader tool parity. Continue independent product roadmap.
+
+## 2026-12-28 01:00 scheduled pass — structural line identity and reconciliation review
+
+Rich re-open now recognizes explicitly marked source-line wrappers with stable IDs (spectral-line, spectral-source-line, data-spectral-role=source-line, legacy kd-line). A uniquely aligned changed line keeps its identity and exact uniquely matched inner rich spans. Changed, ambiguous, reordered or overlapping spans and notes without a single coherent anchor remain recoverable; never choose one side of a previously two-sided annotation after the other becomes ambiguous. Generic annotation spans are not misclassified as structural. Retained annotations on edited lines are flagged for semantic review, not assumed current.
+
+The recovery notice now creates a bounded inert Markdown report when fragments are unresolved or retained on changed lines, or the whole layout is unverifiable. The report lists old projection-relative positions (with section/source-start hints), candidate new text, stable IDs, types, note previews, exact fragment hashes and original recovery filename, with a user-initiated Review annotations action. Unknown content remains in the exact original HTML; no automatic reattachment or canonical overwrite. Source unchanged by preview; no script/markup execution in the report. Five production regressions failed before fix and now pass, plus two edge-case groups for ambiguous inline attachments and inert review text. 79 web tests, 8 supported core groups, independent kdtree DOM audit verifies all 24 notes and 21 SVGs and additionally stable L4/L26 IDs on changed lines/section headings (unresolved counts 0/1/1/0/3/0). Native host regression extended, desktop still unavailable.
+
+Integrated Jayanta's delivered SIP/1 insertion-only design, JSON schema, examples, generator/validator and verified manifest in development_tools/spectral-protocol, linked from legacy remote-control documentation. 30 example frames and 11 invalid-shape tests; no command dispatch change, no implemented security claim. Next: general semantic editor-div inventory and source-vs-annotation native diff tooling, explicit guided reattachment/three-way merge, incremental/version-safe edits and full suite roadmap.
+
+## 2026-12-28 01:30 scheduled pass — native headless semantic diff
+
+First usable read-only Spectral HTML native semantic diff: node spectral-diff.cjs LEFT.html RIGHT.html [--left-source LEFT.js --right-source RIGHT.js] [--json] [--exit-code]. A bounded inert lexical tree parser inventories the editor div (source wrappers, visible formatting, notes, SVG/media/attachments/links, comments and opaque elements). Compare actual supplied UTF-8 source file bytes separately from declared metadata or projection-only text, report stale metadata/projection warnings, bounded exact edit hunks/hashes, distinct projection UTF-16 vs raw source range/Unicode scalar/byte positions. Rich identity by unique stable IDs, anchors/context, exact unchanged subtrees, semantic content; flag context/anchor/zero-width order changes, separate attribute/serialization changes, add/remove, duplicate/ambiguous groups without arbitrary matching. Raw subtree hashes and editor-fragment ranges retained for future merge; bounded presentation attribute/note previews, no base64 dumps, no script execution/network or file writes. Strict bounded parser is not a complete browser parser/sanitizer; unsupported/malformed or unverified cases explicitly diagnosed. No automatic merge yet.
+
+19 new semantic-diff test groups, 98 web tests total, 8 supported core groups. Actual kdtree inventory independently checked by lxml: 483 records, all 24 notes and 21 SVGs; a note payload and SVG width change yield exactly 481 unchanged records, two rich modifications and zero ambiguous groups with source bytes unchanged. Actual changed-source kdtree comparison separates source edits and note-context review, stable L4 ID retained. CLI disposable files unchanged, exact LF/CRLF comparison, correct exit states, malformed/opaque and inert scripts tests. Prior independent kdtree reconciliation audit maintained. Native desktop/browser/Tk availability unchanged. Documentation SEMANTIC_DIFF.md and examples include limitations.
+
+Integrated latest verified SIP/1 revision 2 + AI command client guide package (save by current name, familiar index grammar, secure design only) into shared development_tools/spectral-protocol; links from both web and Tcl client docs. 44 wire example frames, 12 protocol documentation frames, 12 AI-client templates, 20 invalid shapes rejected. No server/client runtime changes. Next: construct native 3-way semantic classification of independently edited source and rich annotations against a base, explicit conflicts, safe preview/roundtrip merge; keep source authority and avoid arbitrary identity guesses. Later native UI and SIP implementation.
+
+## 2026-12-28 02:00 scheduled pass — native three-way planning
+
+Added spectral-merge-plan.cjs and lib/semanticThreeWay.js for read-only
+base/left/right analysis of the actual editor fragments and separate source
+files. Bounded base-relative source edit scripts verify exact replay;
+identical edits deduplicate, disjoint edits yield a speculative source-only
+UTF-8 candidate preserving raw whitespace and line endings, and overlapping
+edits/competing insertions report explicit conflicts without conflict
+markers. Actual source file hashes required for a candidate. Rich decisions
+use all ancestor correspondences, including unchanged; compare separate
+annotation payload versus anchor/context, classify identical/independent
+edits, competing edits, deletions, additions, order and ambiguous identity.
+Exact raw fragment hashes/ranges and bounded previews support future assembly.
+Structural, weak identity, stale context, and new placement require review.
+No HTML merge, source write or automatic commit; all plans mergeReady=false.
+Documented CLI and limitations in SEMANTIC_DIFF.md.
+
+14 new test groups: 112 web tests total. Real kdtree code edit on one
+branch and independent note change on the other preserves exact proposed
+source and identifies one-sided note change for review; competing source
+edits, note edits/deletions/additions, duplicate anchors and order conflicts,
+stale/malformed HTML, Unicode/CRLF fidelity and actual read-only CLI tested.
+Next: deterministic selection of raw fragment edits and source reanchoring
+in a safe preview; verify full reconstructed DOM/source projection, preserve
+unclassified markup, expose explicit conflict choices and no canonical
+writes until approved. GUI/native prerequisites still unverified; keep SIP/1
+AI guide synced when implementing secure command handlers later.
+
+## 2026-12-28 02:30 scheduled pass — first verified rich assembly preview
+
+Added spectral-merge-preview.cjs and lib/semanticMergePreview.js: inert,
+bounded raw editor-fragment assembly against three actual source files.
+Either branch can act as carrier if its source exactly equals the
+candidate; donor must have unchanged ancestor source. Require every
+donor editor byte difference to be exactly replayable by verified
+atomic source-neutral annotation subtree replacements. Verify base,
+donor and carrier identities/digests and non-overlap; refuse
+unaccounted markup, additions/removals, reorder, weak or conflicting
+payloads and unsupported source-composition cases. Preserve all
+carrier bytes outside selected replacement ranges; re-inventory
+candidate and prove projection, record order, anchors, selected and
+untouched own-tag/atomic digests. Changed source context is reviewable.
+Return inert JSON fragment + SHA and proof, no complete HTML or writes;
+requiresReview=true, mergeReady=false, not a sanitizer.
+
+11 new test groups (123 total), actual kdtree code/independent note
+merge preview, all 24 notes (one changed), 21 SVGs identical, L4
+retained and exact other carrier bytes. Independent lxml production
+CLI audit passes. Tests include reversible orientation, duplicate
+same changes, conflict/unsupported/hidden-markup refusal, tampered
+ranges and digest, CLI leaves six inputs untouched. Next: richer
+explicit selection/review, safe merge of disjoint source branches with
+strict source reanchoring and raw coverage, supported annotation
+addition/deletion and final complete companion preview. No approved
+canonical commit path yet. Keep secure command/AI handoff on roadmap.
+
+## 2026-12-28 03:00 scheduled pass — bounded annotation addition/removal
+
+Extended verified rich merge preview: atomic source-neutral new and removed
+annotations with stable unique IDs; exact donor skeleton proof after stripping
+new subtrees and applying verified replacements/removals to ancestor.
+Map new gap back to ancestor, refuse changed fragment boundaries; unique
+two-sided raw context in carrier including endpoint affinity, candidate
+record exact hash/anchor/raw position and order verification. Contiguous new
+annotations preserve donor order. Removed annotation needs exact retained
+payload plus unchanged context or proven already-removed identity.
+Deduplicate identical additions/removals, refuse ambiguous/anonymous adds
+and removals, changed anchors, overlapping actions and unexplained markup.
+No canonical files written. Existing exact carrier outside-edits guarantee
+maintained; all previews require review.
+
+7 new test groups (130 total), real kdtree independent L4 code edit and new
+L100 note yields 25 notes (all 24 originals identical), 21 SVGs unchanged,
+exact remaining carrier bytes/source projection. Independent lxml production
+CLI insertion and replacement audits pass. Next: disjoint source edits on both
+branches, with verified lossless carrier reanchoring; explicit conflict choices,
+complete companion serialization, then UI. SIP/1 guide retained.
+
+## 2026-12-28 03:30 scheduled pass — reversible dual-source preview
+
+Both independently source-changing branches can now produce a verified
+bounded preview when all source changes are unambiguous literal text-node
+edits. Map bounded projected source hunks through origins and visible DOM
+text raw ranges, reject entities, multiline, hidden whitespace, tag
+crossings and ambiguous gaps. Rebase ancestor/left/right to exact composed
+source; reverse each rebase to byte-identical original editor fragment,
+verify every rich record own-tag/atomic digest and ordering. Then reuse
+exact donor skeleton, atomic replacement/add/remove, candidate inventory
+and projection checks. JSON sourceCandidate and three rebase edit digest
+lists; all transferred note contexts review required. No canonical write,
+not a general lossless DOM parser or complete companion.
+4 additional tests (134 total), plus prior refusal changed to positive
+dual literal composition. Actual kdtree L4 and L100 independent code
+changes and one note edit, all 24 notes (one changed) and 21 SVGs
+retained, independently verified lxml CLI audit. Next: complete inert
+companion envelope and explicit review choices, with raw out-of-div
+metadata/shell policy and preview validation. Secure command guide stays.
+
+## 2026-12-28 04:00 scheduled pass — complete companion text preview
+
+Cloud reset recovered from original + latest verified cumulative patch/ZIP;
+145 hashes and independent byte comparison pass. Added
+spectral-merge-companion.cjs and lib/semanticCompanionEnvelope.js.
+Require unique native editor/metadata boundaries, flat unique metadata
+keys and exact source text; the outer shell must be identical across
+base/left/right except editor fragment, plainText and valid ISO savedAt.
+Reject any divergent CSS/scripts/filename/URI/unknown metadata/shell,
+no silent choice. Preserve carrier outer bytes exactly, replace editor
+span and escaped authoritative plainText token only; inherit original
+savedAt with explicit provenance and notSaved=true. Re-extract and verify
+exact companion metadata, source projection, editor hash/inventory and
+common shell. Return source and complete companion only as inert JSON,
+no rendering or writes, no sanitizer claim, mergeReady=false.
+7 added tests (141 total), actual dual-source kdtree full output matches
+independently constructed expected complete document byte-for-byte,
+lxml verifies exact metadata and projection, all 24 notes (one edited)
+and 21 SVGs retained, inputs unchanged. Next: explicit conflict choice
+workflow, reviewable inert report, guarded approved write later. SIP/1
+guide maintained.
+
+## 2026-12-28 04:30 scheduled pass — explicit hash-bound source conflict review
+
+Added spectral-merge-review.cjs and lib/semanticMergeReview.js, read-only
+human/JSON review. Group overlapping base-relative source edit pairs
+into coherent connected conflict regions, deduplicate identical edits,
+keep unrelated changes. Each exact base range has deterministic ID and
+bounded base/left/right alternatives/digests, explicit null/base/left/right
+choice. JSON template binds all six complete input hashes, including
+outer HTML; reject stale inputs, duplicate decoded JSON keys, unknown
+choice IDs and choices. Missing/null stays pending, no candidate until
+all choices explicit. Candidate is exact source text SHA+bytes only,
+not merged companion. Rich conflict/context decisions and note previews
+remain separately unresolved, escaped human text, no active HTML or
+writes. 9 added groups (150 total), real kdtree competing L4 choice
+preserves independent right L100 edit and reports independent note.
+Next: separate explicit stable-ID atomic rich choices and companion
+reverification, then human approval/recovery output pair. SIP guide kept.
+
+## 2026-12-28 05:00 — Rich annotation conflict choices
+
+Added read-only spectral-merge-rich-review.cjs with hash-bound explicit
+base/left/right choices for competing stable-ID atomic annotations at
+unchanged anchors, with identical authoritative source. Both normalized
+branches preserve every unrelated record, and existing exact donor replay,
+common-shell and complete-companion verification prove final selected raw
+subtrees. Seven new regression groups, including actual kdtree all 24 notes
+and SVG inventory retained. Unknown, stale, incomplete, moved, ambiguous,
+duplicate, removed or non-atomic choices refuse; no writes. Next: integrate
+explicit source and rich decisions through reversible literal rebase, then
+guarded new output pair and secure SIP runtime. Cloud GUI gaps remain.
+
+## 2026-12-28 05:30 — Combined explicit conflict review
+
+New spectral-merge-combined-review.cjs drives explicit source then rich
+choices against the same six original inputs; normalized branch hashes
+and nested manifests prevent silent reuse after changed source choice.
+Three reversible literal source rebases preserve every rich payload and
+shell; same-source rich proof then builds inert full companion and exact
+source preview. Seven new regression groups including actual kdtree,
+all nine combinations of one source and one rich choice, and independent
+source/annotation edits. Independent lxml two-round actual CLI audit
+verifies exact full companion, 24 notes, 21 SVGs and all inputs unchanged.
+164 web tests. Next: guarded new output pair after exact preview approval
+and a genuinely usable review interface. Then secure SIP protocol runtime.
+
+## 2026-12-28 06:00 — Guarded reviewed-pair export
+
+New spectral-merge-export.cjs, read-only until explicit approval of
+original review ID, choices digest, exact source and companion digests,
+canonical new directory and filenames. Recompute full combined review,
+recheck inputs before/after, exclusively create new directory/files,
+flush and reread exact bytes; verify native metadata/projection; receipt
+last. Ordinary failure rolls back only new files; crash may leave
+incomplete directory, no valid receipt. Existing paths/symlinks,
+wrong filename, stale approvals and changes during export refuse.
+Independent actual kdtree export audit confirms exact pair and originals
+unchanged. Eight new regression groups, including injected disk fault
+and concurrent original edit. Next: user-friendly review interface,
+stable identity generation, SIP secure runtime/client guide.
+
+## 2026-12-28 06:30 — Visual offline merge review
+
+New spectral-merge-review-page.cjs emits standalone private HTML,
+three-column conflict choices for source and rich records, original
+context and exact inert output. Downloads hash-bound choice manifest;
+source change invalidates rich selections, any change disables stale
+approval. Optional export preview with explicit checkbox and approval
+JSON; recompute via existing CLI, no writes or active input markup.
+Authored CSS/JS hash CSP, encoded input JSON, text-only DOM. Six new
+tests, VM DOM interactions and independent actual kdtree lxml report
+audit. Real browser smoke attempted but Chromium wrapper binary
+missing. Next stable annotation IDs in normal editing, further usability
+and secure SIP command runtime; preserve original source and protocol.
+
+## 2026-12-28 07:00 — Stable note identities in normal editing
+
+Native HTML IDs assigned to new notes in active webview and standalone,
+128 cryptographic random bits with collision checks. No load-time
+retrofit. Copy/insert generated notes get fresh IDs; explicit custom IDs
+unchanged, existing DOM nodes preserved during native paste. Note
+creation collapses selection rather than deleting selected code.
+Six new VM/semantic regression groups; actual browser parity test now
+covers ID, copied note, source projection and reopen, pending native
+browser availability. Next: medium/media IDs where safe, stable identity
+review repair and SIP secure runtime. Demo review retained for daily
+digest.
+
+## 2026-12-28 07:30 — Stable native multimedia records
+
+New SVG, raster image, recorded audio/video, downloadable attachments
+and anonymous media in inserted fragments get stable root identities.
+Retain authored or copied IDs; duplicate IDs are reported instead of
+guessing reference remapping. No identity retrofit on open. Explicit
+media annotation inserts no longer delete a selected source range.
+Five new VM/semantic regression groups (189 tests). Optional real
+browser checks added, still pending native capability.
+Next: secure SIP/1 runtime foundation, parser/dispatcher and adversarial
+tests against legacy server paths, then clients and Tk parity. Preserve
+the original and do not enable external remote access.
+
+## 2026-12-28 08:00 — SIP/1 constrained runtime foundation
+
+Implemented strict byte JSON parser, shipped exact schema, authenticated
+document-bound note-only session, revision and grant checks, bounded
+idempotent ledger/rate/expiry, explicit loopback transport. No eval or
+general command dispatch in new path. Actual TCP adversarial tests
+include fragmented UTF-8, raw executable strings, invalid UTF-8 and
+oversize frames. Tested inert note-only inserts with injected local
+transactional adapter, unchanged exact source, stale/duplicate refusal,
+unverified operation revokes. 11 new test groups (200 web tests); independent 5,056-shape audit agrees with Python JSON Schema.
+Live editor/Tcl integration and actual client not yet implemented;
+legacy prototype channel unchanged and not a SIP fallback. Next:
+wire a real VS Code native note adapter and explicit locally authorized
+session lifecycle with no evaluator path; verify source, revision,
+undo and save/reopen. Then actual CLI and Tk parity.
+
+## 2026-12-28 08:30 — Experimental native VS Code SIP note adapter
+
+Actual provider local opt-in modal/clipboard credential, assigned loopback
+port, explicit stop, panel close/rebind, external source change and expiry
+lifecycle. Fixed correlated snapshot/note bridge; source/version + live
+DOM epoch/HTML revision. Native note edge insertion preflight/all IDs,
+literal encoded note text, independent exact expected markup proof, one
+undo entry and no source edit/implicit save. Old ordinary changed/save
+snapshots cannot overwrite SIP notes; correlated late successful receipts
+recover separately, no canonical/source writes. 7 new groups (207 web
+tests) including actual provider entrypoints + real TCP + extracted
+webview VM and explicit rich save with exact CRLF/Unicode source. Native
+VS Code/browser GUI remains unverified; optional browser cases added.
+Legacy evaluator still present but cannot run concurrently in this
+extension host. Current subset note-only at true start/end, no remote
+Save or source index yet. Next actual Node command client and accurate
+AI guide, then exact source index, media and Save/Tk parity.
+
+## 2026-12-28 09:00 — Secure actual Node SIP command client and AI guide
+
+Dedicated sip_client.cjs real command/file/stdin client, explicit
+cmd_client.js --json alias with no legacy fallback. Strict bounded JSON
+and canonical session token injected from environment, fixed IPv4
+loopback port, one request and absolute deadline, strict response
+schema/correlation/semantic receipt checks, token-safe diagnostics,
+exit 0/2/3/4, no blind retry. Seven new test groups (214 web tests)
+with real CLI subprocesses and actual loopback, malformed/oversized
+input no connect, token leak/wrong ID/legacy/invalid/extra/slow reply
+refusal, stale and exact replay. Actual provider + extracted webview
+VM test now uses real CLI for hello and source-neutral note.
+Updated self-contained AI guide with tested CLI and exact current
+note-edge subset vs full design, 13 complete guide frames schema valid.
+Tcl client and GUI verification remain pending. Next: exact source
+compact index/Unicode-scalar boundary and affinity, then Save and
+additional typed payload/runtime parity.
+
+## 2026-12-28 09:30 — Exact source positions and rich-anchor proof
+
+Implemented bounded pure Unicode-scalar/UTF8/UTF16 coordinate resolver
+for familiar source index, source line/column and byte. Two proof
+paths: actual raw editor projection matches source EOL-only (even
+represented hidden whitespace), or both normalized origin gaps unique.
+Certified literal/entity/astral or safe structural child boundaries,
+explicit before/after contiguous atomic rich siblings, refuse opaque/
+noneditable/multiple/hidden ambiguity. Exact raw typed note batch
+preview, stable IDs, no source/projection/carrier changes, no DOM
+execution. 10 new groups (224 web tests), >4096 JS boundary roundtrips,
+4742 independent Python coordinates and actual lxml kdtree audit:
+5 source anchors, all 24 original notes and 21 SVGs retained, raw
+projection identical. Actual live source-index transaction not wired
+or advertised yet; native guide note-edge capability unchanged.
+Next: bridge trusted descriptors to real filtered DOM paths/text
+clusters, exact receipt proof, descending batch + one undo and
+actual host/CLI test. Then separately granted current-name Save.
+
+## 2026-12-28 10:00 — Live indexed native-note transaction
+
+The experimental VS Code SIP listener now advertises index in
+source space, source line/scalar, and existing editor edges. Host
+plans trusted serialized anchors from one exact fresh snapshot;
+webview maps filtered live DOM paths, adjacent text clusters and
+safe structural child boundaries; preflight all IDs/targets, group
+equal raw offsets in request order and insert descending via actual
+Range/child operations. Exact expected serialization and raw source
+projection proved on host, unchanged live projection checked on
+webview, one undo entry, no source writes or automatic Save. Source
+byte, editor index, inspect and other payloads remain unsupported.
+Three new groups (227 web tests), independent DOM model, real
+loopback CLI, mixed edges, Unicode/entities/affinity/transients,
+bad target, unmappable path and projection rollback. Native browser
+parity case added, native GUI pending. Updated AI client guide.
+Next: separately authorized current-name remote Save and Tk parity.
+
+## 2026-12-28 10:30 — Separately granted current-name Save (clean-source subset)
+
+Added explicit Note + Save local command/modal, document.save grant,
+revision-bound protocol dispatch and exact receipt/idempotence checks.
+The current native-note workflow saves the named file's normal rich
+companion only after confirming existing source exact UTF-8 disk bytes
+(optional BOM); no source write, Save As or remote chooser. Refuse dirty
+source, dirty open companion and unreviewed stale reconciliation preview.
+Shared explicit rich save builder/state, companion fingerprint tracking,
+regular single-link guarded reads, complete exclusive temp, recheck
+before publication, exclusive creation/atomic replacement and exact
+readback; no-op retains original timestamp. Separate recovery on
+mismatch, truthful partial/uncertain receipt and no blind retry.
+No portable filesystem CAS against hostile/noncooperative external
+writers; native Windows metadata/GUI and dirty source Save remain
+pending. Six new tests (233 web tests) including real provider/CLI
+and independent filesystem guard, exact BOM+CRLF, stale/alias/race/
+cancellation/partial/no-op/replay. Updated self-contained AI guide.
+Next: ordinary dirty-source save when safely verified; typed rich
+payloads and Tcl/Tk migration.
+
+## 2026-12-28 11:00 — Static SVG safety and exact placement oracle
+
+Recovered verified 10:30 checkpoint from Library after cloud reset.
+Dirty-source remote Save remains restricted: native save participants,
+encoding and conflict/permission-dialogue behavior cannot be certified
+by host mocks, and clean-only session consent must not silently widen.
+Moved to source-neutral static SVG diagrams. Implemented strict bounded
+typed parser (no DOM/raw execution, static geometry/text and literal
+presentation only, no external references, scripts, classes/styles,
+animation, untrusted IDs or namespaces), finite numeric/path/transform
+validation, typed canonical inert markup and separate stable root ID/
+accessible label. Pure mixed SVG/note exact source-placement oracle
+checks all assigned IDs, raw projection, preserved carrier and same-
+point batch order, including actual kdtree. Five new JS groups (238
+web tests expected), independent lxml 256 diagrams + 35 hostile cases,
+three kdtree exact placements retaining 24 notes and 21 SVGs.
+Offline only; actual listener still native note and clean-source Save.
+Next: fixed createElementNS live static SVG/native note transaction,
+real TCP/CLI, guarded Save/reopen parity, update AI guide on actual
+capability; then remaining typed payloads and Tcl/Tk.
+
+## 2026-12-28 11:30 — Actual static SVG/native note insertion
+
+Separate local Diagram Session and Diagram + Save Session advertise
+restricted static SVG alongside native notes; default note-only
+sessions unchanged. Host assigns missing stable IDs and uses offline
+mixed preview for exact raw source proof, sends typed trees only.
+Shared DOM-free validator additionally validates prepared tree in
+webview before fixed createElementNS/attribute/TextNode construction,
+detached exact outerHTML proof, all IDs/anchors preflight, one undo,
+mixed same-position stable order, exact source and markup receipt on
+host and webview, late mixed recovery only. Real TCP/Node CLI actual
+host/VM webview, rejected unsafe SVG, typed-tree tamper refusal,
+actual provider clean-source Save and exact normal reopen, original
+source unchanged, late mixed SVG/note recovery. Two new groups
+(240 web tests); native GUI namespace/one-undo parity case added,
+not run. Updated standalone AI guide and protocol status.
+Next: source-neutral styled explanatory text, other typed rich
+content, Tcl/Tk migration and semantic diff/merge workflow.
+
+## 2026-12-28 12:00 — Source-safe clipboard across web editors
+
+Before introducing more visible explanation types, audited existing
+projection and found another source integrity gap: ordinary rich copy
+and line yank/delete advertised **diagram labels, note button text and
+media fallback text** in text/plain, even though Save omits those.
+Fix both active VS Code webview and standalone browser editor, with
+identical source-only projection helper. Rich text/html still follows
+its existing path. Partial ranges inside atomic annotations adjust
+only a cloned plain-copy range; no leaked orphaned label text and no
+live selection changes. Retain the visible DOM source whitespace
+instead of trimming the plain selection. No new carrier format, no
+protocol/grant change, no changes to legacy standalone text helper.
+Six new web tests (246 total), independent lxml audit of 257 exact
+DOM projections including real kdtree 24 notes/21 SVGs; native browser
+copy regressions added for both clients, executable unavailable.
+Next: typed styled explanation representation with compatibility
+proof. SVG text boxes can remain explicit SVG payloads; a native
+styled paragraph cannot simply be a noneditable span. See
+SOURCE_CLIPBOARD.md for criteria and the typed foreignObject option
+to investigate without widening the untrusted SVG allowlist.
+
+## 2026-12-28 12:30 — Independent Tcl SIP/1 parser and validator
+
+Headless Tcl 8.6 data-only protocol foundation (no listener started,
+no editor mutation, no grant). Native Tcl's permissive UTF-8 conversion
+is preceded by a bounded strict byte validator, rejecting overlong,
+surrogate, out-of-range, truncated, stray continuation, NUL and BOM.
+Explicit tagged JSON tree distinguishes string/list/object/boolean/
+integer/null, decoded duplicate keys, scalar surrogate pairs,
+canonical safe integers, 1 MiB/depth32/nodes50000 limits. Tcl 8.6
+supplementary character unit handling tested; no eval/subst of data.
+Closed schema matcher against adjacent copy byte-identical to
+shared+VS Code schema, canonical typed response/replay JSON.
+New core test suite: 5660 exact Node/Tcl outcomes and canonical frames
+(484 accepted, 5176 rejected), independent Python Draft 2020-12
+shape audit 5056 agrees across all three and Python UTF-8 literal
+audit 103662 exact comparisons, 12973 accepted/90689 refused.
+All 44 published frames accepted. Legacy evaluator unchanged,
+explicitly unsafe and separate; secure Tcl network listener, token,
+session/authorization and actual widget adapter/client still pending.
+Next: separate loopback transport and session proof with fixed
+typed dispatch, local CSPRNG and document binding, then actual
+Tk notes and current-name Save only after native verification.
+
+## 2026-12-28 13:00 — Native Tcl structured client interoperates with VS Code
+
+Dedicated JMWrap/sip_client.tcl, no legacy fallback. Strict typed local
+JSON, canonical protected token, bounded binary local input (normalize
+absolute path before Tcl open; Unix nonblocking), explicit supported
+hello/native note/static SVG source-index or editor edge/current-name
+Save subset. Fixed loopback IPv4 NUL framing, async socket and absolute
+deadline, one bounded receipt, uncertain after write, no retry, strict
+shape/correlation/secret and semantic count/IDs/source-neutral/Save
+checks, exit 0/2/3/4. Actual Tcl client real TCP against existing Node
+session, 48 child process checks including hostile replies; separately
+re-ran three actual production host/VM webview/provider tests with
+Tcl CLI, mixed source anchors/SVG/notes and clean-source Save/reopen.
+Default web tests continue using Node. New core group, Tcl listener
+still not available. Updated AI guide. Next: secure Tcl session and
+loopback listener against fixed mock adapter, local CSPRNG and exact
+auth/replay/revision proof, then actual Tk native adapter.
+
+## 2026-12-28 13:30 — Authenticated Tcl SIP session and bounded TCP
+
+Independent note-only Session core via trusted fixed local callbacks;
+fixed Node crypto-only entropy helper, full credential XOR compare,
+schema/error validation, no secrets in other fields, fresh exact bound
+document/name/source hash and revision, grant/target/identity/refusal
+proof, no-op/replay cache bounded by count and byte reservation, rate/
+idle/lifetime/backwards clock, reentrant busy, revoke on uncertain.
+No Save/source/SVG/HTML/other grant. Independent explicit Tcl IPv4
+loopback class, one request per connection, NUL binary frame limits,
+aggregate active reservation, clients cap, deadline, stop/revoke and
+lease-safe channel cleanup; no fallback. 364 session assertions;
+19 actual TCP checks from Node and Tcl CLI, cross-language replay,
+hostile framing, limits/timeout/shutdown. Mock adapter only, no actual
+Tk widget/UI. Both new groups integrated. Next: native Tk exact
+source projection and note sidecar staging/rollback adapter proof;
+then opt-in local editor session and separately confirmed Save.
+
+## 2026-12-28 14:00 — Tk exact clean-source anchors and staged sidecars
+
+Recovered prior checkpoint after cloud reset: all hashes and 145
+baseline entries verified, independent patched work and extracted ZIP
+byte-identical. New local Tk anchor planner exact disk SHA via fixed
+local binary helper; BOM/CRLF/CR logical only, exact raw bytes retained,
+no synthetic newline or numeric coercion, strict clean widget get and
+contiguous text/window/image dump with exact text/atom proof.
+Index/source scalar mappings, true editor edges and rich affinity;
+native index queries derived locally, unique verified prefix/suffix,
+no remote expressions, batch recheck disk+dump. Headless UTF16 and
+scalar widget models 240 assertions; independent Python/Tcl 11662
+coordinate cases. Staged note sidecars trusted local nonce paths,
+exclusive creation, exact literal UTF8 readback, all preflight before
+writes, source+directory identity checks and commit proof, rollback
+only unchanged owned files, preserve uncertain sidecars; 21 assertions.
+Actual Tk parity fixture attempts native text, media/window, source
+anchors and staged note with fixed callback, but stopped at package
+require Tk: missing DISPLAY/Xvfb. Added optional --tk test;
+no live Tk UI/Save grant. Next native note transaction orchestrator
+and widget adapter candidate with actual parity prerequisite. Existing
+legacy saveToTextFile includes sentinel; do not route remote Save.
+
+## 2026-12-28 14:30 — Candidate recoverable Tk note transaction
+
+A full candidate transaction builds expected ordered native media
+positions from a single clean source snapshot and expected local
+protected-rich evidence (including generation). Preflight all targets,
+IDs and literals; use local nonce/ordinal staged sidecar paths.
+Place descending native positions, reversing equal ordinal; verify
+after every placement exact source bytes/text, old+new ordered media,
+protected evidence and owned windows before commit. Safe rollback
+requires proof before/after each owned removal; uncertain effects
+preserve referenced files/draft, modified files never deleted.
+Fixed direct Button/embedded Window hooks avoid legacy -create Tcl
+interpolation, use list-form trusted display callback and existing
+local filename mapping. Stage explicitly retains uncertain files.
+Headless independent unit/scalar tests include stale generation, exact
+BOM/CRLF, literal payloads, same-position order, target/ID preflight,
+clean rollback and fault injection. Expanded actual Tk fixture tests
+native candidate insertion and rollback, but GUI remains unavailable.
+No live Tk server/UI/Save grant, no full production rich evidence,
+HLT persistence/undo proof or native pass claimed. Continue broader
+format/diff-merge and review UX after this bounded native foundation.
+
+## 2026-12-28 15:00 — Branch-specific annotation context evidence
+
+Combined Spectral HTML review now distinguishes each branch's
+original annotation payload from source context after source choices
+and reversible rebase. Exact raw source region plus previous/next
+line including whitespace/EOLs and relative source-boundary ranges,
+and normalized context separately; changed, mapping uncertain, shift
+only, local unchanged, source unchanged. Full payload or own-tag
+identity proven by original ordinal of the reversible rebase, not
+heuristic matching across branches. Bounded raw context (8192 units),
+explicit uncertain evidence, bounded prioritized display (180 per
+branch), complete counts and digest bound to original/chosen source
+and editor hashes. CLI summary and inert offline page show branch
+evidence and hide stale evidence after source choice changes. No
+claim of correctness, authoring provenance or final selected
+annotation source; no format/source/annotation changes. Next link
+the context diagnostics to actual selected rich payload provenance
+and make explicit review actions navigable without misleading UI.
+
+## 2026-12-28 15:30 — Verified output annotation construction trace
+
+Bounded native HTML merge assembler records exact retained carrier,
+donor replacement/insertion output ordinals; rich choice normalization
+redirects explicitly selected payload to actual original branch
+ordinal. Verify every final annotation payload and ordinal, route
+uniqueness and branch context identity (complete records retained
+internally despite bounded prior display). Mechanical trace, no
+authorship claim. Exact compatible payload+anchor equivalents counted
+per branch, including anonymous duplicates; alternative changed or
+uncertain context visible even when carrier source unchanged.
+Final placement mismatch and uncertain origin evidence flagged;
+digest binds review, choices, source, companion, branch contexts
+and all output records. Inert output review panel, flagged/media/all
+filter and exact source/rich choice invalidation. Export receipt adds
+evidence digest, approval format and actual source/companion unchanged.
+Tests cover explicit options, donor/retained/insert/delete,
+duplicates, forged routes, alternative risks, row budget, real
+kdtree and hostile VM. Continue broader full toolkit improvements.
+
+## 2026-12-28 16:00 — Actual VS Code visual merge command
+
+User prioritized native webview; used pass for four related tested
+improvements: (1) actual registered command six explicit file
+pickers with exact bounded local UTF-8 snapshots, trusted workspace,
+dirty/stale invalidation, fixed session/revision/manifest choices
+and host recomputation; (2) side-by-side source-only verified raw
+edit ranges and independent rich cards, safe static SVG-backed
+thumbnails from strict typed validator in host and UI (11 of 21
+real kdtree diagrams, unsupported placeholders; no original
+active markup executed); (3) verified merged source and rich-layer
+overview with exact output/provenance, stale result hidden; (4)
+guarded new-folder export with native parent selector, read-only
+proposal, checkbox and separate native modal, exact recomputation,
+new-only pair+receipt; cancelled/stale/occupied destinations never
+overwrite originals. UI and host actual command handlers verified
+through real disposable files and VM, independent Python/lxml
+host panel audit, optional native VS Code fixture added but
+desktop executable unavailable here. Documented user workflow.
+Next dedicated paired two-way diff command/side-by-side navigation,
+safe media subset and native Windows certification, then broader
+toolkit and protocol. PRIP unchanged.
+
+## 2026-12-28 16:30 — Native two-way diff, safe PNG, source navigation
+
+Actual command Spectral Web: Open Visual Diff Review, four explicit
+saved local source/HTML inputs, shared bounded immutable snapshot
+and stale detection, no ancestor/merge/export/write. Conventional
+companion suggested but never implicitly selected. Side-by-side
+source exact raw hunk replay with raw surrounding line context,
+rich changes filtered by type/search, unpaired ambiguity groups,
+matched raw source context and weak identity uncertainty, outer
+shell differences explicit. Fixed confirmed semantic identity bug:
+different nonempty explicit IDs cannot match by fallback anchors,
+remain additions/removals. Shared source navigation to explicitly
+selected files and exact host-resolved displayed hunk/annotation
+ordinals, BOM/UTF16 roundtrip and late drift checks, never arbitrary
+path/range or edit. Both merge and diff panels now show bounded
+re-encoded embedded RGB/RGBA PNG: strict original img digest/
+attributes, base64/CRC/chunk/dimension/bounded inflate/filter proof,
+strip metadata, canonical three chunks, UI revalidates bytes and
+uses fresh img with data-only CSP. Kdtree 1056×648 PNG exact
+filtered scanlines; safe SVG thumbnails remain; unsupported
+media placeholder. Host/VM tests and independent Python/lxml
+actual two-way host and PNG scanline oracles; optional real
+native diff fixture including real PNG decode added, no current
+GUI certification. Next: improve source/companion pair presets
+and visual navigation (synchronized source and annotation
+inspection), broader safe multimedia, independent host tests,
+then secure styled text command protocol. PRIP remains paused.
+
+Additional source-integrity regression during visual diff work:
+two branches changing different UTF-16 halves of the same astral
+scalar previously could be classified as disjoint edits and synthesize
+a different valid character. Shared Myers implementation now
+uses Unicode scalar tokens only when supplementary text is present,
+converts back to exact UTF-16 ranges and independently replays source.
+Whole-character replacements conflict, both explicit choices valid;
+supplementary insert/delete and hunk hashes tested. No silent
+invented source. Distinct explicit rich IDs likewise no longer
+inferred as modifications by fallback anchor matching.
+
+## 29 December — live source-save reconciliation and deliberate authority
+- Locally authorised verified open-view preview refresh with a generation/DOM epoch compare-and-swap; deferred until visible for hidden tabs. Does not mutate saved source or canonical HTML.
+- Independent live rich edits preserved and offered merge, keep, or isolated rich-version diff; separately confirmed version-bound native unsaved buffer adoption requires Auto Save off. Original source and companion recoverable; explicit rich save remains the commit point.
+- Host harness verifies the actual kdtree walkthrough retains 24 notes and 21 SVGs after an unambiguous source insertion, and exercises conflict choices, stale generations, hidden panes, and concurrent edits. Optional physical browser and VS Code host tests added.
+
+## 29 December — review combined independent plain and rich code changes
+- Exact three-source review planner, conservative opposite-direction diff alignment screen, conflict decisions bound to three source hashes and live rich bytes. Exact inverse projection permits projected anchor reconciliation only when raw candidate reconstruction independently matches.
+- New Review combined version choice creates exclusive isolated input copies and receipt, exposes disjoint exact source preview or explicit ancestor/plain/rich choices. Inert annotation/opaque raw inventory must survive; source diff and existing native visual rich comparison are available. No live source/HTML mutation/adoption from combined preview, no SIP changes.
+- Actual K-d tree rich edit plus saved plain insertion retains 24 notes, 21 SVGs and all 322 annotation/opaque atoms. Manual native checks documented; host and pure models exercised overlaps/cancel/stale source, rich, saved/unsaved review files, and BOM.
+
+## 29 December — guard deferred rich editor insertions
+- Reproduced actual media picker FileReader callback that inserted after an editor-generation replacement at the new caret. One-shot local generation/DOM-epoch and immutable Range leases now hold automatic refresh through in-flight file/attachment/media/clipboard/indexed read and PlantUML actions; stale/cancelled/expired callbacks cannot mutate a new target.
+- Permission/recording callbacks are guarded from initiation through conversion; stale completed recording remains in memory for explicit reinsertion and independently checked new sibling media recovery (fixed supported containers, bounded 32 MiB), no source/HTML overwrite or SIP privilege change. Legacy linewise flattening refuses enriched editors.
+- Actual callback harness exercises delayed reads, original caret, busy CAS, stale generation/epoch, cancellation, expiry, errors, old picker events, source imports, indexed reads, recording permissions/recovery, PlantUML and clipboard. Optional actual DOM test and manual Windows checks added.
+
+## 29 December — deliberate combined adoption with read-only browser preflight
+- Fixed-purpose bridge richRefreshProbe shares detached candidate verification and generation/epoch/busy gates with existing live refresh; no browser swap, undo reset, or SIP capability on probe. Host independently verifies source projection and exact raw annotation/opaque inventory of prepared serialization.
+- Explicit Use combined version in unsaved editors after isolated review (Auto Save off; visible rich tab; native-compatible EOL; trusted local exact original, isolated copies, dirty aliases, actual source version). Probe first, version-bound undoable native TextEditor.edit, final browser CAS, exact receipt/raw bytes/version checks. Only complete confirmation enables normal local rich Save; no implicit disk save. Partial/uncertain results preserve both isolated versions/latest observed rich draft and remain conflicted with native Undo available.
+- Actual provider harness on disjoint/overlap/BOM/CRLF/Unicode, mixed EOL refusal, stale choice, probe busy/invalid, rejected native edit, post-native/DOM failure, final uncertain generation; actual K-d tree retains 24 notes and 21 SVGs before explicit Save. Optional actual DOM browser probe and native Windows smoke guidance.
+
+## Native interior line provenance pass (29 Dec, 13:40 UK)
+
+Restored the immutable original and verified native append release from
+Library after cloud reset: all 145 original hashes, exact binary patch
+application and ZIP extraction equality. The previous build preserved all 483
+relevant k-d tree identities during a verified append (675 web tests, 40 core
+groups across isolated rerun).
+
+Integrated bounded exact native content-change origin runs. For complete-line
+edits in an exact flat or single explicit source-container layout, unchanged
+original line identity can now survive interior insert/delete even among
+duplicate lines. An independent candidate inventory and detached browser probe
+must preserve raw atom payload, parent, transported raw/projection anchor and
+any previously verified declared local neighborhood. Native range replay,
+exact file version/bytes and CAS still guard the preview; neither source nor
+companion is written by refresh. Deleted/changed/ambiguous anchors trigger
+review. Whole-document replacements, unexplained legacy section padding and
+unreplayable events retain the existing conservative path. The older exact
+append route remains separate.
+
+Focused tests: 10 native line-origin unit cases, 3 new provider cases and
+3 prior actual k-d tree append provider cases passed. Independent origin-run
+audit 6144 native events, 204827 interval and 10213 gap queries passed. Added
+native VS Code interior duplicate-line insertion smoke; native GUI prerequisites
+still unavailable in cloud. Full exact release report recorded separately.
+Next: extend verified raw-to-local line origins to the actual multi-section
+walkthrough with layout-only padding; do not guess blank or moved anchors.
+
+## Surgical native section insertion (29 Dec 13:54, focused checkpoint)
+
+A second focused change integrates the tested multi-section splice prototype.
+For a single actual native whole-line interior insertion, the precise
+authoritative source cut must map uniquely into the existing renderer
+projection and editable DOM child boundary. Both before/after-rich affinities
+must agree. Inserting escaped literal source at this cut preserves every
+original serialized HTML byte. All atom payloads, parents and transported
+raw/projection anchor intervals (including complete unchanged hidden ranges)
+must independently verify, as must previously matching declared local context.
+The same proof runs on the detached browser-prepared markup before live CAS.
+Unsupported deletion/multi-edit/layout cuts remain review-only. The native
+flat interior proof is deliberately restricted to interior edits to avoid
+superseding the established prepend and append workflows.
+
+Actual repeated-line k-d tree insertion before return; now preserves all
+483 relevant identities (24 notes, 21 SVGs) and all original HTML bytes.
+Prior independent prototype verified 11 duplicate line insertions, eight
+previously unresolved, and DOM-normalized markup; changed identity/missing
+event proof and unsupported deletion refused. Focused unit/provider checks
+passed, native GUI parity case added. Full exact release core verification
+remains pending at the checkpoint; do not claim graphical verification.
+
+## Atomic multiple native source section insertions (29 Dec 14:05 UK)
+
+The preceding surgical single-insertion release passed all 693 web tests and
+all 40 supported cloud suites, with 11 separate optional GUI prerequisites
+blocked. This focused extension accepts up to 16 pure complete-line interior
+insert runs exclusively derived from independently replayed native origin
+events. Every original raw source interval must survive; no deletion or
+replacement or equal-byte re-created origin qualifies. Each HTML cut must
+resolve uniquely at the same original source/renderer boundary and stable
+editable child boundary for both affinities, with monotonic, nonoverlapping
+original offsets. Only after all cuts resolve does one assembled candidate
+insert escaped literal source while retaining every original HTML byte.
+Independently transport every original annotation, opaque and structural
+identity and declared local context. The actual detached browser candidate
+must verify, then a single guarded compare-and-swap updates the preview.
+One ambiguous cut or altered identity must never partially refresh.
+A clean ordinary candidate in this supported native insertion scope may only
+substitute if the same native atom transport proof verifies; a changed
+previously verified local declaration remains review-only.
+
+Independent actual multi-section k-d tree audit used 2, 3, 4 and 11 disjoint
+duplicate-line insertions across sections: exactly all prior serialized bytes,
+483 relevant anchored identities, 24 notes and 21 SVGs preserved each time.
+Provider checks cover sequential shifted native offsets, a mixed ambiguous
+blank row/correct insertion, and tampered second cut preparation before atomic
+swap, with safe manual retry. Deletion remains conservative. Native browser
+parity test added; full exact release verification is recorded in the dated
+report. Next product work should return to review/merge usability and
+source-neutral explanation security/parity after this safety milestone.
+
+## Inert canonical PCM audio waveform and bounded playback review (29 Dec 14:11 UK)
+
+Return to the multimedia diff/merge product goal after the source-origin
+safety milestones. Native two-way visual diff, complete paged rich changes,
+and three-way merge branch/conflict/selected output cards now display a
+verified bounded peak-amplitude envelope and PCM format/duration/hash for
+canonical typed embedded WAV audio. Short safe clips can play on explicit user
+interaction using fixed data-only native audio controls, preload=none and no
+autoplay or external URL. Larger validated clips remain waveform/metadata
+only; budget caps validation and playback bytes per overview/page. Host
+verifies exact original subtree digest and strict typed PCM profile, strips
+only recognized inert capture suffix; browser independently checks closed
+descriptor and recomputes peaks for player-bound data. Never load original
+active markup or an unsupported legacy media URL; source and companion
+unchanged. Added pure waveform, hostile media/tampered descriptor/budget
+tests, actual diff/merge host/VM playback and paged preview tests, optional
+actual browser fixture. Native GUI remains unavailable in cloud.
+
+The same audio review checkpoint supports the known native Java Sound passive
+voice recording profile: RIFF WAVE fmt=18 tag 7, mono 16 kHz μ-law, zero codec
+extension and immediately following exact data payload; no unknown chunks.
+The actual Java helper format was independently reproduced with synthetic
+diagnostic PCM using Java AudioSystem (including an odd-sized unpadded WAV
+data chunk). Host arithmetic μ-law decoding produced a canonical PCM WAV
+byte-for-byte identical to independent Java decoding, with verified original
+and decoded hashes. Strict passive native audio attributes only; no original
+codec or markup sent to browser, and no unknown or external URL. Added
+focused actual Java fixture and native diff preview tests. Other legacy
+compressed recordings such as arbitrary WebM remain inventory-only.
+
+
+## Reviewed local literal source adoption (29 Dec 14:40 UK)
+
+The first deliberate local human-authorized source insertion path is now
+connected to the native VS Code command palette and Workbench. A bounded
+strict local JSON proposal can be adopted only against the exact active
+clean named rich and native source, trusted workspace, Auto Save off, no
+command listener. All literal additions and evidence appear in the native
+modal; no request through SIP grants source insertion. Distinct local files
+are pinned by physical identity and exact bytes; input changes or drafts
+refuse. The independent raw editor and ordered rich identity/anchor transport
+proof verifies candidate and detached actual browser serialization, including
+before/after-rich affinity and same-boundary original note ordering. A
+verified private recovery directory is created before a single coalesced
+undoable native insertion, then rich CAS and exact native/DOM readback; no
+implicit Save of either original. Lost/late/partial receipt preserves the
+uncertain conflict; no automatic retry or undo. Focused actual registered
+command host model covers clean, refused, stale, dirty and uncertainty cases;
+physical native test and actual browser parity added, execution separately
+subject to graphical prerequisites. The wrapper grants a bounded 360s
+ceiling only to the existing slow real-loopback Tcl candidate adapter (exact
+isolated 283-assertion rerun passed after the previous 120s timeout).
+
+
+## Explicit source-scope and legacy compatibility (29 Dec 15:01 UK)
+
+The existing narrow local reviewed insertion path stays the default. A
+specific exact-scope or exact-raw-projection refusal may now offer the human
+a separate explicit native local mode selection: existing single-line
+recognized source-line or source-only non-atomic own-tag formatting can
+expand on its original line; unique legacy source mapping can separately
+prove both the exact authoritative source splice and exact old raw renderer
+splice, without normalizing original bytes. Complete typed input/coordinate/
+native-EOL preflight rejects malformed or too large proposals before mode
+selection. Full actual detached prepared HTML must equal exact candidate
+serialization in these modes; raw original markup extents, payloads, order,
+parent and raw/projected source ranges plus matching local context all
+transport. Unknown named/link/interactive/media scopes, new lines in named
+source/formatting, ambiguous hidden boundaries and browser repairs refuse.
+Existing source authorization and private recovery plus one undoable native
+edit/rich CAS unchanged. No remote source grant. Actual shipped kdtree legacy
+two insertions 4.3/5.3 extend only L4/L5 and retain all 483 original identities
+including 24 notes and 21 SVGs. Independent Python lxml check verified all
+24 note and 21 SVG subtrees, original ordered IDs/attributes, other named
+lines and independent exact Unicode/CRLF source bytes. Optional actual native
+VS Code and browser scope tests authored; cloud graphical prerequisites
+unavailable. Reproduce independent audit with
+`python development_tools/SpectralHtmlEditor/Spectralweb_vscode/test/local-scope-independent-audit.py`
+from release root (requires Python lxml and Node).
+
+
+## Authenticated source-proposal-only SIP staging and local handoff (29 Dec 15:20 UK)
+
+Wire additive source.propose, distinct grant/closed literal source-space
+items, unchanged revision and explicitly not applied/saved pending receipt.
+Dedicated local user start and review incoming/stop commands, Workbench,
+existing loopback transport, immutable single pending data, replay/ID/TTL/
+secret/rate/refusal checks; no remote source or rich mutation, read, path,
+Save or eval. Read-only actual native/rich proposal preflight and physical
+source/companion identity exact, candidate/mode/EOL/items digest; private
+local binding and editor hash are not wire disclosures. One-shot local take
+revokes token/stops listener before existing full local modal/strict
+mode choice and revalidated candidate through native undoable edit/rich CAS.
+Cancel/stale/partial preserve original files and recoverable uncertainty.
+Actual registered provider mock host, actual Node client over real loopback,
+read-only exact/scope/actual kdtree legacy adapter tests; existing rich-only
+server and Tcl note server reject source.propose, Tcl client explicitly
+refuses locally; shared JS/Tcl schema mirrored and examples validated.
+Current source proposal is not a direct remote source insertion or dirty
+source Save capability. Native GUI evaluation pending.
+
+Full release test caught an outdated embedded example fixture: canonical and
+mirrored protocol schemas and all 48 published request/response examples
+validated, but the self-contained web test fixture still held 44 prior
+examples. Mirrored exact published example bytes, made parity check count and
+validate every direction, and explicitly require the new source-proposal
+pending receipt. Targeted exact schema/fixture parity passed before full
+recheck. No product command behavior was changed by this fixture correction.
+
+
+## Cross-client source proposal and compact safe AI client kit (29 Dec 15:53 UK)
+
+The Tcl structured CLI now submits source.propose to the actually granted
+VS Code proposal-only session and independently verifies unchanged revision,
+canonical items digest, EOL byte delta, exact count, pending status and no
+mutation or Save. Shared bounded local digest utility uses the pre-existing
+fixed shipped Node binary stdin helper, lazily only for source proposal in
+Tcl client; existing notes/diagram/Save dependencies unchanged, Tk anchor
+compatibility wrapper preserves exact binary hash. Actual TCP Tcl client,
+Node replay/local take; eight forged inconsistent receipt types refuse and
+missing helper before-send with zero socket requests. Actual Tk note-only
+backend still refuses the new op; no unused grant widened. Authored physical
+native source proposal test with actual real native document, rich webview
+and TCP, fixture-only human grant/modal answers, exact unsaved adoption and
+Undo. Native prerequisites separate. Added reproducible explicit client kit
+builder and audit in protocol folder: typed clients, approved bounded local
+media/source preparation, docs and exact file manifest, no user project data,
+credentials or executable legacy client. User can hand the compact kit to an
+AI independently of the full source ZIP.
+
+
+## Audio comparison and playback coordination (29 Dec)
+
+Paired visual diff and competing merge annotation records now display
+independently verified original/decoded digest equality and explicitly
+bounded same-timeline sample deltas or advisory peak-bin differences.
+Different timelines get no direct numerical sample/envelope comparison.
+Per-document playback coordinator pauses other, hidden, collapsed or
+detached playback controls without ever calling play. Late paged changes
+use the same proof and budget; original source and companion untouched.
+Focused pure, actual provider/VM and callback tests cover descriptor
+verification, decoded equality, sample difference, no-autoplay and
+pause/remove/collapse behavior. Optional physical browser event test
+authored; native GUI remains a separate check.
+
+
+## Native Tk separately granted current-name note companion Save (29 Dec)
+
+Default-disabled note-only SIP still denies Save. Separate local menu and
+new human consent/token add document.save only for already-current exact
+named source and proved ordinary note-only HLT. Actual serializer plan
+validates source and ordered native note coordinates, retained reference
+physical identity/bytes or literal embedded payload, refuses other media
+or unverified external metadata. Whole rich/source lease before serializer,
+before bounded companion-only replacement, after exact readback; intended
+companion fingerprint alone rebinds semantic revision. No source write,
+no evaluator or arbitrary path/Save As. No-pump local clean hook, pending
+bookkeeping gate, cleared old batch undo, exact no-op/replay. Uncertain
+postwrite receipt marks the same generation dirty and revokes, retaining
+source, HLT, draft and sidecars. Actual controller loopback and local
+serializer headless tests, optional real Tk native grant smoke added;
+physical Windows/native display remains separate.
+
+
+## Proved passive mixed-media Tk Save and external client interoperability (29 Dec)
+
+Current-name Save's separately consented native Tk grant now retains
+proved existing N/F/M/I passive rich atoms (exact references or EN/EF/EM/EI
+payloads; I reference requires actual native PNG bytes equal selected file,
+EI exact native PNG and default geometry). Fixed native callbacks are
+checked but never invoked; exact original extension, anchors, source
+CRLF bytes and entire rich lease verified precommit and after readback.
+Unproved metadata, media and legacy alternate .mp3 fallback refuse safely.
+No new remote insertion payloads, no source write, no Save As/eval/path.
+Actual separate real Node/Tcl CLI subprocess test covers default denied
+Save, granted literal note, named Save, cross-language replay/no-op,
+external HLT refusal and no credential leak. Actual mixed-media headless
+serializer/restore verifies reference and embedded modes, late alternate
+file refusal and original data preservation. Added native Tk actual
+Text/Button/Photo smoke fixture; physical native display remains pending.
+
+
+## Strict Unicode HLT restore and visible-style Save (29 Dec)
+
+Independent scalar-native fixture exposed actual legacy strict HLT
+restore shifting styled ranges after supplementary source even with
+exact source bytes. Named-file strict restore now advances actual
+observed literal text and uniquely verified native boundaries (tries
+scalar and Tcl units), verifies each actual single zero-source rich
+atom, applies exact stored style spans after materializing atoms; strict
+preflight refuses split scalar tokens. Non-strict/clipboard/overview
+and transform cursor behavior unchanged. Separate current-name Save
+additionally independently verifies serializer BG/DF, exact visible
+tag style definitions/ranges clipped only at sentinel, fixed local
+hyperlinks and nonconflicting priority-independent overlap. Unsupported
+style/priority/bindings refuse. Actual BMP/scalar/UTF16 model
+serializer, strict restore and Save assertions plus existing HLT,
+clipboard and passive mixed checks passed; native physical optional
+fixture authored, display not available.
+
+
+## Conventional paired Visual Diff/Merge entrypoints (29 Dec)
+
+New Workbench/palette paths cut normal review input picks from four or
+six to two or three explicit source files plus one native pair
+confirmation, using exact conventional source+.html siblings. Bounded
+local immutable snapshots and projection/metadata checks, physical
+cross-role aliases and symlinks/dirty/trust refusal; labels legacy
+metadata-free projection honestly. Literal quoted names and digest
+prefixes in modal, exact physical/byte/staleness recheck, same confirmed
+host snapshots open existing visual review. No writes or inferred merge;
+explicit manual commands unchanged and remain for nonstandard/stale
+companions. Actual registered-command tests and native desktop fixture
+authored, native host pending.
+
+## Inert embedded attachment and video payload evidence (29 Dec)
+
+Visual review now identifies canonical bounded direct embedded base64
+downloads/video by exact decoded byte hash/count and declared MIME/
+download name. Compared versions distinguish unchanged binary payload
+with changed metadata/label/placement from changed bytes, including
+late native diff pages and competing merge branches/selected output.
+Record subtree hash checked before decoding base64, strict local budget,
+no actual media/file codec, playback, executable markup, clickable
+download or external resource. Unknown or malformed data fails closed,
+format/safety not certified. Descriptor is display-only: exact semantic
+merge/export and complete audit identity scheme unchanged. Actual
+provider/VM fixtures prove UI summary and untouched originals. Optional
+real desktop DOM fixture authored, native host pending.
+
+## Restart stale local visual reviews (29 Dec)
+
+Explicitly selected local diff/merge panels now expose a single narrow stale
+page action to recapture the same file names from saved bytes. Native exact path
+and digest confirmation, no redirected/alias/dirty/missing/unsafe file, and
+retained stricter conventional-pair proof. New independent session before old
+closure; old choices, approvals, paging and files remain untouched. Direct
+programmatic captured previews remain inert. Optional native paired driver
+exercises the actual new button; physical validation remains distinct.
+
+## Portable offline two-way visual diff (29 Dec)
+
+Standalone new-only local HTML report: exact four selected saved file snapshots,
+shared bounded inert visual renderer, SHA-256 receipt and exclusive verified
+output. Original inputs unchanged. Generated labels omit directory paths; source
+and notes still private. No live host actions or full paging. Native and
+offline review have the same comparison identity. Test real CLI and shared
+exclusive-output writer; physical browser verification remains separate.
+
+## Optional sequential web verification plan
+
+`node check-spectral.cjs --web-shards` retains the same whole registered
+web suite and counts its aggregate as one core group, but executes deterministic
+whole-module partitions separately with finite group ceilings. The legacy
+`node check-spectral.cjs` remains the default all-in-one path. The opt-in
+runner verifies a stable registration-plan digest, exact case IDs/order and
+runtime receipt for every shard; unknown, missing, duplicate, malformed,
+failed or timed-out partitions fail the aggregate. It is not a resumable
+archive-level proof; run it on the same independently checked extracted
+release. Never treat a partial partition as a full passing web suite or
+combine receipts from different release bytes. Direct `test/run-tests.js
+--plan-json` lists the exact plan, and `--shard ID --plan-sha256 DIGEST`
+is for focused diagnostics, not complete release promotion.
+
+## Pinned Git offline visual review
+
+Standalone explicit history or pinned-baseline-versus-saved-worktree command
+writes only a new verified local HTML report outside the selected repository.
+Uses existing exact Git reader and native visual comparison, static no-host
+mode, exact evidence and output receipt; later ref movement never retargets
+pinned capture, saved working files rechecked. No Git/index/source writes.
+
+Test fixture hygiene: nested quick clipboard and direct delete tests own their
+disposable attachment folder throughout execution and clean it in finally,
+rather than accidentally recreating the already-removed ordinary paste
+fixture folder. No application behavior change; actual assertions unchanged.
+
+## Fixed local PNG preflight for future native Tk parity
+
+Offline local helper and Tcl typed-response proof, no new listener grants,
+no widget edits and no media insertion claim. Exact bounded PNG input
+canonicalized by the existing bounded host validator; literal alt/identity
+and original/canonical bytes/digests preserved. Tcl invokes fixed shipped
+helper with typed binary stdin, verifies closed reply, exact base64,
+independent digests, dimensions/pixel limits, canonical three-chunk PNG
+envelope and CRC. Future native insertion must first preserve alt semantics
+in existing HLT or an explicitly reviewed compatible representation;
+then prove exact source neutrality, owned-only rollback, and native save
+persistence. Do not expose unsupported capability in hello.
+
+## Native image semantic metadata representability proof
+
+A bounded literal typed image ID, alt and canonical transport digest can be
+expressed as a reserved no-style tag over exactly one existing native image
+atom, using ordinary HLT P/S/I or EI//S grammar. Pure codec rejects malformed
+or noncanonical tags, invalid text, wrong atom/span, duplicate IDs or digest
+drift. Actual existing serializer, strict named-file restore and guarded
+style/media Save plan exercised in scalar and UTF-16 headless native models
+with referenced and embedded images. No new HLT token, no grant, no actual
+native media insertion. Physical Tk decoder and widget validation, explicit
+metadata-aware insertion/rollback, literal HTML exporter alt and HLT diff
+interpretation remain future work. Existing untagged images unaffected.
+
+## Native semantic image metadata in literal HTML export
+
+The actual legacy exporter now reads complete reserved image-tag dump spans,
+preflights the exact bounded mapped local PNG, and requires the canonical
+transport digest to match. Emits canonical image bytes, stable namespaced ID,
+literal escaped alt and accessible label, without a metadata CSS wrapper or
+any compiler-visible source. Clipped, duplicate, styled, non-image or stale
+metadata refuses export rather than silently fabricating or consuming it.
+Legacy untagged images unchanged. Headless full exporter and prior HLT
+roundtrip verified; optional native photo/tag HLT fixture added, not yet
+executed on physical Tk. No new remote grant, HLT token or insertion adapter.
+
+## Semantic image labels in native HLT comparison and merge
+
+Ordinary HLT P/E, S//S and single I/EI image atoms now have a dedicated
+bounded semantic-image review proof. The actual review refuses stale,
+clipped, styled or ambiguous metadata and independently canonicalizes the
+exact referenced/embedded PNG before rendering. The review projection
+makes alt changes readable without altering the plain/source projection,
+retains exact token identities and shows the full literal ID, alt and
+canonical digest in the captured metadata inspector with stale indication.
+Reference bytes/identity are captured and rechecked, rebased merge and
+side candidates are verified before writing, and output aliases to image
+dependencies refuse. Invalid semantic preview falls back, and no incorrect
+digest is silently retagged. Existing ordinary HLT and callback arity
+for cases without image dependencies remain unchanged. Actual headless
+review and guarded merge regressions pass; native inspector GUI is still
+unverified. No new HLT grammar, source mutation path or SIP grant.
+
+## Local native PNG foundations (no capability grant)
+
+The existing v1 tag digest is a verified canonical transport encoding, not
+a hash of decoded pixels. The old PNG canonicalizer preserves filter bytes
+and RGB/RGBA representation; same decoded samples may have different
+canonical hashes. Independent tests reproduce that limitation. A new
+separate bounded exact RGBA sample digest normalizes all five PNG filters
+and RGB to opaque RGBA, preserves even invisible transparent RGB, hashes
+domain + big-endian dimensions + samples. It does not change SIP storage
+or wire bytes. V2 semantic tags and a typed local bridge are future work.
+
+Independent local-only typed PNG stage validates the whole batch before
+mkdir, bounded canonical bytes, generated exclusive names, exact byte
+readback, source/companion generation and local parent identity. Explicit
+verified owned-only rollback never removes foreign replacements; changed/
+uncertain files preserved, destructor not deleting assets. Existing note
+stage unchanged. Independent ownership proof captures all protected state
+first and normalizes only proved newly staged image cells, their one-cell
+tags, mapping and evidence budget, preserving original anchors, order,
+all prior media, marks and styles. Headless models retain transport bytes;
+physical native photo pixel identity remains unverified. No widget
+placement, HLT format change or live grant. Actual Tk also requires
+image_shrunk thumbnail mapping/photo proof before placement.
+
+## Explicit versioned decoded-image metadata through HLT review/persistence
+
+A fixed bounded typed Node/Tcl PNG sample-proof bridge returns only exact
+input binding, decoded RGBA digest and dimensions, not arbitrary paths or
+raw sample payload. The explicit reserved v2 tag includes a distinct
+rgba256 marker; legacy v1 tag/codec retains canonical transport meaning
+and default v1 proof continues to refuse v2. Mixed explicit-version plans
+reject duplicate identities and require the matching typed digest. Actual
+HTML exporter, HLT review and guarded merge, strict native v2 restore and
+guarded v2 persistence now use the selected version's proof. A same-pixel
+re-encoding can pass v2 without relaxing v1. Strict v2 restore preflights
+before widget mutation, checks actual native photo samples and retains
+exact embedded transport bytes; unsupported partial/tag-only transforms
+refuse. Guarded referenced v2 Save verifies both exact mapped revision
+and actual photo samples; existing v1 exact byte requirement unchanged.
+Headless models and independent equivalent PNG encodings passed focused
+tests. Physical Tk decoder/re-encoder, overview thumbnail map and actual
+native local insertion/owned rollback remain unverified. Local typed
+stage and ownership are still v1 conservative; no v2 generation is
+enabled through SIP, and no new grants or HLT token grammar.
+
+## Local native v2 image placement prerequisites
+
+The explicit trusted local v2 PNG stage and ownership descriptor keep
+exact staged transport identity plus independently verified decoded RGBA
+sample identity, allowing actual native-photo re-encoding only if the
+samples match. Default v1 local stage and ownership remain conservative.
+The read-only image placement planner resolves typed source indexes with
+old rich affinity and checks the exact source prefix/suffix, derives
+protected coordinate from Tcl source units plus preceding old native
+rich cells, and supplies descending placements preserving same-anchor
+order and expected partial-batch media.
+
+Native overview proof independently verifies the 3x nearest-sample grid
+and exact prior thumbnail map/photo and global image-name set. Local
+fixed Text/photo hooks preflight full sample identity and overview after
+native decode, before exact generated native cell placement; map full
+photo and thumbnail, add a single no-style semantic tag. Owned removal
+refuses anything other than the exact owned cell, verifies global name/
+in-use state and retains uncertain sidecars/photos rather than guessing.
+No app activation, dirty hook, SIP grant or automatically deleted
+sidecars. These are headless focused proofs of actual local hooks; physical
+native Tk PNG re-encoding, thumbnail downsample and rollback are still
+required separately before any live native grant.
+
+The actual local-only transaction now composes those prerequisites:
+whole batch typed stage, exact anchor plan, preflight old evidence and
+photo namespace, reverse-index owned placement, full source/order/
+protected material/overview capture and proof after each step and
+before/after each removal. Full reread brackets independent sample
+verification. Clean second-placement refusal rolls back only proved
+owned images and exact sidecars once prior state is independently
+restored; partial thumbnail fault retains assets/draft explicitly
+uncertain. After local stage ownership transfer late proof is checked
+without deleting the now-transferred assets. Independent headless
+transaction regression passed. No dirty hook, live SIP, actual native
+display or remote grant; physical Tk verification remains mandatory.
+
+## Local one-shot image undo and application dirty proof; physical gate
+
+A local-only one-shot Undo binds exact prior and committed native source,
+material and overview snapshots to a proved image batch. It removes only
+still-owned images in reverse verified order, refuses later stale edits
+without mutation, requires explicit invalidation after observed local
+edit/Save/reopen, and never deletes committed sidecars. The experimental
+local controller composes existing trusted lease, typed transaction,
+fixed actual application ready/dirty/uncertain hooks and verified local
+undo. Marks dirty without event pumping and rereads exact committed or
+restored state before returning high-level status/logical IDs only.
+Clean pre-mutation conflicts do not become false dirty failures; an
+uncertain post-placement dirty proof retains draft/assets and revokes
+the controller. No app menu, live listener, new remote image/undo grant
+or implicit Save. Actual independent scalar/UTF16 Undo and scalar local
+controller regression passed.
+
+An optional physical Tk v2 image transaction fixture now accompanies
+the proof (real decoder/alpha, native image name/index, overview grid,
+same-anchor order, guarded I/EI Save and strict restore, exact source
+and companion, clean and uncertain rollback). Current cloud cannot run
+physical Tk due missing display/Xvfb; actual optional harness reports
+missing prerequisites separately, not a product pass or failure.
+Corrected v1 physical fixture to derive transport digest from actual
+saved native PNG (not pre-decode representation). See
+SPECTRAL_NATIVE_IMAGE_METADATA.md and WINDOWS_SMOKE.md. Updated AI
+command guide precisely distinguishes current conservative V1/untagged
+transport proof, explicit V2 existing-image decoded proof in guarded
+Save, and native remote insertion still note-only. No wire changes.
+
+## Explicit moved/renamed Git pair comparisons and three-way review
+
+The historical and saved-working two-way review commands now support an
+explicit earlier source/HTML and independently chosen later/saved pair.
+Mapped three-way historical review likewise binds all six literal paths
+to pinned commits, blob fingerprints, source/rich conflict choices and
+the separately approved new-only output. Native palette and Workbench
+commands and offline CLI flags are documented in SEMANTIC_DIFF.md. No
+Git path heuristic, inferred pairing, missing-file fabrication, repo
+write, checkout, index mutation or implicit export. Navigation to
+historical source is read-only; mapped saved working files are checked
+for alias/traversal, unsaved buffers and stale replacement.
+
+Actual disposable-Git CLI, native extension host-model and Workbench
+focused tests passed. Same-path commands retain their behavior. The
+three-way merge still rejects outer shell differences, including real
+renames that also modify saved sourceFileName/URI metadata. Do not
+silently treat such differences as safe; a separate reversible native
+path-identity preview handles its recognized four-token case below.
+Actual graphical Windows VS Code smoke remains outstanding.
+
+
+### Native path identity preview, explicit identity before source/rich merge
+
+A separate read-only native palette/Workbench and offline page/JSON command
+now handles genuine renamed native companion identity metadata where the
+four known native identity tokens are the only outer changes. Exact
+native generator/title, editor name and flat metadata filename/local URI
+must match the explicitly selected branch source path. URI suffix is
+parsed as data, never opened or executed. Every other shell byte remains
+bound; each inert normalized copy has exact inverse, source/editor/rich
+inventory proof. User chooses one original branch identity explicitly
+before source and rich conflict rounds. Switching identity resets all
+previous choices. The outer original history and inner normalized
+review bindings are checked independently. The preview-only command has no export/audit, checkout, source or
+companion write; unknown shell blocks. The existing
+ordinary mapped merge/export still preserves outer shell and metadata
+without inferred rebinding.
+
+Actual local Git fixture using kdtree retains all 24 notes and 21 SVGs;
+three-phase preview independently retains source edits, changed note and
+SVG. The native host-model tests verify stale/forged choices, reset,
+pinned read-only navigation, trust revocation and no export/audit path.
+The offline visual page exercises all three downloads. Actual Windows
+desktop UI not tested in cloud.
+
+
+### Explicit new-only relocation export (separate local command)
+
+A separate native/Workbench and CLI export option now recomputes the
+exact three-phase relocation review and presents a distinct new-only
+approval bound to the original history, chosen identity, normalization,
+normalized input and annotation evidence, all choices, exact output
+hashes, selected native portable filename and outside-repository directory
+parent identity. The existing low-level publisher exclusively creates,
+reopens and verifies source/companion, writes the receipt last and only
+rolls back owned files. The native command requires a separate outside
+parent picker and explicit final modal; stale choices and trust revocation
+invalidate approval. The preview-only command remains unable to export.
+Historical sourceUri is preserved only as metadata, not dereferenced or
+used as output path. No checkout/index/ref/working-file mutation. Focused
+actual CLI/host model tests passed; Windows graphical smoke pending.
+
+### Explicit atomic deletion-versus-change choice
+
+Stable-ID source-neutral annotation deletion on one branch versus changed
+payload on the other can now enter explicit three-way choices when identity,
+context, anchor and order prove. Restore via exact whole skeleton inverse or
+unique raw gap; same-gap adjacent original records retain proven ancestor
+order; converging distinct gaps or conflicting touched edits refuse. No
+selected deletion is automatic. Complete reconstruction rechecks source and
+retained inventory, verifies selected absent/present IDs and traces actual
+original ordinals even when normalization adds/removes records. Native and
+offline review identify the deleted alternative and show verified explicit
+delete/retain evidence separately from output annotation checklists. Existing
+new-only approval and receipt bind deletion proof. Actual kdtree preserves
+all 24 notes if kept, removes exactly one only after explicit deletion,
+retains all 21 SVGs and exact source. CLI, native host-model and audit/export
+regressions passed; Windows graphical smoke pending.
+
+## Windows ordinary save follow-up and efficient QA
+
+Reproduced the user's exact “Cannot stage file in its original local
+directory” warning when the Tcl tempfile implementation ignores its
+directory template (per Tcl reference). Ordinary source and rich
+companion now reserve literal sibling stages with exclusive create,
+collision retry, same directory identity, exact staged byte recheck and
+safe uncertain-stage retention. No system temp fallback or weakened
+revision/source/companion guard. Actual ordinary rich-only Save tested
+with wrong-directory tempfile simulation, collision owned by someone
+else, late altered stage; source unchanged and recovered references
+preserved. User received a one-file compatible hotfix and a safe
+standalone HLT recovery workaround pending native Windows verification.
+
+Also corrected the same directory-template dependency in HLT diff local
+subprocess captures. Capture exact stdout/stderr in exclusive local
+files, verify file and parent identities, release only owned captures.
+Actual diff and historical Git retrieval tests remain literal.
+
+The core QA runner now supports `--list`, `--plan-json`, exact `--suite`
+selection and scoped `--receipt-json` with initial plan and individual
+elapsed/status records plus aggregate. Default core/optional matrix
+unchanged. Selection is explicitly a subset, not full verification.
+See SPECTRAL_TEST_SELECTION.md. No native GUI success inferred.
+
+### Competing same-ID new annotation choice
+
+Both branches adding different payloads under one stable new ID now have
+an explicit ancestor-omit/left/right choice only when each branch proves
+the same exact atomic source-neutral ancestor gap, no existing ancestor
+ID and no extra competing addition at that point. Whole-skeleton identity
+or unique raw context independently prove the gap; distinct ID shared
+positions, different projected/raw placement, ambiguity and ordering
+questions still refuse. Verified explicit addition evidence is separate
+from retained inventory review, binds original ordinals and new-only
+approval/receipt. Actual walkthrough retains all original 24 notes and
+21 SVGs, and either omits the new conflict or retains exactly one of its
+two payloads. Native host-model and offline choices/approval tested; no
+GUI certification or implicit file writes.
+
+
+### Explicit order for independently added distinct rich annotations
+
+A discrete one-gap ordering choice now supports contiguous groups of
+distinct new atomic source-neutral annotation IDs, with independent
+exact ancestor raw gap proof and disjoint IDs, preserving each branch's
+raw order. User chooses neither, either or both with left/right order;
+no default. Ordinary existing-payload groups still accept only
+ancestor/left/right. Other mixed rich conflicts refuse; multiple distinct
+proven groups now also have the independent proof below. Normalized source/editor and exact payload/order,
+original ordinals, selected/omitted evidence rechecked. Native and offline
+visual review labels both branch groups and order options; stale choices
+invalidate old proof. Audit and new-only approvals/receipt bind explicit
+order, also through native relocation identity/source/rich path. Actual
+kdtree retains original 24 notes or 26 with both selected, all 21 SVGs and
+source exact. Focused host-model/CLI proof passes, native graphical UI
+pending.
+
+
+### Multiple independently ordered new annotation groups
+
+The multiple-group proof strips all recognized contiguous colliding
+new blocks from each branch to a common raw skeleton, maps each group's
+distinct unique ancestor gap independently and verifies relative branch
+group order. Up to 16 groups, each choice explicit; independently retain,
+omit, or order both payload groups. Same one-group manifest binding
+remains compatible; multiple group IDs and choices are exact and
+separate. Final projection, all ordered payload bytes, untouched records
+and original ordinal provenance verified; audit and new-only receipt
+include exact selected/omitted sequence of every group. Actual kdtree
+two gaps add three chosen notes (27 total), original 24 notes, 21 SVGs
+and exact source retained. Native host-model confirms independent
+choices, stale reorder refusal and exact isolated publication; native
+Windows graphical smoke pending. Mixed other competing rich conflicts
+remain conservative refusals.
+
+### Explicit ancestry preparation for anonymous native note identities
+A shared immutable ancestor can now be reviewed to propose deterministic
+stable note IDs without guessing identities across diverged snapshots.
+The actual k-d tree example has 24 anonymous notes (483 inventoried
+records), all can be prepared without changing source or the original
+21 SVGs. The native command and Workbench expose an explicit per-note
+picker; no selection default, closed rich editors and saved source,
+exact bounded snapshot, separate new-only pair approval with receipt.
+Equivalent read-only CLI and separate approved export. Source URI,
+legacy metadata and active markup retained; no automatic migration,
+live mutation, external listener grant or new canonical save. This
+checkpoint requires independent whole-root and Windows-native testing
+before claiming the physical GUI.
+
+### Stable anchor compact Git display
+Opt-in `spectral-textconv.cjs --compact-anchors` keeps the exact default
+display intact while suppressing absolute line-shift churn for eligible
+stable atomic annotation IDs at a unique normalized source neighborhood.
+Ambiguous/anonymous or duplicate DOM ID records fall back to ordinary
+coordinates. Real local Git fixture verifies an inserted source line
+does not produce a spurious rich note diff and no repository state changes.
+
+### Ordinary rich copy for email, no literal HTML button (user feedback)
+Original Ctrl+C used a presentation formatter that expanded tabs/leading
+spaces into NBSP. Restore the convenient ordinary rich MIME workflow,
+but never substitute compiler-visible characters: apply only copied
+source whitespace presentation spans, pre-wrap/tab-size with Outlook
+spacerun hint, and exact source projection proof. No changes to media,
+live editor, plain clipboard or line-yank behavior. Remove literal
+Email HTML button/help command and point normalization refusal to Ctrl+C.
+Windows email recipient and native clipboard verification pending.
+
+### HLTdiff viewport stability (user feedback)
+Reproduced old actual layout procedure oscillation 70/20 px across
+repeated passes in an independent model of Tk dlineinfo including
+spacing3. Intrinsic height now excludes effective applied spacing and
+restores material natural spacing before choosing fixed point across six
+panes. Owned transient padding reset on new document; no material tag
+collision writes. Coalesced timer and main-pane-only scroll reports,
+programmatic clamped target suppression, gutter wheel delegation,
+horizontal viewport ratio/clamp, and autoselect highlight without
+recenter. 22 focused headless checks actual Tcl procedures plus existing
+HLT source/revision/metadata guards. Physical Windows GUI pending.
