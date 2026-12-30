@@ -18,13 +18,13 @@ module.exports = function (test) {
         let content = original, changeListener, saveListener, registeredProvider;
         const warnings = [], infos = [], errors = [], statuses = [], receipts = [], openedReports = [];
         let chooseReview=false, chooseRefresh=null, adoptRich=false, version=1;
-        let authorityChoice=false,authorityHook=null,reveals=0,createFromCompanion=false,createHook=null,openWithHook=null;
+        let authorityChoice=false,authorityHook=null,reveals=0,createFromCompanion=false,createHook=null,openWithHook=null,htmlModeChoice=null,htmlModeHook=null;
         let resolveCombined=false, conflictChoice=null, quickPickHook=null, openCombinedVisual=false,saveBom=false;
         let adoptCombined=false,autoSave='off',rejectNative=false,beforeNative=null,afterNative=null,beforeProbe=null,probeResultHook=null;
         let probeBusy=false,nativeEdits=0,dropRefresh=false,afterRefresh=null,snapshotUnavailable=0;
         const openDocuments=[];
         const combinedPanels=[],quickPicks=[];
-        const diffs=[],commands=new Map();
+        const diffs=[],commands=new Map(),appliedEdits=[];
         let visiblePanel, visibilityListener, beforeHtmlSnapshot;
         let live=null, generation=null, beforeRefresh=null;
         let dirty = false;
@@ -43,8 +43,8 @@ module.exports = function (test) {
         const mock = {
             ViewColumn:{Beside:-2,One:1},EndOfLine:{LF:1,CRLF:2},
             Uri: { file:uri, joinPath: (base, ...parts) => uri(path.join(base.path, ...parts)) },
-            Range: class {},
-            WorkspaceEdit: class { replace(_uri, _range, text) { this.text = text; } },
+            Range: class { constructor(start,end){this.start=start;this.end=end;} },
+            WorkspaceEdit: class { replace(_uri, range, text) { this.text = text;this.range=range; } },
             commands: { async executeCommand(...args){diffs.push(args);if(args[0]==='vscode.openWith')await openWithHook?.();}, registerCommand(id,fn) { commands.set(id,fn);return { dispose() {} }; } },
             workspace: {
                 textDocuments:openDocuments,
@@ -57,14 +57,17 @@ module.exports = function (test) {
                 },
                 onDidChangeTextDocument: listener => { changeListener = listener; return { dispose() { changeListener = undefined; } }; },
                 async applyEdit(edit) {
-                    content = edit.text; version++;
+                    const span=edit.range;
+                    appliedEdits.push({start:span.start,end:span.end,text:edit.text});
+                    assert.ok(Number.isInteger(span.start)&&Number.isInteger(span.end)&&span.start>=0&&span.end>=span.start&&span.end<=content.length);
+                    content = content.slice(0,span.start)+edit.text+content.slice(span.end); version++;
                     dirty = true;
                     if (changeListener) changeListener({ document: doc });
                     return true;
                 }
             },
             window: { registerCustomEditorProvider(_type, p) { registeredProvider = p; return { dispose() {} }; },
-                showWarningMessage(message,...choices) { warnings.push(message); if(choices.includes("Create source and open rich editor"))return Promise.resolve(createHook?.()).then(()=>createFromCompanion?"Create source and open rich editor":undefined); if(choices.includes("Save rich version and preserve previous copies"))return Promise.resolve(authorityHook?.()).then(()=>authorityChoice?"Save rich version and preserve previous copies":undefined); if(chooseRefresh&&choices.includes(chooseRefresh))return Promise.resolve(chooseRefresh); if(resolveCombined&&choices.includes('Resolve source conflicts'))return Promise.resolve('Resolve source conflicts'); if(chooseReview&&choices[0])return Promise.resolve(choices[0]); },
+                showWarningMessage(message,...choices) { warnings.push(message); if(choices.includes("Open as standalone Spectral HTML"))return Promise.resolve(htmlModeHook?.()).then(()=>htmlModeChoice); if(choices.includes("Create source and open rich editor"))return Promise.resolve(createHook?.()).then(()=>createFromCompanion?"Create source and open rich editor":undefined); if(choices.includes("Save rich version and preserve previous copies"))return Promise.resolve(authorityHook?.()).then(()=>authorityChoice?"Save rich version and preserve previous copies":undefined); if(chooseRefresh&&choices.includes(chooseRefresh))return Promise.resolve(chooseRefresh); if(resolveCombined&&choices.includes('Resolve source conflicts'))return Promise.resolve('Resolve source conflicts'); if(chooseReview&&choices[0])return Promise.resolve(choices[0]); },
                 showInformationMessage(message,...choices) { infos.push(message); const choice=choices[0]; if(adoptRich&&choice==='Use rich version in source buffer')return Promise.resolve(choice); if(openCombinedVisual&&choices.includes('Review combined rich layer'))return Promise.resolve('Review combined rich layer'); if(adoptCombined&&choices.includes('Use combined version in unsaved editors'))return Promise.resolve('Use combined version in unsaved editors'); if(chooseReview&&choice)return Promise.resolve(choice); },
                 async showQuickPick(options){quickPicks.push(options);await quickPickHook?.();return options.find(o=>o.choose===conflictChoice);},
                 createWebviewPanel(type,title,column,options){const d=()=>({dispose(){}});const panel={type,title,options,active:true,visible:true,reveal(){reveals++;},webview:{onDidReceiveMessage(fn){this.receive=fn;return d();},async postMessage(m){receipts.push(m);if(type==='spectralweb.htmlFirstEditor'&&m.type==='sipSnapshot'){await beforeHtmlSnapshot?.();await this.receive({type:'sipSnapshotResult',requestId:m.requestId,ok:true,snapshot:{...live}});}return true;}},onDidDispose(fn){this.close=fn;return d();},onDidChangeViewState(){return d();},dispose(){this.close?.();}};combinedPanels.push(panel);return panel;},
@@ -136,9 +139,9 @@ module.exports = function (test) {
             await run({ dir, source, companion, original, newer, note, doc, external, provider, open, layer, activated, ordinarySave, warnings, infos, errors, statuses, receipts, openedReports, chooseAnnotationReview:()=>{chooseReview=true;},
                 nativeEdit,
                 async ready(p,view,markup,plain){generation=p.stateByDocument.get(source.toString()).refreshGeneration;live={epoch:0,editorHtml:markup,plainText:plain};await view.receive({type:'richViewReady',generation,snapshot:{...live}});},
-                command:(id,...args)=>commands.get(id)(...args),uri,onOpenWith:fn=>{openWithHook=fn;},chooseStandalone:()=>{createFromCompanion=true;},beforeStandalone:fn=>{createHook=fn;},chooseAuthority:()=>{authorityChoice=true;},beforeAuthority:fn=>{authorityHook=fn;},plainActive:()=>{mock.window.activeTextEditor={document:doc};if(visiblePanel){visiblePanel.active=false;visiblePanel.visible=false;}},reveals:()=>reveals,setSnapshotUnavailable:n=>{snapshotUnavailable=n;},markDirty:()=>{dirty=true;},
+                command:(id,...args)=>commands.get(id)(...args),uri,onOpenWith:fn=>{openWithHook=fn;},chooseStandalone:()=>{createFromCompanion=true;},beforeStandalone:fn=>{createHook=fn;},chooseHtmlMode:choice=>{htmlModeChoice=choice;},beforeHtmlMode:fn=>{htmlModeHook=fn;},chooseAuthority:()=>{authorityChoice=true;},beforeAuthority:fn=>{authorityHook=fn;},plainActive:()=>{mock.window.activeTextEditor={document:doc};if(visiblePanel){visiblePanel.active=false;visiblePanel.visible=false;}},reveals:()=>reveals,setSnapshotUnavailable:n=>{snapshotUnavailable=n;},markDirty:()=>{dirty=true;},
                 getLive:()=>({...live}), getGeneration:()=>generation, changeLive:(html,plain=live.plainText)=>{live={epoch:(live?.epoch??-1)+1,editorHtml:html,plainText:plain};},
-                beforeRefresh:fn=>{beforeRefresh=fn;},chooseRefresh:choice=>{chooseRefresh=choice;},adoptRich:()=>{adoptRich=true;},resolveCombined:choice=>{resolveCombined=true;conflictChoice=choice;},beforeQuickPick:fn=>{quickPickHook=fn;},openCombinedVisual:()=>{openCombinedVisual=true;},adoptCombined:()=>{adoptCombined=true;},setAutoSave:value=>{autoSave=value;},setProbeBusy:value=>{probeBusy=value;},beforeProbe:fn=>{beforeProbe=fn;},probeResultHook:fn=>{probeResultHook=fn;},dropRefresh:()=>{dropRefresh=true;},afterRefresh:fn=>{afterRefresh=fn;},rejectNative:()=>{rejectNative=true;},beforeNative:fn=>{beforeNative=fn;},afterNative:fn=>{afterNative=fn;},nativeEdits:()=>nativeEdits,saveBom:()=>{saveBom=true;},dirtyIsolated:file=>openDocuments.push({uri:uri(file),isDirty:true}),quickPicks,combinedPanels,beforeHtmlSnapshot:fn=>{beforeHtmlSnapshot=fn;},setVisible:async visible=>{visiblePanel.visible=visible;await visibilityListener?.({webviewPanel:visiblePanel});},diffs });
+                beforeRefresh:fn=>{beforeRefresh=fn;},chooseRefresh:choice=>{chooseRefresh=choice;},adoptRich:()=>{adoptRich=true;},resolveCombined:choice=>{resolveCombined=true;conflictChoice=choice;},beforeQuickPick:fn=>{quickPickHook=fn;},openCombinedVisual:()=>{openCombinedVisual=true;},adoptCombined:()=>{adoptCombined=true;},setAutoSave:value=>{autoSave=value;},setProbeBusy:value=>{probeBusy=value;},beforeProbe:fn=>{beforeProbe=fn;},probeResultHook:fn=>{probeResultHook=fn;},dropRefresh:()=>{dropRefresh=true;},afterRefresh:fn=>{afterRefresh=fn;},rejectNative:()=>{rejectNative=true;},beforeNative:fn=>{beforeNative=fn;},afterNative:fn=>{afterNative=fn;},nativeEdits:()=>nativeEdits,saveBom:()=>{saveBom=true;},dirtyIsolated:file=>openDocuments.push({uri:uri(file),isDirty:true}),quickPicks,combinedPanels,beforeHtmlSnapshot:fn=>{beforeHtmlSnapshot=fn;},setVisible:async visible=>{visiblePanel.visible=visible;await visibilityListener?.({webviewPanel:visiblePanel});},diffs,appliedEdits });
         } finally { await fs.rm(dir, { recursive: true, force: true }); }
     }
     const refreshSetup=async f=>{
@@ -149,6 +152,21 @@ module.exports = function (test) {
     };
     const waitFor=async predicate=>{for(let i=0;i<100;i++){if(predicate())return;await new Promise(r=>setTimeout(r,10));}throw Error('Expected queued result not observed');};
     const explicitRichSave=async(f,view,requestId)=>{const live=f.getLive();await view.receive({type:'saveAll',intent:'rich-commit',...(requestId?{requestId}:{}),generation:f.getGeneration(),sipEpoch:live.epoch,plainText:live.plainText,editorHtml:live.editorHtml});};
+    test('rich code edit updates only the exact changed native range and leaves hidden bytes intact',async()=>{
+        await fixture(async f=>{
+            const {view,old,markup,bytes}=await refreshSetup(f),rich=old.replace('1','9'),at=old.indexOf('1');
+            f.changeLive(markup.replace('1','9'),rich);
+            await view.receive({type:'changed',generation:f.getGeneration(),sipEpoch:f.getLive().epoch,plainText:rich,editorHtml:f.getLive().editorHtml});
+            assert.deepEqual(f.appliedEdits,[{start:at,end:at+1,text:'9'}]);
+            assert.equal(f.doc.getText(),rich);assert.deepEqual(await fs.readFile(f.companion),bytes);
+            assert.equal(await fs.readFile(f.source.path,'utf8'),old);
+            const inserted=rich.slice(0,at)+'🦉'+rich.slice(at);
+            f.changeLive(f.getLive().editorHtml.replace('9','🦉9'),inserted);
+            await view.receive({type:'changed',generation:f.getGeneration(),sipEpoch:f.getLive().epoch,plainText:inserted,editorHtml:f.getLive().editorHtml});
+            assert.deepEqual(f.appliedEdits.at(-1),{start:at,end:at,text:'🦉'});
+            assert.equal(f.doc.getText(),inserted);
+        });
+    });
     test('native local passive reference persists and reopens with exact source and survives a plain edit reconciliation',async()=>{
         await fixture(async f=>{
             const {p,view,old,current,markup}=await refreshSetup(f),{canonicalLink}=require('../lib/sipLink');
@@ -360,6 +378,7 @@ module.exports = function (test) {
         await fixture(async f=>{
             const markup=f.original+f.note;
             await fs.writeFile(f.companion,'<!doctype html><html><body><div id="editor" class="editor" contenteditable="true">'+markup+'</div></body></html>');
+            f.chooseHtmlMode("Open as standalone Spectral HTML");
             const {view}=await openHtmlOnly(f,markup,f.original);
             assert.ok(f.infos.some(x=>x.includes('original outer styles and other shell content remain in the recovery copy')));
             await explicitRichSave(f,view);
@@ -374,12 +393,72 @@ module.exports = function (test) {
             '<html><body><div id="editor">different</div><script id="spectralweb-metadata" type="application/json">'+JSON.stringify({format:'spectralweb-vscode-html',version:1,sourceFileName:'fixture.js',plainText:'wrong'})+'</script></body></html>'
         ])await fixture(async f=>{
             f.activated();await fs.unlink(f.source.path);await fs.writeFile(f.companion,content);
+            f.chooseHtmlMode("Open as standalone Spectral HTML");
             await f.command('spectralweb.openRichEditor',f.uri(f.companion));
             assert.equal(f.combinedPanels.length,0);
             assert.ok(f.warnings.some(x=>x.includes('Could not open Spectral rich view')));
             assert.ok(!f.diffs.some(x=>x[0]==='vscode.openWith'));
             await assert.rejects(fs.stat(f.source.path),{code:'ENOENT'});
             assert.equal(await fs.readFile(f.companion,'utf8'),content);
+        });
+    });
+    test('unmarked generic HTML editor ID requires an explicit mode choice; markup and cancel never open HTML-only editor',async()=>{
+        for(const mode of ['Open HTML markup as source',null]){
+            await fixture(async f=>{
+                f.activated();await fs.unlink(f.source.path);
+                const html='<!doctype html><html><body><div id="editor">ordinary application UI</div></body></html>';
+                await fs.writeFile(f.companion,html);
+                f.chooseHtmlMode(mode);await f.command('spectralweb.openRichEditor',f.uri(f.companion));
+                assert.equal(f.combinedPanels.length,0);
+                assert.ok(f.warnings.some(x=>x.includes('no Spectral source declaration')));
+                const opens=f.diffs.filter(x=>x[0]==='vscode.openWith');
+                assert.equal(opens.length,mode?1:0);
+                if(mode)assert.equal(opens[0][1].fsPath,f.companion);
+                await assert.rejects(fs.stat(f.source.path),{code:'ENOENT'});
+                assert.equal(await fs.readFile(f.companion,'utf8'),html);
+            });
+        }
+    });
+    test('standalone marker mentioned in comment or script is not a verified editor attribute',async()=>{
+        for(const prefix of ['<!-- data-spectral-standalone="true" -->', "<script>const example = 'data-spectral-standalone=\"true\"';</script>"]){
+            await fixture(async f=>{
+                f.activated();const html='<html><body>'+prefix+'<div id="editor">ordinary app</div></body></html>';
+                await fs.writeFile(f.companion,html);
+                f.chooseHtmlMode('Open HTML markup as source');
+                await f.command('spectralweb.openRichEditor',f.uri(f.companion));
+                assert.equal(f.combinedPanels.length,0);
+                assert.ok(f.warnings.some(x=>x.includes('no Spectral source declaration')));
+                assert.equal(f.diffs.filter(x=>x[0]==='vscode.openWith')[0][1].fsPath,f.companion);
+                assert.equal(await fs.readFile(f.source.path,'utf8'),f.original);
+                assert.equal(await fs.readFile(f.companion,'utf8'),html);
+            });
+        }
+    });
+    test('unmarked standalone mode selection refuses a changed HTML file before creating any panel',async()=>{
+        await fixture(async f=>{
+            f.activated();await fs.unlink(f.source.path);
+            const html='<!doctype html><html><body><div id="editor">let n = 1;</div></body></html>';
+            await fs.writeFile(f.companion,html);
+            f.chooseHtmlMode('Open as standalone Spectral HTML');
+            f.beforeHtmlMode(()=>fs.appendFile(f.companion,'<!-- newer -->'));
+            await f.command('spectralweb.openRichEditor',f.uri(f.companion));
+            assert.equal(f.combinedPanels.length,0);
+            assert.ok(f.warnings.some(x=>x.includes('changed during mode selection')));
+            assert.equal(await fs.readFile(f.companion,'utf8'),html+'<!-- newer -->');
+            await assert.rejects(fs.stat(f.source.path),{code:'ENOENT'});
+        });
+    });
+    test('invalid declared Spectral metadata does not offer ordinary markup fallback through mode selection',async()=>{
+        await fixture(async f=>{
+            f.activated();await fs.unlink(f.source.path);
+            const html='<html><body><div id="editor">ok</div><script id="spectralweb-metadata" type="application/json">bad JSON</script></body></html>';
+            await fs.writeFile(f.companion,html);f.chooseHtmlMode('Open HTML markup as source');
+            await f.command('spectralweb.openRichEditor',f.uri(f.companion));
+            assert.equal(f.combinedPanels.length,0);
+            assert.equal(f.diffs.filter(x=>x[0]==='vscode.openWith').length,0);
+            assert.ok(!f.warnings.some(x=>x.includes('no Spectral source declaration')));
+            assert.ok(f.warnings.some(x=>x.includes('Could not open Spectral rich view')));
+            await assert.rejects(fs.stat(f.source.path),{code:'ENOENT'});
         });
     });
     test('explicitly selected saved companion retains rich-first original against different plain source until local save',async()=>{

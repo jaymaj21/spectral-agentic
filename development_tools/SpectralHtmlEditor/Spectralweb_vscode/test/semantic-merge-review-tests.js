@@ -23,6 +23,56 @@ module.exports=function(test){
         assert.equal(review(b,l,r,choose(p,['left'])).source.candidate.text,l);
         assert.equal(review(b,l,r,choose(p,['right'])).source.candidate.text,r);
     });
+    test('repeated-digit source changes group inseparable insert/delete hunks and retain independent edits',()=>{
+        const b='export function retryDelay(attempt) {\n  const baseMs = 100;\n  const capMs = 1000;\n  return Math.min(capMs, baseMs * 2 ** attempt);\n}\n';
+        const l=b.replace('100;','125;').replace('1000','1500');
+        const r=b.replace('1000','1800').replace('* 2','* 3');
+        const p=review(b,l,r);
+        assert.equal(p.source.groups.length,1);
+        assert.deepEqual(Object.fromEntries(Object.entries(p.source.groups[0].alternatives).map(([k,v])=>[k,v.preview])),{base:'1000',left:'1500',right:'1800'});
+        for(const [side,cap] of [['base','1000'],['left','1500'],['right','1800']]){
+            const q=review(b,l,r,choose(p,[side]));
+            assert.equal(q.source.candidate.text,b.replace('100;','125;').replace('1000',cap).replace('* 2','* 3'));
+        }
+    });
+    test('different digits of one number need a whole-number choice; same edits and separate numbers stay independent',()=>{
+        for(const [b,l,r] of [
+            ['1000','1500','2000'],['1.234','1.634','1.235'],['0x1000','0x1500','0x2000'],
+            ['1e+100','2e+100','1e+200'],['1_000','1_500','2_000'],['.1234','.6234','.1235']
+        ]){
+            const p=review(b,l,r);assert.equal(p.source.groups.length,1,b);
+            for(const [side,expected] of [['base',b],['left',l],['right',r]])
+                assert.equal(review(b,l,r,choose(p,[side])).source.candidate.text,expected,b+' '+side);
+        }
+        assert.equal(review('a=1000;b=1000','a=1500;b=1000','a=1000;b=1800').source.candidate.text,'a=1500;b=1800');
+        assert.equal(review('1000','1800','1800').source.candidate.text,'1800');
+    });
+    test('numeric coalescing preserves exact branch replay and nonoverlapping choice ranges in generated mixed edits',()=>{
+        const {mergeSourceHunks}=require('../lib/mergeSourceHunks');
+        let seed=123456789;
+        const rand=n=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)%n);
+        const replay=(base,hunks)=>{
+            let at=0,out='';
+            for(const h of [...hunks].sort((a,b)=>a.start-b.start||a.end-b.end)){
+                assert.ok(h.start>=at);out+=base.slice(at,h.start)+h.text;at=h.end;
+            }
+            return out+base.slice(at);
+        };
+        const edit=s=>{
+            let t=s;for(let i=0,n=1+rand(4);i<n;i++){
+                const a=rand(t.length+1),b=Math.min(t.length,a+rand(4));
+                t=t.slice(0,a)+['','2','31','x','.5','_0','a',';'][rand(8)]+t.slice(b);
+            }
+            return t;
+        };
+        const bases=['a=1000;b=1.234; c=0x1234; d=1e+3;','a12.3 017 7_123','0x22 1000 333.1','1.2.3.4_5'];
+        for(let i=0;i<300;i++){
+            const base=bases[rand(bases.length)],l=edit(base),r=edit(base);
+            const h=mergeSourceHunks(base,l,r);assert.equal(replay(base,h[0]),l);assert.equal(replay(base,h[1]),r);
+            const g=sourceGroups(base,l,r);
+            for(const side of ['base','left','right'])replay(base,[...g.independent,...g.groups.flatMap(x=>side==='base'?[]:x[side+'Ops'])]);
+        }
+    });
     test('source conflict groups require explicit choice and retain independent edits',()=>{
         const b='a=1;\r\nb=2;\r\nc=3;\r\nd=4;\r\n',l='a=7;\r\nb=8;\r\nc=3;\r\nd=4;\r\n',r='a=9;\r\nb=2;\r\nc=6;\r\nd=4;\r\n';
         const p=review(b,l,r);assert.equal(p.status,'needs-source-choices');assert.equal(p.source.groups.length,1);

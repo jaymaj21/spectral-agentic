@@ -771,3 +771,32 @@ source bytes), show the two metadata statuses, and show code, notes,
 SVG changes, Find, and navigation. Neither HTML should change and no
 source file should be created. A changed or dirty input invalidates
 the review, and malformed/ambiguous editor layout is refused.
+
+### Source-safe regex cursors and rich marker class preservation
+In each web editor, try Find/Replace's Place cursors only mode on
+code split across formatting spans and adjacent to an SVG whose authored
+labels or groups use a class such as cursor. Matching source terms,
+including whitespace and literal patterns, must not search the SVG/note
+labels. Try a zero-width regular expression such as ^, a malformed
+pattern, and a no-match pattern: the first must terminate, and the latter
+must keep prior cursors. Clear cursors and save a disposable copy; the
+rich SVG classes and content must remain intact, and plain source
+unchanged. A cursor-search limit/unsupported boundary should be reported
+without blindly inserting into rich material.
+
+### HTML mode choice and coherent numeric merge
+Open a disposable ordinary HTML application containing a div with id="editor" but no Spectral metadata or marker. Choose Open HTML markup as source; confirm the HTML itself is the source and no suffixless file was created. Cancel should do nothing. For a genuine legacy unmarked standalone export, choose Open as standalone Spectral HTML, verify the initial rich view, then use rich Ctrl+S to create the adjacent suffixless source deliberately. Confirm that a literal marker example within a comment or script does not skip the mode chooser.
+
+Create a three-way source/HTML merge where the base contains cap=1000, left changes to 1500, right to 1800, and each branch changes a different independent source line. Check that one whole-number conflict offers 1000/1500/1800 and no unexpected 150 or 2500 result; choosing any of the three retains both independent edits. A source-neutral SVG using class="cursor" and inner cursor-marker/line-number labels must retain its rendered geometry and labels, appear as a real rich change when a label changes, and never insert those labels into source. Actual editor cursors still do not appear in the diff.
+
+### Visible diff/merge note popups
+Use launch_spectral_vscode_diff.bat or Open Rich Diff/Merge Showcase, click an N note in either rich pane, and select a changed note then click Compare selected notes. In both cases a fixed visible popup should appear immediately, not below the panes. Verified pairs show labelled left/right cards; unchanged notes can also be clicked. Close or Esc dismisses without moving either pane or changing the active diff. In the three-way showcase click branch notes, resolve the example choices, and click a note in the ancestor/merged output row. Only one popup should remain at a time. Confirm a long literal note scrolls inside the popup, the Close control remains visible, and no original file is modified.
+
+### Native HLT-export note and attachment labels
+Export a disposable native HLT document with embedded notes and attachments (and a second copy with copied assets); use Compare Two Standalone HTML Files. Verify the original labels (§, †, ►, or named attachment) remain visible in the rich layout even where the underlying HTML button has no text. The note popup should read the bounded inert note text. Copied attachment links remain non-navigating in review; compiler-visible source is identical and neither original HTML is changed.
+
+### TSV note popup in a rich diff
+Attach a native TSV note containing at least two rows, an empty cell, tabs and angle-bracket text, export to Spectral HTML and use standalone rich diff. Clicking N should display the complete TSV as a read-only literal cell grid. Show literal TSV preserves exact line breaks/tabs and Show table restores the grid. Excerpts and oversized tables remain explicitly literal-only; HTML note markup is never executed. Close/Escape returns to the same comparison without affecting either original.
+
+### Large C++ source units
+Use a disposable copy of a 1–2 MB source file (30,000–40,000 lines); open the rich view, type a short code insertion near the middle, wait for reconciliation, then save. Compare plain text and source bytes against the expected deliberate edit; unrelated CRLF, trailing spaces and hidden formatting must be preserved. Rich-only note/diagram edits must not replace source. Repeat with plain-to-rich update and note insertion. Assess actual startup, typing and synchronization responsiveness (cloud host benchmarks do not certify desktop UI latency). From the extension folder, optional read-only `node --expose-gc test/benchmark-large-source.cjs path/to/file.cpp` reports local reconciliation time and exact changed span without writing the file.

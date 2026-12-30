@@ -861,6 +861,19 @@
             'Rebased literal LF within one source node round-trips in the native browser DOM');
 
 
+        // Source-only regex cursors use exact contiguous source text, not
+        // rich labels, and preserve authored marker-like classes on save.
+        api.setEditorHtml('fo<b>o</b><svg class="cursor-marker" xmlns="http://www.w3.org/2000/svg"><g class="cursor"><text>foo diagram</text></g></svg> foo<br>😀');
+        const cursorBefore=api.getText(),cursorRich=editor.querySelector('svg').outerHTML;
+        await command('addCursorsAtRegex("foo", false, true)');
+        check(editor.querySelectorAll('span.cursor').length===2&&api.getText()===cursorBefore,'regex cursor search spans source formatting and excludes rich SVG labels');
+        check(editor.querySelector('svg').outerHTML===cursorRich&&api.getHtml().includes(cursorRich),'actual rich save serialization preserves authored marker-like SVG classes');
+        await command('addCursorsAtRegex("[", true, true)');
+        check(editor.querySelectorAll('span.cursor').length===2,'invalid regex retains prior cursors');
+        await command('addCursorsAtRegex("^", true, true)');
+        check(editor.querySelectorAll('span.cursor').length===1&&api.getText()===cursorBefore,'zero-width regex terminates and places exact source cursor');
+        await command('clearAllCursors()');
+        check(editor.querySelector('svg').outerHTML===cursorRich&&api.getText()===cursorBefore,'actual cursor cleanup preserves authored SVG');
         check(!testErrors.length, 'no uncaught errors: ' + testErrors.join(', '));
         output.textContent = 'PASS: ' + checks.join('; ');
     } catch (err) {

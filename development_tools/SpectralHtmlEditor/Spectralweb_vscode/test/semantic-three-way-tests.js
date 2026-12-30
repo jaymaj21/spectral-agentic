@@ -33,6 +33,19 @@ module.exports=function(test){
         assert.equal(plan('abcd','aXd','aYbcd').source.status,'conflict');
         assert.equal(plan('abcd','aXcd','abYd').source.candidate.text,'aXYd');
     });
+    test('three-way plan refuses automatically synthesizing a third numeric value',()=>{
+        for(const [b,l,r] of [['1000','1500','2000'],['1000','1500','1800'],['1.2','2.2','1.3'],['0x1000','0x1500','0x2000']]){
+            const p=plan(b,l,r);
+            assert.equal(p.source.status,'conflict',b);assert.equal(p.source.candidate,null,b);
+            assert.equal(p.source.conflicts.length,1,b);
+            assert.equal(p.source.conflicts[0].left.deleted,b);
+            assert.equal(p.source.conflicts[0].left.inserted,l);
+            assert.equal(p.source.conflicts[0].right.inserted,r);
+            assert.equal(p.source.edits.length,0);
+        }
+        assert.equal(plan('a=1000;b=1000','a=1500;b=1000','a=1000;b=1800').source.candidate.text,'a=1500;b=1800');
+        assert.equal(plan('1000','1800','1800').source.candidate.text,'1800');
+    });
     test('projection or metadata without actual input bytes never yields source candidate',()=>{
         const p=planThreeWay(html('abc'),html('axc'),html('abd'));
         assert.equal(p.source.status,'review');assert.equal(p.source.candidate,null);

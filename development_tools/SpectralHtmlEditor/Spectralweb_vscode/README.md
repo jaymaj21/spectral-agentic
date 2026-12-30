@@ -295,7 +295,11 @@ stored source and its hidden whitespace/line endings are retained where
 the renderer's inverse is unambiguous. Ordinary standalone browser
 exports, including legacy unmarked exports with one structurally verified
 editor div, can also open in this mode; their initial source is
-HTML-derived logical text, not verified compiler bytes. No path from HTML metadata is used. A competing source
+HTML-derived logical text, not verified compiler bytes. For an unmarked HTML file
+with a generic editor ID, the local mode dialog distinguishes **Open HTML markup
+as source** from **Open as standalone Spectral HTML**. The former edits the HTML
+code itself, the latter verifies the editor layout, and Cancel opens neither.
+No mode creates a suffixless source on opening. No path from HTML metadata is used. A competing source
 created while the HTML-only editor is open, external companion changes,
 dirty input buffers or unverifiable source edits prevent replacement.
 Recovery copies of the original HTML and saved draft are created only
@@ -312,3 +316,31 @@ opening snapshot. Save desired changes before closing. Remote Save,
 native source proposal/session operations, and automatic plain-source refresh are
 unavailable until the first successful paired save. Opening from an
 ordinary plain source retains the normal reconciliation workflow.
+
+### Reading notes in rich diff / merge review
+
+Click any visible note button in either pane, even when the note is unchanged.
+Its literal content appears in a floating, dismissible popup. A verified
+opposite note is shown beside it; an unpaired note is shown on its own.
+**Compare selected notes** (or **Read selected note**) opens the same popup
+for the selected rich change. This works in the two-way and standalone
+HTML views, and in both the branch and ancestor/merged-output rows.
+Close or press Esc to return to the same review position. Note content
+is inert plain text; very large or unsupported bodies are explicitly
+marked as excerpts or unavailable, with original files unchanged.
+
+Native TSV notes use a bounded, inert table in the popup when the complete
+note is available. **Show literal TSV** displays the exact original text
+including empty cells, tabs and line endings; **Show table** returns to the
+visual grid. Large or partial notes remain literal-only, explicitly labelled.
+HTML-formatted notes are displayed as literal markup rather than executed.
+
+### Large-source performance benchmark (read-only)
+
+From this extension directory, run:
+`node --expose-gc test/benchmark-large-source.cjs path/to/source.cpp`
+
+It measures source projection and reconciliation for a small simulated
+insertion, checks exact replay, and reports the size of the native edit range.
+It does not write the source or print source text. This is a host-side
+benchmark, not an end-to-end measurement of your VS Code GUI.

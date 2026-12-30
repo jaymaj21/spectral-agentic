@@ -683,6 +683,19 @@ async function run() {
                     }finally{if(desc)Object.defineProperty(navigator,'clipboard',desc);else delete navigator.clipboard;cursors=[];}
                 }
 
+                // Exact source regex cursor placement and rich marker-name
+                // collision preservation in the standalone editor.
+                clearCursorSpans();cursors=[];
+                editor.innerHTML='fo<b>o</b><svg class="cursor-marker" xmlns="http://www.w3.org/2000/svg"><g class="cursor"><text>foo diagram</text></g></svg> foo<br>😀';
+                const regexCursorBefore=standaloneExactProjection(editor),regexCursorSvg=editor.querySelector('svg').outerHTML;
+                if(addCursorsAtRegex('foo',false,true)!==2||standaloneExactProjection(editor)!==regexCursorBefore||editor.querySelector('svg').outerHTML!==regexCursorSvg)throw Error('Standalone source regex cursor projection or rich control drift');
+                const regexPrevious=cursors;
+                if(addCursorsAtRegex('[',true,true)!==0||cursors!==regexPrevious)throw Error('Standalone invalid regex lost prior cursors');
+                if(addCursorsAtRegex('^',true,true)!==1||standaloneExactProjection(editor)!==regexCursorBefore)throw Error('Standalone zero-width source regex did not terminate safely');
+                const regexClone=editor.cloneNode(true);stripStandaloneTransientMarkers(regexClone);
+                if(regexClone.querySelector('svg')?.outerHTML!==regexCursorSvg||regexClone.querySelectorAll('span.cursor').length)throw Error('Standalone saved SVG marker-name collision');
+                clearCursorSpans();cursors=[];if(editor.querySelector('svg').outerHTML!==regexCursorSvg)throw Error('Standalone clear removed authored SVG class');
+
                 // Save through the actual local download path and reopen through the file chooser.
                 editor.setAttribute('style', 'width: 720px; font-family: Consolas; font-size: 20px; white-space: pre;');
                 editor.innerHTML = '  lead <div style="display:flex;gap:14px;align-items:flex-start">'

@@ -4,7 +4,7 @@
 // decision traceable to the immutable ancestor and exact input fragments.
 const {createHash}=require('node:crypto');
 const {inspectEditorHtml,compareInventories,itemView}=require('./semanticRichDiff');
-const {editHunks}=require('./sourceProjection');
+const {mergeSourceHunks}=require('./mergeSourceHunks');
 const hash=s=>createHash('sha256').update(s,'utf8').digest('hex');
 const preview=s=>s.slice(0,240);
 const sameEdit=(a,b)=>a.start===b.start&&a.end===b.end&&a.text===b.text;
@@ -33,8 +33,9 @@ function sourcePlan(B,L,R){
     // All inputs and output must round-trip UTF-8; external API callers can
     // supply JS strings that are not well-formed Unicode.
     if([base,left,right].some(s=>Buffer.from(s,'utf8').toString('utf8')!==s)){report.reason='input is not losslessly UTF-8 representable';return report;}
-    let A=editHunks(base,left),C=editHunks(base,right);
-    if(A===null||C===null){report.reason='bounded edit-script budget exceeded';return report;}
+    const hunks=mergeSourceHunks(base,left,right);
+    if(hunks===null){report.reason='bounded edit-script budget exceeded';return report;}
+    const [A,C]=hunks;
     if(replay(base,A)!==left||replay(base,C)!==right){report.reason='input replay verification failed';return report;}
     const describe=e=>({start:e.start,end:e.end,deletedHash:hash(base.slice(e.start,e.end)),insertedHash:hash(e.text),deleted:preview(base.slice(e.start,e.end)),inserted:preview(e.text),insertedLength:e.text.length});
     const blockedA=new Set(),blockedC=new Set(),sameC=new Set(),accepted=[];

@@ -46,6 +46,52 @@ function projectionOrigins(raw) {
     return result;
 }
 
+// The rich-edit path needs exact offsets, not millions of short-lived
+// per-character objects. Build the same projection provenance in compact
+// typed arrays; independently check every projected code unit against the
+// existing projection before allowing a source edit. The public object
+// projectionOrigins stays unchanged for other consumers.
+function compactProjectionOrigins(raw,expected=projectSource(raw)) {
+    const starts=new Uint32Array(raw.length),ends=new Uint32Array(raw.length),chars=new Uint16Array(raw.length);
+    let n=0;
+    for(let i=0;i<raw.length;){
+        const start=i;let c=raw.charCodeAt(i++);
+        if(c===13){if(raw.charCodeAt(i)===10)i++;c=10;}
+        else if(c===0x200b||c===0x200c||c===0x200d||c===0xfeff||c===0xa0)c=32;
+        if(c===10){
+            // Same order as the original projection: strip horizontal
+            // trailing spaces before a line break, retain first and last
+            // newline of consecutive runs.
+            while(n&&(chars[n-1]===32||chars[n-1]===9))n--;
+            if(n>=2&&chars[n-1]===10&&chars[n-2]===10)n--;
+        }
+        starts[n]=start;ends[n]=i;chars[n]=c;n++;
+    }
+    let a=0,b=n;
+    while(a<b&&/\s/.test(String.fromCharCode(chars[a])))a++;
+    while(b>a&&/\s/.test(String.fromCharCode(chars[b-1])))b--;
+    if(b-a!==expected.length)throw Error('Source projection origin mismatch');
+    for(let i=a;i<b;i++)if(chars[i]!==expected.charCodeAt(i-a))throw Error('Source projection origin mismatch');
+    return {length:b-a,starts:starts.subarray(a,b),ends:ends.subarray(a,b)};
+}
+
+// Native TextDocument synchronization needs only the changed span. Do not
+// split CRLF or Unicode scalar boundaries on either side. Exact replay
+// checks the replacement before it reaches WorkspaceEdit.
+function minimalSourceReplacement(before,after) {
+    if(typeof before!=='string'||typeof after!=='string')throw Error('Invalid source replacement');
+    const boundary=(s,i)=>!(i>0&&i<s.length&&((s.charCodeAt(i-1)>=0xd800&&s.charCodeAt(i-1)<=0xdbff&&s.charCodeAt(i)>=0xdc00&&s.charCodeAt(i)<=0xdfff)||(s.charCodeAt(i-1)===13&&s.charCodeAt(i)===10)));
+    if(before===after)return null;
+    let start=0,tail=0;
+    while(start<before.length&&start<after.length&&before.charCodeAt(start)===after.charCodeAt(start))start++;
+    while(start>0&&(!boundary(before,start)||!boundary(after,start)))start--;
+    while(tail<before.length-start&&tail<after.length-start&&before.charCodeAt(before.length-1-tail)===after.charCodeAt(after.length-1-tail))tail++;
+    while(tail>0&&(!boundary(before,before.length-tail)||!boundary(after,after.length-tail)))tail--;
+    const end=before.length-tail,text=after.slice(start,after.length-tail);
+    if(before.slice(0,start)+text+before.slice(end)!==after)throw Error('Source replacement replay mismatch');
+    return {start,end,text};
+}
+
 // Myers edit script, limited by edit distance and total trace work; match
 // unchanged characters rather than replacing the middle of the entire file.
 // Trim common ends first, which is important for very large documents.
@@ -121,7 +167,7 @@ function reconcileSourceEdit(raw,edited,preferredEol) {
     // Large replacements are safe here without allocating a diff trace.
     if(raw===old.replace(/\n/g,eol))return {text:edited.replace(/\n/g,eol),hunks:null};
     if(raw.length>2000000)throw Error('Source projection with hidden formatting is too large for safe rich editing; use the plain-text view');
-    const tokens=projectionOrigins(raw);
+    const tokens=compactProjectionOrigins(raw,old);
     if(!tokens.length)throw Error('Source consists of hidden whitespace; edit it in the plain-text view');
     const hunks=editHunks(old,edited);
     if(hunks===null)throw Error('Rich edit too large to preserve hidden source formatting safely; use the plain-text view');
@@ -129,8 +175,8 @@ function reconcileSourceEdit(raw,edited,preferredEol) {
     for(const h of hunks){
         const inserted=h.text.replace(/\n/g,eol);
         if(h.start===h.end){
-            const left=h.start?tokens[h.start-1].end:0;
-            const right=h.start<tokens.length?tokens[h.start].start:raw.length;
+            const left=h.start?tokens.ends[h.start-1]:0;
+            const right=h.start<tokens.length?tokens.starts[h.start]:raw.length;
             // Keep outer hidden whitespace attached to its original line.
             // When prepending/appending complete lines, previously hidden
             // whitespace may become visible in the renderer. Account for
@@ -156,21 +202,21 @@ function reconcileSourceEdit(raw,edited,preferredEol) {
                 patches.push(candidates.map(p=>({start:p,end:p,text:inserted})));
             }
         }else{
-            const first=tokens[h.start],last=tokens[h.end-1];
-            if((h.start===0&&first.start>0||h.end===tokens.length&&last.end<raw.length)&&
+            const first=tokens.starts[h.start],last=tokens.ends[h.end-1];
+            if((h.start===0&&first>0||h.end===tokens.length&&last<raw.length)&&
                 (old.slice(h.start,h.end).includes('\n')||h.text.includes('\n')))
                 throw Error('Rich edit crosses a trimmed source boundary; use the plain-text view');
             // A deletion/replacement crossing data hidden by the legacy
             // projection is ambiguous. Refuse rather than erase the hidden
             // data (e.g. whitespace inside a string or a collapsed line).
             for(let i=h.start;i<h.end;i++){
-                const t=tokens[i],actual=raw.slice(t.start,t.end);
-                if(actual!==t.ch&&!(t.ch==='\n'&&/^(?:\r\n|\r)$/.test(actual)))
+                const start=tokens.starts[i],end=tokens.ends[i],ch=old[i],actual=raw.slice(start,end);
+                if(actual!==ch&&!(ch==='\n'&&/^(?:\r\n|\r)$/.test(actual)))
                     throw Error('Rich edit crosses a source character hidden by rendering; use the plain-text view');
-                if(i>h.start&&tokens[i-1].end!==t.start)
+                if(i>h.start&&tokens.ends[i-1]!==start)
                     throw Error('Rich edit crosses hidden source whitespace; use the plain-text view');
             }
-            patches.push([{start:first.start,end:last.end,text:inserted}]);
+            patches.push([{start:first,end:last,text:inserted}]);
         }
     }
     // Bounded proof search over insertions adjacent to omitted whitespace.
@@ -193,4 +239,4 @@ function reconcileSourceEdit(raw,edited,preferredEol) {
     if(valid.size!==1)throw Error('Rich edit cannot be mapped uniquely without changing hidden source formatting; use the plain-text view');
     return {text:valid.values().next().value,hunks};
 }
-module.exports={projectSource,projectionOrigins,editHunks,reconcileSourceEdit};
+module.exports={projectSource,projectionOrigins,compactProjectionOrigins,minimalSourceReplacement,editHunks,reconcileSourceEdit};

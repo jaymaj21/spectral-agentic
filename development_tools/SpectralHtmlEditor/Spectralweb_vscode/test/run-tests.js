@@ -449,6 +449,7 @@ register('./vscode-source-proposal-adapter-tests');
 register('./vscode-source-proposal-session-tests');
 register('./sip-prepare-png-tests');
 register('./source-clipboard-tests');
+register('./source-regex-cursor-tests');
 register('./standalone-save-load-tests');
 register('./standalone-deferred-media-tests');
 register('./standalone-clipboard-guard-tests');

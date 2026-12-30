@@ -60,8 +60,10 @@ function parseAttributes(raw,issues){
 }
 const classes=n=>(n.attrs?.class||'').split(/\s+/).filter(Boolean);
 const hasClass=(n,list)=>classes(n).some(c=>list.has(c));
-const transient=n=>isElement(n)&&hasClass(n,TRANSIENT);
 const omitted=n=>isElement(n)&&(OMIT.has(n.name)||hasClass(n,OMIT_CLASS));
+// Authored rich atoms may legitimately use an editor-marker class. Only
+// a marker outside a source-neutral rich atom is a transient editor node.
+const transient=n=>isElement(n)&&!omitted(n)&&hasClass(n,TRANSIENT);
 // Small linear, quote-aware lexical scanner. This is not browser HTML
 // error recovery; malformed input remains explicitly unverified.
 function* scanTokens(html){
@@ -189,11 +191,12 @@ function attributeChanges(left,right){
     return [...new Set([...a.keys(),...b.keys()])].sort().filter(k=>a.get(k)?.hash!==b.get(k)?.hash)
         .map(name=>({name,before:a.get(name)||null,after:b.get(name)||null}));
 }
-function canonicalSubtree(n){
+function canonicalSubtree(n,insideRich=false){
     if(n.type==='text')return ['text',decodeEntities(n.raw).replace(/\r\n?/g,'\n')];
     if(n.type==='comment')return ['comment',n.raw];
-    if(transient(n))return null;
-    return [n.name,canonicalAttributes(n),(n.children||[]).map(canonicalSubtree).filter(x=>x!==null)];
+    if(!insideRich&&transient(n))return null;
+    const rich=insideRich||omitted(n);
+    return [n.name,canonicalAttributes(n),(n.children||[]).map(c=>canonicalSubtree(c,rich)).filter(x=>x!==null)];
 }
 function classification(n){
     if(n.type==='comment')return {kind:'comment',category:'opaque',atomic:true};

@@ -3,7 +3,7 @@
 // Explicit source conflict choices, bound to exact six input hashes.
 // No source/companion writes. Rich decisions remain separate and unresolved.
 const {createHash}=require('node:crypto');
-const {editHunks}=require('./sourceProjection');
+const {mergeSourceHunks}=require('./mergeSourceHunks');
 const {planThreeWay,overlaps}=require('./semanticThreeWay');
 const hash=s=>createHash('sha256').update(s,'utf8').digest('hex');
 const short=s=>String(s??'').slice(0,240);
@@ -19,8 +19,9 @@ function replay(base,ops){
 }
 const value=s=>({preview:short(s),sha256:hash(s),characters:s.length,truncated:s.length>240});
 function sourceGroups(base,left,right){
-    const L=editHunks(base,left),R=editHunks(base,right);
-    if(L===null||R===null)throw Error('source edit budget exceeded');
+    const hunks=mergeSourceHunks(base,left,right);
+    if(hunks===null)throw Error('source edit budget exceeded');
+    const [L,R]=hunks;
     if(replay(base,L)!==left||replay(base,R)!==right)throw Error('source edit replay mismatch');
     const edits=[...L.map(e=>({...e,side:'left'})),...R.map(e=>({...e,side:'right'}))];
     const parent=edits.map((_,i)=>i);

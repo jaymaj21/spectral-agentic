@@ -50,6 +50,23 @@ function project(s,root,range){
 }
 module.exports=test=>{
     test('source clipboard implementation is identical in webview and standalone',()=>assert.equal(block(web),block(standalone)));
+    test('live source projection equals clone-and-strip including tables without cloning or changing the DOM',()=>{
+        for(const s of [web,standalone]){
+            const root=element('div',[text('begin'),element('br'),element('table',[element('tr',[element('td',[text('a'),element('span',[text('hidden')],['note-button'])]),element('td',[element('b',[text('b')])])])]),element('svg',[text('diagram')]),element('span',[text('marker')],['cursor']),element('p',[text('end')])]);
+            const clone=root.cloneNode(true),before=root.innerHTML,c=context(s);c.root=root;c.clone=clone;
+            const expected=vm.runInContext('stripSourceExcludedNodes(clone);sourceClipboardTreeText(clone)',c);
+            root.cloneNode=()=>{throw Error('live source projection must not clone');};
+            assert.equal(vm.runInContext('sourceProjectionWithoutClone(root)',c),expected);
+            assert.equal(root.innerHTML,before);
+        }
+    });
+    test('plain rich serialization takes the no-clone fast path, preserving exact HTML',()=>{
+        const root=element('div',[text('int n = 1;'),element('br'),text('end;')]),expected=root.innerHTML,c=context(web);
+        const start=web.indexOf('    function getEditorHtmlFrom(root)'),end=web.indexOf('    function setStatus(',start);
+        vm.runInContext(web.slice(start,end),c);c.root=root;
+        root.cloneNode=()=>{throw Error('plain document should not be cloned for save snapshot');};
+        assert.equal(vm.runInContext('getEditorHtmlFrom(root)',c),expected);
+    });
     test('source clipboard excludes all native atomic annotations and transients without modifying rich DOM',()=>{
         for(const s of [web,standalone]){
             const annotationTags=['svg','img','picture','audio','video','canvas','object','embed','iframe','button'];

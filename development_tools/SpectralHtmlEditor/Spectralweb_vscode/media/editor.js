@@ -1427,10 +1427,12 @@
     function getEditorHtmlForSave() { return getEditorHtmlFrom(editor); }
 
     function getEditorHtmlFrom(root) {
+        // Plain source and most rich documents need no serialization
+        // transformation. Avoid an entire DOM clone on each debounced edit.
+        const needsTransform='.cursor, .cursor-marker, .line-number, video[data-spectral-video-src]';
+        if(!root.querySelectorAll(needsTransform).length)return root.innerHTML;
         const clone = root.cloneNode(true);
-        clone.querySelectorAll('.cursor').forEach(span => span.remove());
-        clone.querySelectorAll('.cursor-marker').forEach(span => span.remove());
-        clone.querySelectorAll('.line-number').forEach(span => span.remove());
+        stripEditorTransientMarkers(clone);
         materializeEmbeddedVideoSources(clone);
         return clone.innerHTML;
     }
@@ -2308,7 +2310,7 @@
                 cursor.span.remove();
             }
         });
-        editor.querySelectorAll('.cursor').forEach(span => span.remove());
+        stripEditorTransientMarkers(editor, '.cursor');
         editor.normalize();
         cursors = [];
         cursorInsertMode = false;
@@ -4693,7 +4695,7 @@
     }
 
     function cleanExportRoot(root) {
-        root.querySelectorAll('.cursor, .cursor-marker, .line-number').forEach(node => node.remove());
+        stripEditorTransientMarkers(root);
     }
 
     function childrenToMarkdown(node, context) {
@@ -5482,7 +5484,7 @@
     }
 
     function removeLineNumbers(root) {
-        root.querySelectorAll('.line-number').forEach(span => span.remove());
+        stripEditorTransientMarkers(root, '.line-number');
     }
 
     function reverseLines() {
@@ -6129,7 +6131,7 @@
         const holder = document.createElement('div');
         holder.appendChild(fragment);
         removeLineNumbers(holder);
-        holder.querySelectorAll('.cursor, .cursor-marker').forEach(span => span.remove());
+        stripEditorTransientMarkers(holder, '.cursor, .cursor-marker');
         return extractTextWithLineBreaks(holder).replace(/\r\n|\r/g, '\n').length;
     }
 
@@ -6186,8 +6188,7 @@
     function getPlainTextForIndexing() {
         const clone = editor.cloneNode(true);
         removeLineNumbers(clone);
-        clone.querySelectorAll('.cursor').forEach(span => span.remove());
-        clone.querySelectorAll('.cursor-marker').forEach(span => span.remove());
+        stripEditorTransientMarkers(clone, '.cursor, .cursor-marker');
         return extractTextWithLineBreaks(clone).replace(/\r\n|\r/g, '\n');
     }
 
@@ -6478,7 +6479,7 @@
         markCursors();
         const result = filterHtmlLinesByCursorMarkers(editor.innerHTML, keep);
         if (!result.cursorLineCount) {
-            editor.querySelectorAll('.cursor-marker').forEach(marker => marker.remove());
+            stripEditorTransientMarkers(editor, '.cursor-marker');
             setStatus('No cursor lines found.');
             return;
         }
@@ -8251,8 +8252,7 @@
         const caseSensitive = document.getElementById('caseSensitive').checked;
         const cursorOnlyMode = document.getElementById('cursorOnlyMode').checked;
         if (cursorOnlyMode) {
-            addCursorsAtRegex(findPattern, useRegex, caseSensitive);
-            hideFindReplaceDialog();
+            if (addCursorsAtRegex(findPattern, useRegex, caseSensitive)) hideFindReplaceDialog();
             return;
         }
         replace(findPattern, replaceText, useRegex, caseSensitive);
@@ -8626,54 +8626,157 @@
         return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     }
 
-    function addCursorsAtRegex(pattern, useRegex = false, caseSensitive = false) {
-        if (!pattern) {
-            setStatus('Please enter a pattern for cursor placement.');
-            return;
-        }
-
-        let regex;
-        try {
-            regex = useRegex
-                ? new RegExp(pattern, `g${caseSensitive ? '' : 'i'}`)
-                : new RegExp(escapeRegex(pattern), `g${caseSensitive ? '' : 'i'}`);
-        } catch (error) {
-            setStatus(`Invalid regular expression: ${error.message}`);
-            return;
-        }
-
-        clearAllCursors(false);
-        const ranges = [];
-        const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT, {
-            acceptNode(node) {
-                const parent = node.parentElement;
-                if (!node.nodeValue || !parent || parent.closest('button, a, textarea, #textPopup, #findReplaceDialog')) {
-                    return NodeFilter.FILTER_REJECT;
+    // BEGIN SHARED SOURCE REGEX CURSORS
+    // Build the same visible source projection as the source clipboard, retaining
+    // exact literal Text-node spans. Rich atoms and their descendants never
+    // supply cursor anchors; synthetic separators are not guessed positions.
+    function sourceRegexCursorIndex(root) {
+        const pieces = [];
+        let size = 0, visited = 0;
+        const push = (text, node = null) => {
+            if (!text) return;
+            size += text.length;
+            if (size > 2 * 1024 * 1024) throw Error('Source exceeds the cursor-search budget.');
+            pieces.push({ text, node });
+        };
+        function walk(parent, depth) {
+            if (depth > 128) throw Error('Editor layout is too deeply nested for cursor search.');
+            for (const child of parent.childNodes) {
+                if (++visited > 100000) throw Error('Editor layout exceeds the cursor-search budget.');
+                if (child.nodeType === Node.TEXT_NODE) {
+                    push(child.textContent, child);
+                } else if (child.nodeType === Node.ELEMENT_NODE) {
+                    if (child.matches(sourceExcludedSelector())) continue;
+                    const tag = child.tagName.toUpperCase();
+                    if (tag === 'BR') { push('\n'); continue; }
+                    const firstPiece = pieces.length;
+                    walk(child, depth + 1);
+                    if (['P', 'DIV', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6'].includes(tag)) push('\n');
+                    else if (tag === 'TR') {
+                        while (pieces.length > firstPiece) {
+                            const last = pieces[pieces.length - 1], trimmed = last.text.replace(/\t+$/, '');
+                            if (trimmed === last.text) break;
+                            size -= last.text.length - trimmed.length;
+                            if (trimmed) { last.text = trimmed; break; }
+                            pieces.pop();
+                        }
+                        push('\n');
+                    } else if (tag === 'TD' || tag === 'TH') push('\t');
                 }
-                return NodeFilter.FILTER_ACCEPT;
             }
+        }
+        walk(root, 0);
+        const source = pieces.map(p => p.text).join('');
+        const clone = root.cloneNode(true);
+        stripSourceExcludedNodes(clone);
+        if (source !== sourceClipboardTreeText(clone)) throw Error('Source projection could not be verified.');
+        const spans = [];
+        let offset = 0;
+        for (const { text, node } of pieces) {
+            if (node) spans.push({ node, start: offset, end: offset + text.length });
+            offset += text.length;
+        }
+        return { source, spans };
+    }
+
+    function sourceRegexCursorTextEligible(node, root) {
+        if (node?.nodeType !== Node.TEXT_NODE || !root.contains(node) || sourceExcludedAncestor(node, root)) return false;
+        for (let p = node.parentElement; p && p !== root; p = p.parentElement) {
+            if (p.matches('a, script, style, textarea, input, select, [contenteditable="false"]')) return false;
+        }
+        return root.getAttribute?.('contenteditable') !== 'false';
+    }
+
+    function planSourceRegexCursors(root, pattern, useRegex, caseSensitive) {
+        pattern = String(pattern ?? '');
+        if (!pattern) throw Error('Please enter a pattern for cursor placement.');
+        if (pattern.length > 4096) throw Error('Cursor-search pattern exceeds the local limit.');
+        const regex = new RegExp(useRegex ? pattern : pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), caseSensitive ? 'g' : 'gi');
+        const { source, spans } = sourceRegexCursorIndex(root);
+        const points = [];
+        let spanIndex = 0, match, count = 0, skipped = 0;
+        while ((match = regex.exec(source)) !== null) {
+            if (++count > 2000) throw Error('More than 2,000 matches; narrow the search before placing cursors.');
+            const at = match.index;
+            // RegExp.exec does not advance after an empty match. Step by a
+            // whole Unicode scalar and terminate beyond the terminal position.
+            if (!match[0].length) regex.lastIndex = at + ((source.codePointAt(at) ?? 0) > 0xffff ? 2 : 1);
+            while (spanIndex < spans.length && spans[spanIndex].end <= at) spanIndex++;
+            let span = spans[spanIndex];
+            if (!span && at === source.length && spans.at(-1)?.end === at) span = spans.at(-1);
+            const splitsPair = at > 0 && at < source.length && /[\uD800-\uDBFF]/.test(source[at - 1]) && /[\uDC00-\uDFFF]/.test(source[at]);
+            if (span && span.start <= at && at <= span.end && !splitsPair && sourceRegexCursorTextEligible(span.node, root)) {
+                points.push({ node: span.node, offset: at - span.start });
+            } else skipped++;
+        }
+        return { source, points, count, skipped };
+    }
+
+    // Keep prior cursors and all rich content on invalid/no-match/failed
+    // preparation. Only create transient markers in proven literal Text
+    // nodes, from the end backwards. Remove only the old editor markers,
+    // never an authored .cursor class inside an SVG, note, or attachment.
+    function installSourceRegexCursors(root, plan, previous) {
+        if (!plan.points.length) return [];
+        const doc = root.ownerDocument, old = new Set();
+        for (const marker of root.querySelectorAll('.cursor')) {
+            if (marker.tagName === 'SPAN' && !marker.matches(sourceRichAtomSelector()) && !sourceExcludedAncestor(marker.parentNode, root)) old.add(marker);
+        }
+        for (const cursor of previous) {
+            const span = cursor.span;
+            if (span && root.contains(span) && span.tagName === 'SPAN' && span.matches('.cursor') && !span.matches(sourceRichAtomSelector())) old.add(span);
+        }
+        for (const span of old) {
+            if (span.childNodes.length) throw Error('A prior cursor contains content; remove it deliberately before bulk cursor placement.');
+        }
+        const ranges = plan.points.map(({ node, offset }) => {
+            if (!sourceRegexCursorTextEligible(node, root) || !Number.isSafeInteger(offset) || offset < 0 || offset > node.textContent.length) {
+                throw Error('A source cursor anchor is no longer available.');
+            }
+            const r = doc.createRange(); r.setStart(node, offset); r.collapse(true); return r;
         });
-
-        let node = walker.nextNode();
-        while (node) {
-            regex.lastIndex = 0;
-            let match = regex.exec(node.nodeValue || '');
-            while (match) {
-                const range = document.createRange();
-                range.setStart(node, match.index);
-                range.collapse(true);
-                ranges.push(range);
-                if (match[0].length === 0) {
-                    regex.lastIndex += 1;
-                }
-                match = regex.exec(node.nodeValue || '');
+        const placed = [];
+        try {
+            for (const range of ranges.reverse()) {
+                if (!sourceRegexCursorTextEligible(range.startContainer, root)) throw Error('Source cursor location changed.');
+                const span = doc.createElement('span');
+                span.className = 'cursor'; span.setAttribute('contenteditable', 'false');
+                const cursor = { span, range: null }; placed.push(cursor);
+                range.insertNode(span);
+                const after = doc.createRange(); after.setStartAfter(span); after.collapse(true);
+                cursor.range = after;
             }
-            node = walker.nextNode();
+            const clone = root.cloneNode(true); stripSourceExcludedNodes(clone);
+            if (sourceClipboardTreeText(clone) !== plan.source) throw Error('Cursor insertion changed the source projection.');
+        } catch (error) {
+            for (const { span } of placed) if (span.parentNode) span.remove();
+            throw error;
         }
+        for (const span of old) if (span.parentNode) span.remove();
+        return placed.reverse();
+    }
+    // END SHARED SOURCE REGEX CURSORS
 
-        ranges.reverse().forEach(range => addCursorAtRange(range));
-        setStatus(`${cursors.length} cursor${cursors.length === 1 ? '' : 's'} added for pattern: ${regex}`);
-        scheduleSend();
+    function addCursorsAtRegex(pattern, useRegex = false, caseSensitive = false) {
+        const root = editor;
+        try {
+            const plan = planSourceRegexCursors(root, pattern, useRegex, caseSensitive);
+            if (!plan.points.length) {
+                setStatus(plan.count ? 'No safely addressable source matches; existing cursors kept.' : 'No source matches; existing cursors kept.');
+                return 0;
+            }
+            const next = installSourceRegexCursors(root, plan, cursors);
+            cursors = next.reverse();
+            cursorInsertMode = false;
+            document.getElementById('toggleCursorModeBtn').classList.remove('active');
+            editor.style.cursor = '';
+            setStatus(`${cursors.length} source cursor(s) placed${plan.skipped ? `; ${plan.skipped} unsupported position(s) skipped` : ''}.`);
+            scheduleSend();
+            return cursors.length;
+        } catch (error) {
+            setStatus('Cursor placement refused: ' + error.message);
+            return 0;
+        }
     }
 
     function quickfixGitHubDiff(root = editor) {
@@ -10853,10 +10956,13 @@
     // Keep the plain clipboard flavour compiler-facing. Rich HTML stays intact.
     // This selector is the same exclusion policy as getPlainText; it also
     // excludes temporary editor markers. Do not infer from contenteditable.
-    function sourceExcludedSelector() {
+    function sourceRichAtomSelector() {
         return 'svg, img, picture, audio, video, canvas, object, embed, iframe, ' +
-            'button, .note-button, .image-button-reveal, .spectral-attachment, ' +
-            '.cursor, .cursor-marker, .line-number';
+            'button, .note-button, .image-button-reveal, .spectral-attachment';
+    }
+
+    function sourceExcludedSelector() {
+        return sourceRichAtomSelector() + ', .cursor, .cursor-marker, .line-number';
     }
 
     function stripSourceExcludedNodes(root) {
@@ -10873,24 +10979,42 @@
         return outermost;
     }
 
-    function sourceClipboardTreeText(node) {
+    // Remove recognized editor transients, not authored graphics or labels
+    // sharing their class names inside a rich atom (or on the atom itself).
+    function stripEditorTransientMarkers(root, selector = '.cursor, .cursor-marker, .line-number') {
+        if (root.nodeType === Node.ELEMENT_NODE && root.matches?.(sourceRichAtomSelector())) return;
+        root.querySelectorAll(selector).forEach(node => {
+            if (!node.matches?.(sourceRichAtomSelector()) && !sourceExcludedAncestor(node.parentNode, root)) node.remove();
+        });
+    }
+
+    function sourceClipboardTreeText(node, excluded = null) {
         let result = '';
         for (const child of node.childNodes) {
+            if (excluded?.has(child)) continue;
             if (child.nodeType === Node.TEXT_NODE) {
                 result += child.textContent;
             } else if (child.nodeType === Node.ELEMENT_NODE) {
                 const tag = child.tagName.toUpperCase();
                 if (tag === 'BR') result += '\n';
                 else if (['P', 'DIV', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6'].includes(tag)) {
-                    result += sourceClipboardTreeText(child) + '\n';
+                    result += sourceClipboardTreeText(child, excluded) + '\n';
                 } else if (tag === 'TR') {
-                    result += sourceClipboardTreeText(child).replace(/\t+$/, '') + '\n';
+                    result += sourceClipboardTreeText(child, excluded).replace(/\t+$/, '') + '\n';
                 } else if (tag === 'TD' || tag === 'TH') {
-                    result += sourceClipboardTreeText(child) + '\t';
-                } else result += sourceClipboardTreeText(child);
+                    result += sourceClipboardTreeText(child, excluded) + '\t';
+                } else result += sourceClipboardTreeText(child, excluded);
             }
         }
         return result;
+    }
+
+    // Read the same projected source without cloning a large live DOM.
+    // A static identity set represents exactly the descendants the old
+    // clone-and-remove implementation would omit. Never mutate the source DOM.
+    function sourceProjectionWithoutClone(root) {
+        const omitted = root.querySelectorAll(sourceExcludedSelector());
+        return sourceClipboardTreeText(root, omitted.length ? new Set(omitted) : null);
     }
 
     function sourceClipboardContent(range, root) {
@@ -10904,10 +11028,7 @@
         if (end) selected.setEndBefore(end);
         if (selected.collapsed) return {fragment:null,plainText:''};
         const fragment = selected.cloneContents();
-        fragment.querySelectorAll('.cursor, .cursor-marker, .line-number').forEach(node => {
-            // An SVG may use the same class name for its own artwork.
-            if(!sourceExcludedAncestor(node.parentNode,fragment))node.remove();
-        });
+        stripEditorTransientMarkers(fragment);
         const sourceOnly = fragment.cloneNode(true);
         stripSourceExcludedNodes(sourceOnly);
         // A visible DOM projection, not inaccessible original on-disk bytes.
@@ -10994,9 +11115,7 @@
     function getPlainText() { return getPlainTextFrom(editor); }
 
     function getPlainTextFrom(root) {
-        const clone = root.cloneNode(true);
-        stripSourceExcludedNodes(clone);
-        return cleanInvisibleChars(sourceClipboardTreeText(clone));
+        return cleanInvisibleChars(sourceProjectionWithoutClone(root));
     }
 
     function extractTextWithLineBreaks(node) {

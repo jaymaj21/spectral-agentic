@@ -150,6 +150,7 @@ if(!optionalOnly){
     run('Tk literal HTML source and styles (actual exporter)',jm,tcl,['test_tk_html_literal_export.tcl']);
     run('Tk literal HTML rich navigation (actual exporter)',jm,tcl,['test_tk_html_navigation.tcl']);
     run('Tk source-neutral HTML media and inert preview (actual exporter)',jm,tcl,['test_tk_html_media.tcl']);
+    run('Tk HTML-export labels in faithful web review (actual exporter and typed frame)',jm,process.execPath,['test_tk_html_fidelity_labels.cjs'],{},180000);
     run('Tk semantic image alt literal HTML export (actual exporter)',jm,tcl,['test_tk_html_image_alt.tcl']);
     run('Tk v2 decoded image identity in literal HTML export',jm,tcl,['test_tk_html_image_alt_v2.tcl'],{},180000);
     run('HLT diff lossless material segments and projection (headless model)',jm,tcl,['test_hltdiff_semantic_view.tcl']);

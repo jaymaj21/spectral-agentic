@@ -16,7 +16,7 @@ const { reconcileRichLayer } = require('./lib/reconcileRichLayer');
 const {recognizeTypedLink}=require('./lib/sipLink');
 const {inspectEditorHtml}=require('./lib/semanticRichDiff');
 const { formatReconciliationReport } = require('./lib/reconciliationReport');
-const { projectSource, reconcileSourceEdit } = require('./lib/sourceProjection');
+const { projectSource, reconcileSourceEdit, minimalSourceReplacement } = require('./lib/sourceProjection');
 
 const { openVisualMergeReview, openPairedVisualMergeReview } = require('./lib/vscodeMergeReview');
 const { openVisualDiffReview, openPairedVisualDiffReview, openDiffReviewPanel } = require('./lib/vscodeVisualDiff');
@@ -553,11 +553,6 @@ class SpectralWebEditorProvider {
             return;
         }
 
-        const edit = new vscode.WorkspaceEdit();
-        const fullRange = new vscode.Range(
-            document.positionAt(0),
-            document.positionAt(document.getText().length)
-        );
         let replacement;
         try {
             const eol = vscode.EndOfLine ? (document.eol === vscode.EndOfLine.CRLF ? '\r\n' : '\n') : undefined;
@@ -577,7 +572,16 @@ class SpectralWebEditorProvider {
             rejected.code = 'SPECTRAL_PROJECTION_UNSAFE';
             throw rejected;
         }
-        edit.replace(document.uri, fullRange, replacement);
+        // Apply only the replay-verified changed span. Replacing a whole
+        // megabyte-scale buffer for one keystroke forces unnecessary native
+        // editor/language-service invalidation and large IPC payloads.
+        const span=minimalSourceReplacement(state.plainText,replacement);
+        if(!span){state.editorHtml=editorHtml;if(Number.isSafeInteger(state.sipEpoch))state.sipEpoch=message.sipEpoch;return;}
+        const first=document.positionAt(span.start),last=document.positionAt(span.end);
+        if(typeof document.offsetAt==='function'&&(document.offsetAt(first)!==span.start||document.offsetAt(last)!==span.end))
+            throw Error('Native source range could not be verified. No edit was applied.');
+        const edit=new vscode.WorkspaceEdit();
+        edit.replace(document.uri,new vscode.Range(first,last),span.text);
         this.applyingEdit.set(key, replacement);
         try {
             if (!await vscode.workspace.applyEdit(edit)) {
@@ -817,9 +821,25 @@ class SpectralWebEditorProvider {
         const html=observed.bytes.toString('utf8');
         if(!Buffer.from(html,'utf8').equals(observed.bytes))return uri;
         const meta=extractCompanionMetadata(html),fragment=extractEditorInnerHtml(html);
-        const standaloneHint=/data-spectral-standalone\s*=\s*["']true["']/i.test(html)||
-            /\bid\s*=\s*(?:["'](?:editor|spectralweb-metadata)["']|(?:editor|spectralweb-metadata)(?=[\s>/]))/i.test(html);
-        if(!meta&&!standaloneHint)return uri; // ordinary HTML programming source, not an HTML-only rich export
+        const standaloneMarker=/data-spectral-standalone\s*=\s*["']true["']/i.test(html);
+        const metadataMarker=/\bid\s*=\s*(?:["']spectralweb-metadata["']|spectralweb-metadata(?=[\s>/]))/i.test(html);
+        const editorHint=/\bid\s*=\s*(?:["']editor["']|editor(?=[\s>/]))/i.test(html);
+        // A marker mentioned in an ordinary comment or script is not
+        // an actual attribute of the verified editor element.
+        let checkedLayout=null;
+        if(!meta&&!metadataMarker&&standaloneMarker)try{checkedLayout=standaloneLayout(html);}catch{/* explicit local mode selection below */}
+        if(!meta&&!metadataMarker&&!checkedLayout?.standalone){
+            if(!editorHint&&!standaloneMarker)return uri; // ordinary HTML programming source
+            // A generic editor ID also occurs in unrelated web applications.
+            // Do not infer standalone source authority from that ID alone.
+            // Keep legacy unmarked exports deliberately accessible.
+            const asSource='Open HTML markup as source',asRich='Open as standalone Spectral HTML';
+            const selected=await vscode.window.showWarningMessage('This HTML contains an editor element but no Spectral source declaration.',{modal:true,
+                detail:'Open its HTML markup as ordinary source, or explicitly treat its verified editor content as a standalone Spectral document. Neither option creates a suffixless source on opening.'},asSource,asRich);
+            if(selected===asSource)return uri;
+            if(selected!==asRich)return null;
+            if(!sameRecord(observed,await readRegular(filename)))throw Error('The selected HTML changed during mode selection. Reopen and choose again.');
+        }
         const sourcePath=filename.slice(0,-5),sourceUri=vscode.Uri.file(sourcePath);
         if(!path.basename(sourcePath))throw Error('The HTML filename does not identify an adjacent source.');
         if(meta&&meta.sourceFileName!==basename(sourceUri))throw Error('The embedded source filename does not match this adjacent suffixless source.');
@@ -834,7 +854,7 @@ class SpectralWebEditorProvider {
             return sourceUri;
         }
         if(vscode.workspace.isTrusted===false)throw Error('Trust this local workspace before opening an HTML-only rich editor.');
-        const layout=standaloneLayout(html);
+        const layout=checkedLayout??standaloneLayout(html);
         if(layout.declaredMetadataRaw!==null)flatMetadata(layout.declaredMetadataRaw); // duplicate or invalid declarations are not source authority
         if(Boolean(meta)!==Boolean(layout.declaredMetadata)||meta&&(layout.declaredMetadata.plainText!==meta.plainText||layout.declaredMetadata.sourceFileName!==meta.sourceFileName))throw Error('The selected companion has ambiguous source metadata.');
         const base=meta?meta.plainText:layout.source;

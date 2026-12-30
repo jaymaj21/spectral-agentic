@@ -33,6 +33,24 @@ module.exports=function(test){
         const payload=change.attributeChanges.find(a=>a.name==='data-message');assert.equal(payload.before.preview,undefined);
         assert.ok(change.before.subtreeHash);assert.equal(change.before.editorRange.unit,'utf16-code-unit');
     });
+    test('authored rich atoms and descendants retain marker-named classes in semantic diff; real cursors stay transient',()=>{
+        const a='code',svg='<svg id="diagram" class="cursor" width="60"><g class="cursor-marker"><text class="line-number">before</text></g></svg>',
+            note='<button id="n" class="note-button cursor-marker" data-message="bm90ZQ=="><span class="cursor">original label</span></button>';
+        const L=layer(a,a+svg+note+'<span id="transient-left" class="cursor">left marker</span>');
+        const R=layer(a,a+svg.replace('before','after')+note.replace('original label','changed label')+'<span id="transient-right" class="cursor">right marker</span>');
+        const left=inspectEditorHtml(L);
+        assert.equal(left.projectionVerified,true);
+        assert.deepEqual(left.inventory.map(x=>x.id).sort(),['diagram','n']);
+        const d=compareEditorHtml(L,R);
+        assert.equal(d.source.changed,false);
+        assert.equal(d.projectionsVerified,true);
+        assert.equal(d.rich.summary.modified,2);
+        for(const id of ['diagram','n']){
+            const c=d.rich.changes.find(x=>x.before?.id===id);
+            assert.ok(c?.contentChanged,id);
+            assert.equal(c.method,'stable-id');
+        }
+    });
     test('code change and annotation change are independently reported',()=>{
         const L=layer('head\nlet n=1;\ntail','head<br/>let n=1;'+note('old explanation','n1')+'<br/>tail');
         const R=layer('head\nlet n=2;\ntail','head<br/>let n=2;'+note('new explanation','n1')+'<br/>tail');
