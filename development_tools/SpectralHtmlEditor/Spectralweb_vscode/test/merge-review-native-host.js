@@ -31,6 +31,12 @@ function fixtureDriver(status,rightLiteral){
         const p=section('Verified exact output'),o=section('Annotations in the verified output');
         const shows=s=>s&&Array.from(s.querySelectorAll('pre')).some(x=>x.textContent===rightLiteral);
         if(!shows(p)||!shows(o)||!p.querySelector('.diagram-thumbnail svg'))return;
+        const merged=btn('Open merged source-aligned preview');if(!merged)return;merged.click();
+        const laneTimer=setInterval(()=>{
+            const line=p.querySelector('.spectral-lane-code');
+            if(line?.textContent!=='x=3;y=5;'||!p.querySelector('.spectral-lane-card svg')||
+                !Array.from(p.querySelectorAll('.spectral-lane-description')).some(n=>n.textContent===rightLiteral))return;
+            clearInterval(laneTimer);
         const filter=o.querySelector('select[aria-label="Filter output annotations"]'),search=o.querySelector('input[aria-label="Search output annotations"]');
         if(!filter||!search)return;
         filter.value='all';filter.dispatchEvent(new Event('change'));
@@ -46,6 +52,7 @@ function fixtureDriver(status,rightLiteral){
             if(auditResults===2&&e.data.message.includes('marked reviewed'))btn('Recheck original files')?.click();
         });
         save.click();
+        },100);
     },100);
 }
 module.exports=async function testNativeMergeReview(){
@@ -118,6 +125,6 @@ module.exports=async function testNativeMergeReview(){
         assert.equal(audit.allRecords.length,audit.binding.recordCount);assert.equal(declared.decisions[0].status,'reviewed');
         assert.equal(auditResults,2);
         assert.deepEqual(await Promise.all(paths.map(p=>fs.readFile(p))),bytes);
-        console.log('PASS: actual VS Code WebviewPanel source/rich choices, verified paired preview, audit save/declaration check, exact untouched inputs.');
+        console.log('PASS: actual VS Code WebviewPanel source/rich choices, verified source-aligned merged preview, audit save/declaration check, exact untouched inputs.');
     }finally{actualPanel?.dispose();for(const d of context.subscriptions)d.dispose();await fs.rm(dir,{recursive:true,force:true,maxRetries:5});}
 };

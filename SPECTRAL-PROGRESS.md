@@ -1556,3 +1556,74 @@ stale-image fallback-mode regression expectations; now guarded fallback
 is explicit, with original semantic proof retained, and both image suites
 targeted. Effective style priority proof visits active tags only; 64 exact
 demo mixed choice patterns and large style inventory exercised.
+
+### Standalone saved HTML companion
+Explicitly selecting a proper saved Spectral HTML companion now opens
+its verified rich original even when an existing plain source differs;
+ordinary source opening retains safe reconciliation. One-shot intent
+bound to exact companion fingerprint, no write during opening existing
+source, and existing open rich draft remains intact. If adjacent named
+source absent, a native explicit confirmation creates it exclusively
+from exact verified stored source; never follows embedded sourceUri.
+R3 targeted missing/cancel/race, original rich mismatch/save, shortcut,
+late companion/native cancellation recovery tests. Ordinary no-conflict
+save compatibility retained in nonlocal or untrusted contexts while
+explicit conflict authority remains local trusted active only.
+
+### Default-disabled remote evaluation quarantine
+Both unsafe legacy network listeners require an explicit local developer
+process opt-in before the still-mandatory native modal/headless fixture
+flag. Ordinary typed SIP runtime and code-local JS/Tcl editor tools
+unchanged. No received request can turn on the process gate. Remove the
+gate during pending confirmation or before further dispatch to revoke;
+typed mode exclusion, loopback-only, deadline and native trusted active
+view remain. Actual Node/Tcl tests cover default denial and modal/revocation.
+Never instruct an AI to use or enable the unsafe prototype.
+
+The optional physical VS Code compatibility fixture explicitly checks
+the developer-only legacy gate and enables it only inside its isolated
+test process, restores it on exit. Rebased gate tested against current
+human rich-first save, standalone companion opening, typed note/source
+proposal and current-name Save guard. No production eval start by
+default; no command-protocol permission expansion.
+
+### Standalone browser source-safe file transactions (30 Dec, candidate)
+- Exported HTML no longer persists ephemeral cursor/line-number markers; only the cloned document is cleaned. The existing rich annotations and media remain intact; import clears obsolete transient markers.
+- Deferred local file reads cannot overwrite newer editor contents, styles, filename or drifted range endpoints. On a stale load, nothing is replaced or inserted and a clear retry status is shown. Ordinary chooser order preserved.
+- Download status accurately says requested, not saved to disk, with temporary anchor/blob URL cleanup.
+- Three focused headless tests execute the production export and load callback including deferred edit race and unchanged multi-file order. Physical-browser parity additions cover transient marker save/reopen and a deferred-file race; only run on a valid browser executable. Native Windows pending.
+- Next: a single-source byte-authority mode for standalone (not implemented in this candidate).
+
+### Source-aligned rich preview lanes in local visual diff and merge (30 Dec)
+- Actual native saved-file two-way and three-way panels reconstruct exact physical source rows adjacent to verified source-aligned rich records. Side-specific line and record paging, explicit unplaced evidence, current session/revision and native selected-input recheck before/after. Three-way originals and separate exact merged preview only when choices verified; dirty choices immediately hide current merged view, stale pager retired on new revision. No input writes or added adoption permissions.
+- Closed approximate source highlight styling (canonical colours, bold, italic, underline, strike) from literal hash-verified attribute evidence at exact ranges; no original CSS/layout/script/URL, bounded style slices, unknown style stays evidence. Existing independently safe static SVG and re-encoded PNG thumbnails, note/typed explanation text, opaque and uncertain records explicit. Actual k-d tree exact source replay across complete record paging, 24 notes and 21 SVGs retained.
+- Six lane tests pass; nine focused actual native host/VM tests pass, including full two-/three-way source-aligned request/DOM and stale choice checks, prior merge conflict/receipt/security regression. All 40 native mock diff tests passed at prior phase. Actual optional native desktop drivers now require rendered preview evidence, syntax checked but physical VS Code not available in cloud. Exact full regression pending. Historical panes and guarded full output adoption future tasks.
+
+### Tk prospective open validation (30 Dec)
+Selected ordinary source/companion and standalone HLT preflight before clearing current editor after local authorized save/discard choice. Exact prospective source/companion snapshot, selected HLT folder grammar/reference proof, context restored, invalid/missing UTF8 source and malformed/missing-reference HLT refusal preserves prior document/binding/dirty state. Popup policy, actual strict restore and later drift guard remain unchanged. 97 actual dispatcher headless real-file assertions pass (previous85), no native Windows claim.
+
+### HLTdiff read-only heuristic syntax recovery (30 Dec)
+Previously best effort handled valid Tcl lists with style/span/atom errors, but genuinely malformed Tcl list had raw-only fallback. New bounded heuristic seeks earliest independently parseable newline-start native blocks, including later valid material after multiple damaged intervals. Show original damaged excerpt markers, omit all ambiguous attachment/external/embedded claims, preserve source raw pane, close inferred spans through damaged interval, never eval and no strict sync/save. Existing verified style merges and provisional valid-list behavior unchanged. 150 semantic headless assertions pass, previous140; two damaged intervals and styled later material recover; raw untouched, actual native Windows pending.
+
+## 2026-12-30: Current HLTdiff selection outline
+
+The active difference now has a thick bright-orange (#ff7900, 4 px) outer
+outline in both main panes. Previous/Next (and automatic selection) move the
+outline; visible boundaries follow variable row height and scrolling. Clipped
+edges are omitted rather than implying the end of an off-screen diff. The
+strips are geometry overlays, not document tags or embedded objects: they
+never change source, rich styles, layout padding, or serialized content.
+Focused headless geometry/navigation coverage and a native optional Tk test
+are included. Native Windows visual confirmation remains pending.
+
+## Experimental rich layout review candidate
+
+An opt-in native saved-file two-way rich layout panel and three-way branch +
+ancestor/verified output panel are available in this candidate. Safe typed
+original DOM and CSS/SVG in script-free, network-free sandbox frames;
+trusted source/rich geometry cues and current orange correspondence connector,
+linked scrolling with strong match and exact replay line hints. Exact snapshot
+and current revision guard; unresolved or stale merged layouts never shown as
+current. Existing technical source-aligned views and guards remain unchanged.
+Native display verification is pending in an environment with Chromium and VS
+Code; headless host and typed DOM tests do not certify native pixel fidelity.

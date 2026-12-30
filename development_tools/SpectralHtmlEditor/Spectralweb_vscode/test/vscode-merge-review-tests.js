@@ -54,6 +54,73 @@ const pageData=p=>unpack(p.webview.html).data;
 const message=(d,choices)=>({type:'applyChoices',session:d.webview.session,revision:d.webview.revision,choices});
 const choose=(d,layer,side)=>({...d.choicesTemplate,[layer]:{...d.choicesTemplate[layer],choices:d.choicesTemplate[layer].choices.map(c=>({...c,choose:side}))},...(layer==='source'?{rich:null}:{})});
 module.exports=test=>{
+    test('experimental rich merge opens branches before choices and current verified output only after exact choices',()=>fixture(async f=>{
+        const p=await f.open(),initial=pageData(p),ui=runPage(p.webview.html,{webview:true});
+        const button=ui.find('button','Open rich merge layout (experimental)');assert.ok(button);
+        assert.match(p.webview.html,/frame-src 'none'/);button.click();
+        const req=ui.messages.at(-1);assert.deepEqual(req,{type:'openFidelityMerge',session:initial.webview.session,revision:initial.webview.revision});
+        await p.webview.receive({...req,path:f.paths[0]});assert.equal(f.panels.length,1);
+        await p.webview.receive({...req,revision:initial.webview.revision+1});assert.equal(f.panels.length,1);
+        await p.webview.receive(req);assert.equal(f.panels.length,2);
+        const child=f.panels.at(-1),decode=panel=>{
+            const raw=panel.webview.html.match(/<script type="application\/json" id="fidelity-merge-data">([\s\S]*?)<\/script>/)[1];
+            assert.ok(!raw.includes('<'));return JSON.parse(raw);
+        };
+        const model=decode(child);assert.ok(model.branches.verifiedCorrespondence);assert.equal(model.output,null);
+        assert.equal(model.outputStatus,'awaiting-verified-preview');
+        assert.match(child.webview.html,/script-src 'sha256-/);assert.doesNotMatch(child.webview.html,/unsafe-eval/);
+        assert.equal(child.webview.receive,undefined);assert.deepEqual(child.options.localResourceRoots,[]);
+        await p.webview.receive(message(initial,choose(initial,'source','left')));
+        assert.match(child.webview.html,/no longer current/);
+        const rich=pageData(p);await p.webview.receive(message(rich,choose(rich,'rich','right')));
+        const d=pageData(p);assert.equal(d.status,'verified-combined-preview');
+        const v=runPage(p.webview.html,{webview:true});v.find('button','Open rich merge layout (experimental)').click();
+        await p.webview.receive(v.messages.at(-1));const merged=f.panels.at(-1),m=decode(merged);
+        assert.equal(m.revision,d.webview.revision);assert.equal(m.outputStatus,'verified-layout');assert.ok(m.output.verifiedCorrespondence);
+        assert.equal(m.output.right.sourceHash,d.complete.sourceSha256);assert.equal(m.output.right.companionHash,d.complete.companionSha256);
+        assert.ok(m.output.right.records.some(x=>x.notePreview?.includes('PWNED')));
+        assert.notEqual(m.binding,model.binding);f.unchanged();
+        v.radio('rich-0','left').change();const retired=v.messages.at(-1);
+        assert.equal(retired.type,'retireFidelityMerge');assert.ok(v.find('button','Open rich merge layout (experimental)').disabled);
+        await p.webview.receive(retired);assert.match(merged.webview.html,/no longer current/);
+        assert.doesNotMatch(merged.webview.html,/id="fidelity-merge-data"/);
+        v.find('button','Apply choices to preview').click();await p.webview.receive(v.messages.at(-1));
+        const next=pageData(p);assert.notEqual(next.webview.revision,d.webview.revision);
+        const count=f.panels.length;await p.webview.receive({...req,revision:d.webview.revision});assert.equal(f.panels.length,count);
+        f.unchanged();
+    }));
+    test('native three-way source-aligned original and verified merged preview lanes bind exact choices and current revision',()=>fixture(async f=>{
+        const p=await f.open(),initial=pageData(p),ui=runPage(p.webview.html,{webview:true});
+        assert.ok(ui.find('button','Open original source-aligned previews'));assert.equal(ui.find('button','Open merged source-aligned preview'),undefined);
+        ui.find('button','Open original source-aligned previews').click();
+        const requests=ui.messages.filter(m=>m.type==='mergeRenderedLanePage');
+        assert.deepEqual(requests.map(m=>m.side),['base','left','right']);
+        for(const m of requests){
+            await p.webview.receive(m);const r=p.webview.sent.at(-1);
+            assert.equal(r.type,'mergeRenderedLaneResult');assert.equal(r.page.scope,m.side);
+            assert.equal(r.page.rows.map(x=>x.text+x.eol).join(''),source[sides.indexOf(m.side)]);ui.hostMessage(r);
+        }
+        await p.webview.receive({...requests[0],side:'merged',requestId:99});
+        assert.equal(p.webview.sent.at(-1).type,'mergeRenderedLaneError');assert.match(p.webview.sent.at(-1).message,/No verified pair/);
+        await p.webview.receive(message(initial,choose(initial,'source','left')));
+        const rich=pageData(p);await p.webview.receive(message(rich,choose(rich,'rich','right')));
+        const d=pageData(p);assert.equal(d.status,'verified-combined-preview');
+        const v=runPage(p.webview.html,{webview:true});v.find('button','Open merged source-aligned preview').click();
+        const m=v.messages.at(-1);assert.equal(m.side,'merged');await p.webview.receive(m);
+        const r=p.webview.sent.at(-1);assert.equal(r.type,'mergeRenderedLaneResult');
+        assert.equal(r.page.sourceHash,d.complete.sourceSha256);assert.equal(r.page.companionHash,d.complete.companionSha256);
+        assert.equal(r.page.rows.map(x=>x.text+x.eol).join(''),d.complete.source);
+        assert.ok(r.page.records.some(x=>x.label===hostile));v.hostMessage(r);assert.equal(v.ctx.PWNED,undefined);
+        const priorSent=p.webview.sent.length;
+        await p.webview.receive({...m,path:'unselected',requestId:4});assert.equal(p.webview.sent.length,priorSent);
+        v.radio('rich-0','left').change();const oldCount=v.messages.length;
+        v.find('button','Show merged lines').click();assert.equal(v.messages.length,oldCount);
+        v.find('button','Apply choices to preview').click();await p.webview.receive(v.messages.at(-1));
+        const next=pageData(p);assert.notEqual(next.webview.revision,d.webview.revision);
+        const count=p.webview.sent.length;await p.webview.receive({...m,requestId:100});assert.equal(p.webview.sent.length,count);
+        f.unchanged();
+    }));
+
     test('native mixed-order webview reveals ordinary choices, invalidates stale stage on order change and verifies separate receipt',()=>fixture(async f=>{
         const a='first_anchor_and_code_segment_far_enough;',b='second_separate_code_segment_abcdefgh;',c='third_stable_ordinary_annotation_abcdefgh;',s=a+b+c;
         const old=note('old','ancestor'),lc=note('old','left change'),rc=note('old','right change'),l1=note('l1','L1'),l2=note('l2','L2'),r1=note('r1','R1'),r2=note('r2','R2');

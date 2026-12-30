@@ -87,6 +87,7 @@ function preflightBrowser(options={}){
             throw new BlockedPrerequisite('BROWSER_WRAPPER');
         if(p.error||p.status!==0)throw Error('Browser version probe failed: '+(p.error?.code??p.signal??p.status)+'. Check CHROME_PATH; not classified as an unavailable dependency.');
     }
+    if(options.requireJava===false)return browser;
     const java=probe('java',['-version'],options);
     if(java.error?.code==='ENOENT')throw new BlockedPrerequisite('BROWSER_JAVA');
     if(java.error||java.status!==0)throw Error('Java version probe failed: '+(java.error?.code??java.signal??java.status)+'. Check Java on PATH.');

@@ -20,8 +20,12 @@ JavaScript expressions only to the legacy listener**. The explicit Node
 `cmd_client.js PORT --json file` alias is structured SIP/1, never legacy;
 prefer the dedicated SIP client for new workflows.
 
-After reloading the extension, open the target document in Spectral Web and run
-`startCmdServer(32123)` from JS Cmd and explicitly accept the native unsafe-prototype warning.
+The legacy network evaluator is disabled by default, even if a webview or
+local command asks to start it. Only an isolated developer process explicitly
+launched with SPECTRAL_ENABLE_UNSAFE_LEGACY=1 can show the native
+unsafe-prototype warning. Developer-only opt-in plus native warning is
+required; ordinary product use should use SIP/1. Do not enable this for AI
+augmentation, and never use it as a fallback.
 Only one temporary listener is allowed, on `127.0.0.1`, with a ten-minute expiry; it stops on editor closure/replacement or failed delivery. Prefer SIP/1.
 
 ## Insert and save

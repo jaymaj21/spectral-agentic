@@ -1,6 +1,7 @@
 # Real disposable loopback listeners in one Tcl interpreter. No user
 # files, arbitrary received input outside the fixed legacy regression,
 # or external endpoints. Verify both modes and active dispatch leases.
+set ::env(SPECTRAL_ENABLE_UNSAFE_LEGACY) 1
 source [file join [file dirname [info script]] spectral_cmd_server.tcl]
 source [file join [file dirname [info script]] spectral_sip_loopback.tcl]
 set checks 0

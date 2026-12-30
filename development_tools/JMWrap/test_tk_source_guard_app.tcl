@@ -14,7 +14,7 @@ proc loadActual {name} {
     }
     error "Actual proc $name incomplete."
 }
-foreach name {checkForSave edit:close openFile saveFile saveFileAs saveAll loadFromTextFile loadFromHltFile confirmAndExit doSaveWhileExiting relativizeFileName get_current_folder absolutizeFileNameAux absolutizeFileName} {loadActual $name}
+foreach name {checkForSave edit:close openFile saveFile saveFileAs saveAll loadFromTextFile hlt:preflightSelectedFile loadFromHltFile confirmAndExit doSaveWhileExiting relativizeFileName get_current_folder absolutizeFileNameAux absolutizeFileName} {loadActual $name}
 namespace eval ::fixture {
     variable content "";variable hltSource "";variable rich {Rich draft};variable fault {};variable dialogs {}
     variable answer {};variable choose "";variable closes 0;variable exits 0;variable secondary ""
@@ -57,6 +57,14 @@ proc markTextModified {w} {if {$w eq ".t"} {set ::modified 1}}
 proc beginProgrammaticTextChange {} {}
 proc endProgrammaticTextChange {w clean} {if {$clean} {markTextClean $w}}
 proc trimMergeConflict {c} {return $c}
+# Old dispatcher fixtures use deliberately synthetic rich payloads.
+# Actual preflight is loaded for literal grammar checks below; this stub
+# simulates its refusal to exercise the real pre-close control flow.
+proc hlt:preflight {content resolve} {
+    if {!$resolve || ![info exists ::spectral_hlt_restore_path]} {error {Preflight must use selected document context}}
+    if {$content eq {reject-preflight}} {set ::finalLine changed;error {synthetic preflight refusal}}
+}
+
 proc hlt:restore {w content mode args} {
     if {$w eq ".t" && "strictRestore" ni $args} {error {main HLT restore must be strict}}
     if {$w ne ".t" && "strictRestore" in $args} {error {popup restore must not change main safety policy}}
@@ -361,6 +369,34 @@ try {
     set reopenedGen [::spectral_tk_source_guard::bindingGeneration $new]
     set ::fixture::choose $new
     check {[saveFileAs .t] && [::spectral_tk_source_guard::bindingGeneration $new] eq $reopenedGen} {same-name Save As does not change generation}
+    # Missing/unreadable source and malformed HLT preflight must not
+    # clear the previous draft, even after the user approved discarding
+    # it for an otherwise successful open.
+    set ::fixture::content {unsaved previous rich};set modified 1
+    set oldCurrent $current_file;set oldGeneration [::spectral_tk_source_guard::bindingGeneration $new];set beforeClose $::fixture::closes
+    answer {Save Modifications?} no
+    set invalidSource [file join $dir absent.js]
+    check {![openFile .t $invalidSource] && $::fixture::closes==$beforeClose && $current_file eq $oldCurrent && $modified && $::fixture::content eq {unsaved previous rich}} {missing source preflight retains current editor}
+    writeHex $invalidSource 80
+    check {![openFile .t $invalidSource] && $::fixture::closes==$beforeClose && $current_file eq $oldCurrent && $modified} {invalid UTF8 preflight retains current editor}
+    set badPair [file join $dir bad.js];writeText $badPair {raw new};writeText "$badPair.hlt" {reject-preflight}
+    set ::finalLine previous;set ::spectral_hlt_restore_path existing
+    check {![openFile .t $badPair] && $::fixture::closes==$beforeClose && $current_file eq $oldCurrent && $modified && $::fixture::content eq {unsaved previous rich}} {malformed paired HLT preflight retains old rich draft}
+    check {![openFile .t "$badPair.hlt"] && $::fixture::closes==$beforeClose && $current_file eq $oldCurrent && $modified && $::fixture::content eq {unsaved previous rich}} {malformed standalone HLT retains old rich draft}
+    check {$::finalLine eq {previous} && $::spectral_hlt_restore_path eq {existing}} {failed prospective validation restores prior document context}
+    check {[::spectral_tk_source_guard::bindingGeneration $new]==$oldGeneration} {preflight refusal does not retire current binding generation}
+    # Actual HLT grammar and relative reference resolution (no widget).
+    rename hlt:preflight fixturePreflight
+    foreach name {hlt:preflight hlt:strictScalarCount hlt:resolveReference hlt:tagOptions hlt:parseTagSpec} {loadActual $name}
+    writeText [file join $dir note-local.txt] {local note}
+    check {[hlt:preflightSelectedFile "$badPair.hlt" [list T abc N note-local.txt]] eq [list T abc N note-local.txt]} {actual literal HLT grammar and selected-context relative file accepted}
+    foreach bad [list [list X unknown] [list T] [list N absent-reference.txt] [list P [list t -unknown value]]] {
+        check {[catch {hlt:preflightSelectedFile "$badPair.hlt" $bad}]} {actual malformed or missing reference rejected before widget}
+    }
+    check {$::spectral_hlt_restore_path eq {existing} && $::finalLine eq {previous}} {actual preflight restores context}
+    rename hlt:preflight {}
+    rename fixturePreflight hlt:preflight
+    unset ::spectral_hlt_restore_path ::finalLine
     set ::fixture::fault restore
     set oldPair [bytes "$new.hlt"]
     check {[openFile .t $new] && $modified && [::spectral_tk_source_guard::boundPath] eq ""} {incomplete strict HLT restore keeps main draft unverified}

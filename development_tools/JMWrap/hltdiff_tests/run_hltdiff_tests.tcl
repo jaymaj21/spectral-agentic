@@ -16,6 +16,7 @@ set tests [list \
     test_hltdiff_plain_guard_native.tcl \
     test_hltdiff_document_metadata_native.tcl \
     test_hltdiff_merge_dock_native.tcl \
+    test_hltdiff_current_outline_native.tcl \
 ]
 
 set wishExe ""

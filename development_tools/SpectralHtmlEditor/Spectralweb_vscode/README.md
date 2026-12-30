@@ -278,3 +278,19 @@ named source is exclusively created from verified rich content.
 The existing typed remote Save and legacy request/response save do not
 get this local human override. Review any partial-save warning and
 keep the recovery files.
+
+### Opening a standalone saved HTML companion
+Select a proper saved Spectral HTML companion (for example
+`prog.java.html`) and use **Open Rich Editor** or the refresh shortcut.
+If its adjacent source already exists but differs, this explicitly
+selected companion opens its own verified rich content without
+overwriting either file. Rich Ctrl+S then provides the deliberate
+rich-first save with recovery. If the source is absent, VS Code requires
+a named backing document: choose **Create source and open rich editor**
+in the native confirmation. The exact source stored in the verified
+HTML is created exclusively; the original companion is unchanged.
+The saved path is derived from the adjacent suffixless filename, not
+from any path stored inside HTML. A late competing creation refuses
+rather than overwrites. Opening from an ordinary plain source retains
+the normal reconciliation workflow. An already open rich draft is not
+forcibly reloaded.

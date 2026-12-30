@@ -1,4 +1,5 @@
 # Disposable local fixture: no native Tk display and no real user files.
+unset -nocomplain ::env(SPECTRAL_ENABLE_UNSAFE_LEGACY)
 source [file join [file dirname [info script]] spectral_cmd_server.tcl]
 source [file join [file dirname [info script]] spectral_sip_loopback.tcl]
 set checks 0
@@ -20,6 +21,8 @@ try {
     check {[catch {startCmdServer $p} msg] && [string match *disabled* $msg]} {headless default denied}
     check {[unavailable $p] && [::spectral_command_mode::current] eq "none"} {no socket or lease on refusal}
     check {[catch {startCmdServer $p -wrong-flag}]} {unknown opt-in denied}
+    check {[catch {startCmdServer $p -unsafe-local-prototype} msg] && [string match *disabled* $msg] && [unavailable $p]} {old headless opt-in cannot bypass process gate}
+    set ::env(SPECTRAL_ENABLE_UNSAFE_LEGACY) 1
     check {[startCmdServer $p -unsafe-local-prototype] == $p} {explicit local fixture opt-in}
     set lease $::spectral_cmd_server::modeLeases($p)
     set timer $::spectral_cmd_server::timers($p)
@@ -59,7 +62,15 @@ try {
     check {$::nested && $::opposite && [unavailable $p] && [::spectral_command_mode::current] eq "none"} {modal reservation rejects recursive and competing starts}
     check {[lindex $::modalArgs [expr {[lsearch -exact $::modalArgs -default]+1}]] eq "no"} {decline default}
     set ::answer yes
+    unset ::env(SPECTRAL_ENABLE_UNSAFE_LEGACY)
+    set ::modalArgs {}
+    check {[catch {startCmdServer $p} msg] && [string match *disabled* $msg] && $::modalArgs eq {} && [unavailable $p]} {default native gate cannot be bypassed even by consent modal}
+    set ::env(SPECTRAL_ENABLE_UNSAFE_LEGACY) 1
     check {[startCmdServer $p] == $p && ![unavailable $p]} {affirmative modal activates one listener}
+    unset ::env(SPECTRAL_ENABLE_UNSAFE_LEGACY)
+    check {![::spectral_cmd_server::current $p] && [unavailable $p] && [::spectral_command_mode::current] eq "none"} {removing process gate revokes listener and lease}
+    set ::env(SPECTRAL_ENABLE_UNSAFE_LEGACY) 1
+    check {[startCmdServer $p] == $p} {developer opt-in plus fresh modal required after revoke}
     stopCmdServer $p
     check {[::spectral_command_mode::current] eq "none"} {modal stop releases}
     proc ::winfo {args} {return 0}

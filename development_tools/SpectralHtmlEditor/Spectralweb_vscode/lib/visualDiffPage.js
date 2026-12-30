@@ -4,9 +4,9 @@ const asset=name=>fs.readFileSync(path.join(__dirname,'../media',name),'utf8').r
 const digest=s=>createHash('sha256').update(s,'utf8').digest('base64');
 function renderVisualDiffHtml(report){
     if(report?.format!=='spectral-visual-diff-v1')throw Error('Expected bounded visual diff data.');
-    if(report.offline===true&&(report.session!==null||report.richPaging||report.contextPaging))throw Error('Offline review cannot carry a host session or paging authority.');
+    if(report.offline===true&&(report.session!==null||report.richPaging||report.contextPaging||report.renderedLanePaging||report.fidelityReviewAvailable))throw Error('Offline review cannot carry a host session or paging authority.');
     const data=JSON.stringify(report).replace(/[<>&\u2028\u2029]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
-    const css=asset('merge-review.css'),js=asset('sipStaticSvg.js')+'\n'+asset('review-raster.js')+'\n'+asset('sipInlineWav.js')+'\n'+asset('review-audio.js')+'\n'+asset('review-payload.js')+'\n'+asset('note-context-review.js')+'\n'+asset('visual-diff.js');
+    const css=asset('merge-review.css')+(report.renderedLanePaging?'\n'+asset('rendered-source-lane.css'):''),js=asset('sipStaticSvg.js')+'\n'+asset('review-raster.js')+'\n'+asset('sipInlineWav.js')+'\n'+asset('review-audio.js')+'\n'+asset('review-payload.js')+'\n'+asset('note-context-review.js')+'\n'+(report.renderedLanePaging?asset('rendered-lane-style.js')+'\n'+asset('rendered-source-lane.js')+'\n':'')+asset('visual-diff.js');
     if(/<\/script/i.test(js)||/<\/style/i.test(css))throw Error('Unexpected review asset boundary.');
     const csp="default-src 'none'; script-src 'sha256-"+digest(js)+"'; style-src 'sha256-"+digest(css)+"'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; img-src data:; media-src data:";
     return '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+

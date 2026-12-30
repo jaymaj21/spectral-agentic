@@ -52,6 +52,7 @@ exports.run = async () => {
     const originalSave = proto.saveDocumentAndRichLayer;
     const originalRecorder = proto.runAudioRecorder;
     const originalLegacyConsent = proto.confirmLegacyPrototype;
+    const previousLegacyGate = process.env.SPECTRAL_ENABLE_UNSAFE_LEGACY;
     // Fixture-only explicit consent for the deliberately unsafe compatibility regression.
     proto.confirmLegacyPrototype = async () => 'Start unsafe prototype';
     // Same 16 kHz mono mu-law WAV as Audio.saveVoiceRecording, with 0.25 s of silence.
@@ -126,6 +127,12 @@ exports.run = async () => {
         return page.replace('</body>', () => '<script nonce="' + nonce + '">' + script + '</script></body>');
     };
     try {
+        // This isolated test process checks default denial, then explicitly
+        // enables the old loopback evaluator for compatibility fixtures only.
+        delete process.env.SPECTRAL_ENABLE_UNSAFE_LEGACY;
+        assert.equal(proto.unsafeLegacyHostEnabled(), false);
+        process.env.SPECTRAL_ENABLE_UNSAFE_LEGACY = '1';
+        assert.equal(proto.unsafeLegacyHostEnabled(), true);
         await fs.writeFile(source.fsPath, initial);
         const open = () => vscode.commands.executeCommand('vscode.openWith', source, 'spectralweb.richEditor');
         const close = () => vscode.commands.executeCommand('workbench.action.closeActiveEditor');
@@ -414,6 +421,8 @@ exports.run = async () => {
         console.log('PASS: actual native plain save refreshes open rich editor, keeps note and leaves canonical HTML unchanged; manual command is non-destructive.');
         await require('./merge-review-native-host')();
         await require('./diff-review-native-host')();
+        await require('./fidelity-review-native-host')();
+        await require('./fidelity-merge-native-host')();
         await require('./paired-review-native-host')();
         await require('./historical-diff-native-host')();
         await require('./historical-merge-native-host')();
@@ -489,6 +498,8 @@ exports.run = async () => {
         proto.getWebviewHtml = render;
         proto.runAudioRecorder = originalRecorder;
         proto.confirmLegacyPrototype = originalLegacyConsent;
+        if (previousLegacyGate === undefined) delete process.env.SPECTRAL_ENABLE_UNSAFE_LEGACY;
+        else process.env.SPECTRAL_ENABLE_UNSAFE_LEGACY = previousLegacyGate;
         proto.saveDocumentAndRichLayer = originalSave;
         subscriptions.forEach(sub => sub.dispose());
         if (path.dirname(dir) === path.resolve(os.tmpdir()) && path.basename(dir).startsWith('spectral-host-')) {

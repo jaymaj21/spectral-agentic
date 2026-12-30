@@ -455,3 +455,42 @@ A portable local Git visual snapshot can also be created with the standalone
 exclusive-new-file command `spectral-git-visual-diff-page.cjs`, selecting two
 committed refs or a pinned baseline against saved working files. Output must
 be outside the repository. See SEMANTIC_DIFF.md.
+
+### Source-aligned rich document preview (saved-file two-way diff)
+Open the normal two-way visual diff and click **Open source-aligned preview**. The two columns show exact physical source lines and safely reconstructed rich cards anchored to those lines. Use each side's source line input, previous/next lines, next record page and the explicit unplaced view. The underlying source text and selected-file hashes remain authoritative; arbitrary companion HTML/CSS/scripts are not rendered. If metadata/projection/identity cannot certify placement, source still displays but rich records stay in the unplaced lane. Unknown/nonvisual media remain explicit evidence cards; only bounded verified static SVG and re-encoded PNG are drawn. This is not a byte-for-byte HTML layout renderer and it grants no changes, export, remote navigation or merge adoption. Native host revalidates all selected saved inputs before and after requesting a page; stale revisions, forged messages and duplicate identities cannot place arbitrary content or write files. Historical panels and full three-way merge are next.
+
+The local saved-file three-way panel now also offers **Open original source-aligned previews** (ancestor, left, right) throughout conflict review and **Open merged source-aligned preview** inside a verified complete output. The merged lane is not available until choices produce a verified pair, is hidden when choices change, and each new review revision retires the old pager. All four lanes are read-only; they do not alter the established guarded export rules. The source lane can render a closed approximate style subset (canonical foreground/background color, bold, italic, underline, strikethrough) at verified raw source spans. Unsupported, unsafe, ambiguous or budget-limited formatting remains explicitly unrendered evidence. No original CSS is applied; typed values are revalidated before any CSSOM property is set. Historical panels and adoption remain future extensions.
+
+### Experimental original-layout rich comparison
+
+This opt-in view is separate from the exact source-aligned review. It is a
+read-only, isolated preview of the saved editor trees rather than a generic
+HTML diff or an editable document. It retains safe original HTML structure,
+styles, SVG geometry, re-encoded bounded PNG and verified canonical PCM WAV; active content, external
+resources, unsupported raster/audio/video codecs and animated styling are omitted and counted. Original bytes are preserved. A note
+button opens a bounded literal note preview in the trusted parent pane.
+The existing source-aligned review and the original files remain authoritative
+for exact source text and complete annotation evidence.
+
+- **Two-way:** run `Spectral Web: Open Visual Diff Review` (or conventional pairs),
+  then **Open rich layout comparison (experimental)**. Previous/Next
+  moves through source and rich changes. Red/green cues show changed regions;
+  the selected pair gets a thick orange outline and a short orange connector
+  across the gutter if both exact visual markers are visible. Toggle Link
+  scrolling to navigate independently. A weak match is reviewable as separate
+  before/after stops, never a guessed paired identity. Exact unchanged-line
+  replay provides additional scroll hints where no rich records exist.
+- **Three-way:** open the normal saved-file merge review and choose **Open
+  rich merge layout (experimental)**. Left and Right appear above Ancestor
+  and Merged (bottom right), the lower row only if the current choices yield
+  a verified combined source and companion. Apply choices in the original
+  merge review; changing them retires the old preview. Reopen the experimental
+  panel for the new verified revision. If a layout cannot be verified, use
+  the existing source-aligned preview. The exact output is not saved.
+- These views accept no remote editor commands, no active author links
+  or scripts, and no arbitrary file writes; the existing native guarded
+  export workflow is the only route to export a merge.
+
+Native Chromium / VS Code GUI verification is an explicit remaining
+platform check when unavailable on the cloud. The focused host and typed
+DOM tests are not a claim of pixel-identical native rendering.

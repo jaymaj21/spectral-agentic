@@ -4451,6 +4451,29 @@ function isSvgFile(file) {
 
 let fileLoadInProgress = false;
 
+// A browser File.text() read can finish after the user edited the live
+// editor or changed its layout. Never replace that newer state, nor let
+// a retained Range drift to a different insertion point.
+function captureStandaloneFileLoad(editor,range) {
+    return {
+        editor, html:editor.innerHTML, style:editor.getAttribute('style'),
+        css:document.getElementById(IMPORTED_EDITOR_CSS_STYLE_ID)?.textContent ?? null,
+        filename:currentFileName, range,
+        start:range?.startContainer, end:range?.endContainer,
+        startOffset:range?.startOffset, endOffset:range?.endOffset,
+    };
+}
+function standaloneFileLoadCurrent(snapshot) {
+    const root=document.getElementById('editor'),r=snapshot.range;
+    return root===snapshot.editor && root.isConnected!==false &&
+        root.innerHTML===snapshot.html && root.getAttribute('style')===snapshot.style &&
+        (document.getElementById(IMPORTED_EDITOR_CSS_STYLE_ID)?.textContent ?? null)===snapshot.css &&
+        currentFileName===snapshot.filename &&
+        (!r || (root.contains(r.startContainer)&&root.contains(r.endContainer)&&
+            r.startContainer===snapshot.start&&r.endContainer===snapshot.end&&
+            r.startOffset===snapshot.startOffset&&r.endOffset===snapshot.endOffset));
+}
+
 document.getElementById('fileLoader').addEventListener('change', async function(event) {
     const input = event.target;
     const files = Array.from(input.files || []);
@@ -4465,6 +4488,7 @@ document.getElementById('fileLoader').addEventListener('change', async function(
         range.selectNodeContents(editor);
         range.collapse(false);
     }
+    const loadSnapshot = captureStandaloneFileLoad(editor,range);
     const fitToEditor = svgOnly && editorHasTextOutsideInlineSvg(editor);
     const loaded = [];
     const failures = [];
@@ -4490,6 +4514,9 @@ document.getElementById('fileLoader').addEventListener('change', async function(
                 const node = document.createDocumentFragment();
                 if (source) {
                     node.append(...Array.from(source.childNodes, child => document.importNode(child, true)));
+                    // Old exports can contain ephemeral cursor/line-number
+                    // markup; these are not persistent rich annotations.
+                    stripStandaloneTransientMarkers(node);
                 } else {
                     const textContainer = document.createElement('div');
                     textContainer.innerHTML = escapeTextWithLineBreaks(contents);
@@ -4507,6 +4534,10 @@ document.getElementById('fileLoader').addEventListener('change', async function(
             return;
         }
 
+        if (!standaloneFileLoadCurrent(loadSnapshot)) {
+            setStatus('Editor changed while files were loading. Nothing replaced or inserted; retry the load.');
+            return;
+        }
         const fragment = document.createDocumentFragment();
         for (const item of loaded) {
             const svg = isSvgFile(item.file);
@@ -4537,6 +4568,7 @@ document.getElementById('fileLoader').addEventListener('change', async function(
                 if (item.doc) importEditorCssFromLoadedDocument(item.doc, true);
             }
             cursors = [];
+            lineNumbersShown = false;
         }
         const after = document.createRange();
         if (lastNode) after.setStartAfter(lastNode);
@@ -5835,8 +5867,14 @@ function setWriteToClipboardWhileSaving(trueOrFalse)
     writeToClipboardWhileSaving = trueOrFalse;
 }
 
+// Same transient editor markers excluded by the VS Code companion writer.
+function stripStandaloneTransientMarkers(root) {
+    root.querySelectorAll('.cursor, .cursor-marker, .line-number').forEach(node => node.remove());
+}
+
 function saveInnerHtmlLocally() {
     const editorClone = document.getElementById('editor').cloneNode(true);
+    stripStandaloneTransientMarkers(editorClone);
     materializeEmbeddedVideoSources(editorClone);
     editorClone.setAttribute('data-spectral-standalone', 'true');
     const editorContent = editorClone.outerHTML;
@@ -5876,14 +5914,23 @@ function saveInnerHtmlLocally() {
     const blob = new Blob(["<!DOCTYPE html>\n<html>\n"+combinedContent+"\n</html>"], { type: 'text/html' });
     const downloadLink = document.createElement('a');
     
-    downloadLink.href = URL.createObjectURL(blob);
-    downloadLink.download = filename;  // This sets the default filename
+    const objectUrl = URL.createObjectURL(blob);
+    downloadLink.href = objectUrl;
+    downloadLink.download = filename;
 
-    document.body.appendChild(downloadLink);
-    downloadLink.click();
-
-    document.body.removeChild(downloadLink);
-    setStatus(`File '${filename}' saved.`);
+    try {
+        document.body.appendChild(downloadLink);
+        downloadLink.click();
+    } catch (error) {
+        setStatus('Could not start HTML download: ' + error.message);
+        return;
+    } finally {
+        downloadLink.remove();
+        // Give the browser time to consume the URL; do not leak blobs
+        // over repeated exports, and never claim the browser wrote a file.
+        setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
+    }
+    setStatus(`HTML download requested: '${filename}'.`);
     if (writeToClipboardWhileSaving) {
         navigator.clipboard.writeText(combinedContent);
         alert(`Inner html content copied to text clipboard (${combinedContent.length} chars).`);

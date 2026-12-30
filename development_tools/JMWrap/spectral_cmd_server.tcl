@@ -17,9 +17,16 @@ namespace eval ::spectral_cmd_server {
     variable maxBytes 1048576
 }
 
+# Process-local developer gate. Native modal remains mandatory even
+# when explicitly enabled. Never interpret a received argument as consent.
+proc ::spectral_cmd_server::enabled {} {
+    expr {[info exists ::env(SPECTRAL_ENABLE_UNSAFE_LEGACY)] && $::env(SPECTRAL_ENABLE_UNSAFE_LEGACY) eq "1"}
+}
+
 # The optional flag is for explicit local headless development only.
 # In a Tk interpreter, even that flag cannot bypass the native warning.
 proc startCmdServer {port args} {
+    if {![::spectral_cmd_server::enabled]} {error {Legacy network evaluation is disabled by default. Use authenticated SIP/1; isolated developers must explicitly launch with SPECTRAL_ENABLE_UNSAFE_LEGACY=1.}}
     if {![string is integer -strict $port] || $port < 1 || $port > 65535} {
         error "Port must be an integer from 1 to 65535."
     }
@@ -46,7 +53,7 @@ proc startCmdServer {port args} {
         } elseif {$args ne {-unsafe-local-prototype}} {
             error {Unsafe prototype disabled. Explicit local developer opt-in required; prefer authenticated SIP/1.}
         }
-        if {[array size ::spectral_cmd_server::listeners] ||
+        if {![::spectral_cmd_server::enabled] || [array size ::spectral_cmd_server::listeners] ||
             [::spectral_command_mode::current] ne "legacy"} {
             error {Command mode changed during prototype confirmation.}
         }
@@ -76,7 +83,7 @@ proc ::spectral_cmd_server::expire {port lease} {
 proc ::spectral_cmd_server::current {port} {
     variable deadlines; variable modeLeases
     if {![info exists deadlines($port)]} {return 0}
-    if {[clock milliseconds] >= $deadlines($port)} {
+    if {![enabled] || [clock milliseconds] >= $deadlines($port)} {
         expire $port $modeLeases($port)
         return 0
     }

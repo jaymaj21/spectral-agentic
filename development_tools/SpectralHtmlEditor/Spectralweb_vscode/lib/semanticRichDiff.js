@@ -663,4 +663,11 @@ function legacyNoteIdentityOpening(raw){
         return {insertOffset:lead[0].length,payloadSha256:createHash('sha256').update(bytes).digest('hex')};
     }catch{return null;}
 }
-module.exports={inspectEditorHtml,compareEditorHtml,compareInspections,compareInventories,itemView,literalSourceNodes,createEditorBoundaryIndex,legacyNoteIdentityOpening};
+// Internal read-only lexical tree for a separate sandboxed visual
+// preview. Never use this as executable browser HTML or mutation authority.
+function fidelityReviewParse(fragment,opening){
+    const parsed=parseEditorTree(fragment);
+    const rawProjection=projectTree(parsed.root,parsed.issues);
+    return {...parsed,rawProjection,rootAttrs:parseAttributes(opening,parsed.issues),decodeText:raw=>decodeEntities(raw,parsed.issues)};
+}
+module.exports={inspectEditorHtml,compareEditorHtml,compareInspections,compareInventories,itemView,literalSourceNodes,createEditorBoundaryIndex,legacyNoteIdentityOpening,fidelityReviewParse};

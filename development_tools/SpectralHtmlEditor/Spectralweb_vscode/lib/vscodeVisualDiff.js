@@ -13,6 +13,8 @@ const {inspectEditorHtml,compareInspections,itemView}=require('./semanticRichDif
 const {lineStarts,context}=require('./annotationContextReview');
 const {splitEnvelope}=require('./semanticCompanionEnvelope');
 const {renderVisualDiffHtml}=require('./visualDiffPage');
+const {openFidelityDiffPanel}=require('./vscodeFidelityDiff');
+const {createNativeRenderedLanePager,handleRenderedLanePageRequest}=require('./renderedLanePaging');
 const shared=require('./vscodeReviewInputs');
 const {sortedDiffChanges,createDiffChangePager,handleDiffPageRequest,createDiffContextPager,handleContextPageRequest}=require('./diffChangePaging');
 const {openSourceSnapshot,snapshotInputs,verifySnapshots,dirtyInput,fileOverview,sourceDifference,selectInputs,selectConventionalPairs,MAX_HTML,hash,exact,err}=shared;
@@ -139,21 +141,24 @@ function resolveDiffNavigation(result,pager,side,target,contextPager=null){
 function openDiffReviewPanel(vscode,context,files,preparedInput=null,provenance=null){
     const input=preparedInput??snapshotInputs(vscode,files,sides),session=randomBytes(16).toString('hex'),revision=1;
     if(preparedInput)verifySnapshots(vscode,input.snapshots);
-    let pager=null,contextPager=null;
-    const result=buildVisualDiff(input,{session,revision,onPaging:x=>{pager=x;},onContextPaging:x=>{contextPager=x;}}),page=renderVisualDiffHtml(result);
+    let pager=null,contextPager=null,renderedLanePager=createNativeRenderedLanePager(input);
+    const result=buildVisualDiff(input,{session,revision,onPaging:x=>{pager=x;},onContextPaging:x=>{contextPager=x;}});
+    result.renderedLanePaging=true;
+    result.fidelityReviewAvailable=result.diagnostics.classificationVerified;
+    const page=renderVisualDiffHtml(result);
     if(Buffer.byteLength(page,'utf8')>MAX_HTML)throw err('Diff exceeds webview display budget.');
     verifySnapshots(vscode,input.snapshots);
     const panel=vscode.window.createWebviewPanel('spectralweb.diffReview','Spectral Visual Diff',vscode.ViewColumn.Beside,
         {enableScripts:true,enableCommandUris:false,localResourceRoots:[],retainContextWhenHidden:true});
     let disposed=false,stale=false,busy=false,messageSub,disposeSub,changeSub,showSub;
-    const close=()=>{disposed=true;pager?.retire();pager=null;contextPager?.retire();contextPager=null;messageSub?.dispose();changeSub?.dispose();showSub?.dispose();disposeSub?.dispose();};
+    const close=()=>{disposed=true;pager?.retire();pager=null;contextPager?.retire();contextPager=null;renderedLanePager?.retire();renderedLanePager=null;messageSub?.dispose();changeSub?.dispose();showSub?.dispose();disposeSub?.dispose();};
     const restart=createStaleReviewRestart({vscode,input,sides,labels,mode:'Diff',provenance,
         isLive:()=>stale&&!disposed,isBusy:()=>busy,
         open:(newFiles,prepared,selection)=>openDiffReviewPanel(vscode,context,newFiles,prepared,selection),
         retire:()=>panel.dispose()});
     const invalidate=()=>{
         if(stale||disposed)return;
-        stale=true;pager?.retire();pager=null;contextPager?.retire();contextPager=null;
+        stale=true;pager?.retire();pager=null;contextPager?.retire();contextPager=null;renderedLanePager?.retire();renderedLanePager=null;
         panel.webview.html=restart?.page()??'<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'"></head><body><h1>Diff review is stale</h1><p>A selected input changed, became unavailable, or has unsaved edits. Close and reopen Spectral Web: Open Visual Diff Review. Nothing was written.</p></body></html>';
     };
     const check=()=>{if(disposed||stale)return false;try{verifySnapshots(vscode,input.snapshots);return true;}catch{invalidate();return false;}};
@@ -180,8 +185,15 @@ function openDiffReviewPanel(vscode,context,files,preparedInput=null,provenance=
             const sendPage=(type,payload)=>{if(!disposed&&!stale)void Promise.resolve(panel.webview.postMessage({type,session,revision,...payload})).catch(()=>{});};
             if(handleDiffPageRequest(m,{pager,check,send:sendPage,isBusy:()=>busy,setBusy:x=>{busy=x;}}))return;
             if(handleContextPageRequest(m,{pager:contextPager,check,send:sendPage,isBusy:()=>busy,setBusy:x=>{busy=x;}}))return;
+            if(handleRenderedLanePageRequest(m,{pager:renderedLanePager,check,send:sendPage,isBusy:()=>busy,setBusy:x=>{busy=x;}}))return;
             if(busy)return;
             const reply=message=>{if(!disposed&&!stale)void Promise.resolve(panel.webview.postMessage({type:'diffInputsChecked',session,revision,message})).catch(()=>{});};
+            if(exact(m,['type','session','revision'])&&m.type==='openFidelityDiff'){
+                if(!result.fidelityReviewAvailable||!check())return;
+                busy=true;try{openFidelityDiffPanel(vscode,context,input);}
+                catch(e){reply('Rich layout preview unavailable: '+(e?.message??'verification failed')+'. Source-aligned review remains available.');}
+                finally{busy=false;}return;
+            }
             if(exact(m,['type','session','revision'])&&m.type==='checkDiffInputs'){
                 if(check())reply('All four saved input files still match.');return;
             }

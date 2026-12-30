@@ -17,7 +17,7 @@ const {preflightHost,reportLauncherError,hostCompleted}=require('./optionalPrere
             '--user-data-dir=' + path.join(tmp, 'data'), '--extensions-dir=' + path.join(tmp, 'extensions'),
             '--disable-extensions', '--disable-updates', '--disable-workspace-trust', '--skip-welcome',
             '--extensionDevelopmentPath=' + root, '--extensionTestsPath=' + path.join(__dirname, 'extension-host.js')],
-        { env, timeout: 90000, windowsHide: true, maxBuffer: 4 * 1024 * 1024 });
+        { env, timeout: 150000, windowsHide: true, maxBuffer: 4 * 1024 * 1024 });
         if (!hostCompleted(result.stdout)) throw Error('Missing final native host test completion marker: ' + result.stdout);
         // Print actual fixture milestones, not unverified GUI success.
         for(const line of result.stdout.split(/\r?\n/))if(line.startsWith('PASS: '))console.log(line);

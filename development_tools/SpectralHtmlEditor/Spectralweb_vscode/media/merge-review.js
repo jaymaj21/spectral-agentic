@@ -4,6 +4,7 @@
     const root=document.getElementById('review');
     const bridge=data.webview?acquireVsCodeApi():null;
     let submitting=false;const choiceControls=[];
+    const renderedLaneHandlers=[];
     const el=(tag,text,cls)=>{
         const n=document.createElement(tag);
         if(text!==undefined&&text!==null)n.textContent=String(text);
@@ -53,7 +54,7 @@
         append(sectionNode,button,info,el('p',bridge?'Apply an explicit branch identity to unlock the inert source and rich preview. No files are written.':'Rerun the same pinned relocation review command with --choices relocation-choices.json --page. Selection does not modify files or authorize export.','muted'));
         return;
     }
-    let choices=data.choicesTemplate?copy(data.choicesTemplate):null,dirty=false,sourceDirty=false,mixedOrderDirty=false;
+    let choices=data.choicesTemplate?copy(data.choicesTemplate):null,dirty=false,sourceDirty=false,mixedOrderDirty=false,fidelityOpened=false,fidelityButton=null;
     const mixedAtomicFields=[];
     let richSection,contextSection,outputProvenanceSection,deletionProofSection,additionProofSection,orderedProofSection,approvalCheck,approveButton,previewSection,notice,downloadChoices,prepareExportButton,auditSaveButton,auditCheckButton,auditNotice,auditPending=false;
     const status=section('Review state');
@@ -235,6 +236,13 @@
         card.append(d);return card;
     }
     if(data.webview){
+        if(data.webview?.renderedLanePaging===true&&typeof SpectralRenderedSourceLane!=='undefined'){
+            const pane=section('Source-aligned original rich documents');
+            const ctrl=SpectralRenderedSourceLane.install(document,pane,{bridge,session:data.webview.session,revision:data.webview.revision,
+                branches:data.webview.branches,labels:{base:'Ancestor',left:'Left branch',right:'Right branch'},scopes:['base','left','right'],
+                mode:'merge',openLabel:'Open original source-aligned previews',staticSvg:SIPStaticSvg,raster:SpectralReviewRaster});
+            renderedLaneHandlers.push(ctrl.message);
+        }
         const panel=section('Input source and rich-layer overview'),cards=el('div',null,'cards');
         for(const side of ['base','left','right'])cards.append(overviewCard(data.webview.branches[side],({base:'Ancestor',left:'Left branch',right:'Right branch'}[side]),side));
         panel.append(cards);
@@ -261,6 +269,11 @@
         }
     }
     const updates=()=>{
+        if(fidelityButton)fidelityButton.disabled=dirty||submitting;
+        if(dirty&&fidelityOpened&&bridge){
+            fidelityOpened=false;
+            bridge.postMessage({type:'retireFidelityMerge',session:data.webview.session,revision:data.webview.revision});
+        }
         if(!notice)return;
         const missing=choices?.source.choices.filter(x=>!x.choose).length??0;
         const richMissing=choices?.rich?.choices.filter(x=>!x.choose).length??0;
@@ -562,6 +575,13 @@
         append(previewSection,el('p','Source: '+data.complete.sourceBytes+' bytes · '+data.complete.sourceSha256,'hash'),
             el('p','Companion: '+data.complete.companionBytes+' bytes · '+data.complete.companionSha256,'hash'));
         if(data.webview?.output)previewSection.append(overviewCard(data.webview.output,'Verified merged source and rich overview'));
+        if(data.webview?.output&&data.webview.renderedLanePaging===true&&typeof SpectralRenderedSourceLane!=='undefined'){
+            const pane=el('section');previewSection.append(pane);
+            const ctrl=SpectralRenderedSourceLane.install(document,pane,{bridge,session:data.webview.session,revision:data.webview.revision,
+                branches:{merged:data.webview.output},labels:{merged:'Verified merged rich document (not saved)'},scopes:['merged'],
+                mode:'merge',openLabel:'Open merged source-aligned preview',staticSvg:SIPStaticSvg,raster:SpectralReviewRaster,canRequest:()=>!dirty&&!submitting,canRender:()=>!dirty});
+            renderedLaneHandlers.push(ctrl.message);
+        }
         details(previewSection,'Open exact compiler-visible source',data.complete.source);
         details(previewSection,'Open exact companion as inert HTML text',data.complete.companion);
         append(previewSection,el('p','Input scripts and active markup are preserved as text, not executed or sanitized. Review context before opening an exported companion.','warn'));
@@ -612,12 +632,21 @@
                 bridge.postMessage({type:'prepareExport',session:data.webview.session,revision:data.webview.revision});
             });bar.append(prepareExportButton);
         }
+        if(data.webview.fidelityMergeAvailable===true){
+            fidelityButton=el('button','Open rich merge layout (experimental)');fidelityButton.type='button';
+            fidelityButton.addEventListener('click',()=>{
+                if(dirty||submitting)return;
+                fidelityOpened=true;
+                bridge.postMessage({type:'openFidelityMerge',session:data.webview.session,revision:data.webview.revision});
+            });bar.append(fidelityButton);
+        }
         const check=el('button',data.history?'Recheck captured blobs':'Recheck original files');check.type='button';
         const requestCheck=()=>bridge.postMessage({type:'checkInputs',session:data.webview.session,revision:data.webview.revision});
         check.addEventListener('click',requestCheck);bar.append(check);
         globalThis.addEventListener('message',event=>{
             const m=event.data;
             if(!m||m.session!==data.webview.session||m.revision!==data.webview.revision)return;
+            for(const handle of renderedLaneHandlers)handle(m);
             if(m.type==='mergeReviewAuditResult'&&auditPending&&auditNotice){
                 auditPending=false;submitting=false;updates();auditNotice.textContent=String(m.message??'');
             }

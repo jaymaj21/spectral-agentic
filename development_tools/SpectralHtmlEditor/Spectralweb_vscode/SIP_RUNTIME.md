@@ -361,9 +361,12 @@ connections/commands. None of these guards makes arbitrary evaluation a
 safe production API: any local process can send scripts while it is
 explicitly enabled. Do not use it for ordinary AI augmentation. Prefer
 the authenticated, allowlisted structured SIP/1 clients and grants.
-Tcl legacy startup likewise refuses unconsented headless calls; local Tk
-requires a native default-No warning, and only a disposable headless
-developer fixture can use the explicit unsafe opt-in. One listener,
+Both legacy network evaluators refuse startup by default. The native
+process must be explicitly developer-enabled with
+SPECTRAL_ENABLE_UNSAFE_LEGACY=1 before any native warning is shown;
+normal SIP clients or webview arguments cannot supply that consent.
+The native default-No warning, active named trusted view/expiry and
+local headless fixture flag remain mandatory as applicable. One listener,
 ten-minute expiry, exclusive mode reservation, no automatic SIP fallback.
 The VS Code host closes the old listener on panel replacement and closes
 an unacknowledged listener or failed command delivery immediately.

@@ -3560,12 +3560,25 @@ proc openFile {w args} {
     if {($w eq ".t" || $w eq ".t.t") && [regexp -nocase {\.hlt$} $fname]} {
         return [loadFromHltFile $w $fname];
     }
+    # Verify the selected source and its rich companion before replacing
+    # the current editor. Saving the current document, if requested, may
+    # alter these files; take the exact prospective snapshot afterwards.
+    if {![checkForSave]} {return 0;}
+    if {[catch {
+        set proof [::spectral_tk_source_guard::openSnapshot $fname];
+        set companion [dict get $proof companion];
+        if {[dict get $companion exists]} {
+            set cont [::spectral_tk_source_guard::logical [::spectral_tk_source_guard::decode [dict get $companion bytes]]];
+            hlt:preflightSelectedFile [dict get $companion path] $cont;
+        }
+    } proofError]} {
+        tk_messageBox -title "File not opened" -icon warning -message "$proofError\nThe current editor has not been replaced.";
+        return 0;
+    }
     set cmd_to_editor 0;
-    # Cancellation or failed save leaves the current rich draft open.
-    if {![edit:close 0]} {return 0;}
+    edit:closeNoAsk 0;
     set current_file $fname;
-    set proof {};
-    set proofOk [expr {![catch {set proof [::spectral_tk_source_guard::openSnapshot $fname]} proofError]}];
+    set proofOk 1;
     set loadOk [expr {![catch {
         if {[file exists "$fname.hlt"]} {
             if {![loadFromHltFile $w "$fname.hlt" source-pair]} {error "Rich layer load did not complete.";}
@@ -4045,6 +4058,25 @@ proc loadFromFile {w} {
     return $ok
 }
 
+# Read-only prospective HLT validation in the selected document context.
+# Strict restoration repeats validation after actual load; never clear
+# the previous widget for a known malformed or missing-reference file.
+proc hlt:preflightSelectedFile {path content} {
+    set hadContext [info exists ::spectral_hlt_restore_path];
+    if {$hadContext} {set previousContext $::spectral_hlt_restore_path;}
+    set hadFinal [info exists ::finalLine];
+    if {$hadFinal} {set previousFinal $::finalLine;}
+    set ::spectral_hlt_restore_path [file normalize $path];
+    try {
+        set prepared [trimMergeConflict $content];
+        hlt:preflight $prepared 1;
+        return $prepared;
+    } finally {
+        if {$hadContext} {set ::spectral_hlt_restore_path $previousContext;} else {unset ::spectral_hlt_restore_path;}
+        if {$hadFinal} {set ::finalLine $previousFinal;} else {unset -nocomplain ::finalLine;}
+    }
+}
+
 proc loadFromHltFile {w args} {
     global rotate cmd_to_editor last_search current_file title_prefix file_lastmod;
     if {[llength $args]} {set fname [lindex $args 0]} else {
@@ -4054,6 +4086,7 @@ proc loadFromHltFile {w args} {
     if {$fname eq ""} {return 0;}
     set mainWidget [expr {$w eq ".t" || $w eq ".t.t"}];
     set standalone [expr {$mainWidget && [lindex $args 1] ne "source-pair"}];
+    set preflighted 0;
     # Capture exact selected HLT and derived plain destination before
     # clearing the prior draft. Standalone load is not a remote grant.
     if {$standalone} {
@@ -4061,6 +4094,8 @@ proc loadFromHltFile {w args} {
         if {[catch {
             set proof [::spectral_tk_source_guard::richOpenSnapshot $fname];
             set cont [::spectral_tk_source_guard::logical [::spectral_tk_source_guard::decode [dict get $proof companion bytes]]];
+            set cont [hlt:preflightSelectedFile [dict get $proof companion path] $cont];
+            set preflighted 1;
         } msg]} {
             tk_messageBox -title "HLT not loaded" -icon warning -message $msg;
             return 0;
@@ -4078,7 +4113,7 @@ proc loadFromHltFile {w args} {
         ::spectral_tk_source_guard::invalidate $current_file {Rich file has not been restored and bound completely.};
         if {$standalone} {wm title . "$title_prefix-$current_file";} elseif {$title_prefix eq ""} {wm title . "Spectral Editor";} else {wm title . "$title_prefix-Spectral Editor";}
     }
-    set cont [trimMergeConflict $cont];
+    if {!$preflighted} {set cont [trimMergeConflict $cont];}
     if {$mainWidget} {beginProgrammaticTextChange;}
     set hadContext [info exists ::spectral_hlt_restore_path];
     if {$hadContext} {set previousContext $::spectral_hlt_restore_path;}
@@ -21422,7 +21457,7 @@ proc cmdhelp_doc_map {} {
         hlt:save {UI And Session} {Save highlight/tag state.}
         hlt:restore {UI And Session} {Restore highlight/tag state.}
         spectral_script {UI And Session} {Run a Spectral script.}
-        startCmdServer {UI And Session} {UNSAFE legacy prototype: arbitrary Tcl evaluation on loopback. Local native warning must be accepted: startCmdServer 32124. One temporary listener; expires after 10 minutes. Prefer authenticated SIP/1.}
+        startCmdServer {UI And Session} {UNSAFE legacy prototype: disabled by default, isolated developer process opt-in and separate native warning required. Prefer typed SIP/1. One temporary listener; expires after 10 minutes. Prefer authenticated SIP/1.}
         stopCmdServer {UI And Session} {Stop a Tcl command server and its connections: stopCmdServer 32124.}
         load_plugin {UI And Session} {Load a plugin.}
         set_spectral_subfolder {UI And Session} {Set the Spectral subfolder.}

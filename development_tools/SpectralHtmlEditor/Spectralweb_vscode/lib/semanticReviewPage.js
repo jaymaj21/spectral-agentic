@@ -41,7 +41,7 @@ function reviewData(result,{boundedNative=false}={}){
 function renderReviewHtml(result,{webview=null}={}){
     if(result.format==='spectral-git-relocated-merge-review-v1'&&webview&&webview.previewOnly!==true&&webview.relocationExportOnly!==true)throw Error('Relocation host mode must explicitly constrain export.');
     const data=JSON.stringify({...reviewData(result,{boundedNative:Boolean(webview)}),...(webview?{webview}:{})}).replace(/[<>&\u2028\u2029]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
-    const css=asset('merge-review.css'),js=(webview?asset('sipStaticSvg.js')+'\n'+asset('review-raster.js')+'\n'+asset('sipInlineWav.js')+'\n'+asset('review-audio.js')+'\n'+asset('review-payload.js')+'\n':'')+asset('note-context-review.js')+'\n'+asset('merge-review.js');
+    const css=asset('merge-review.css')+(webview?.renderedLanePaging?'\n'+asset('rendered-source-lane.css'):''),js=(webview?asset('sipStaticSvg.js')+'\n'+asset('review-raster.js')+'\n'+asset('sipInlineWav.js')+'\n'+asset('review-audio.js')+'\n'+asset('review-payload.js')+'\n':'')+asset('note-context-review.js')+'\n'+(webview?.renderedLanePaging?asset('rendered-lane-style.js')+'\n'+asset('rendered-source-lane.js')+'\n':'')+asset('merge-review.js');
     if(/<\/script/i.test(js)||/<\/style/i.test(css))throw Error('unexpected review asset boundary');
     // Strict CSP allows only precisely these authored script/style bytes.
     // Data script is inert application/json; encoded '<' cannot close it.

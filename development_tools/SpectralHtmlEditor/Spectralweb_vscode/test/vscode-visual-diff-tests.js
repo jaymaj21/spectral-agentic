@@ -78,8 +78,50 @@ module.exports=test=>{
         filter.value='modified';filter.change();assert.equal(rows.filter(x=>!x.hidden).length,2);
         search.value='review note impossible';search.events.input();assert.equal(rows.filter(x=>!x.hidden).length,0);
         search.value='diagram';search.events.input();assert.equal(rows.filter(x=>!x.hidden).length,1);
-        assert.ok(u.find('button','Recheck original files'));assert.ok(u.all().filter(x=>x.tagName==='button').every(x=>/^(Recheck original files|Open (left|right) (source|hunk)|Inspect source anchor|Save complete annotation audit|Check review declarations)$/.test(x.textContent)));
+        assert.ok(u.find('button','Recheck original files'));assert.ok(u.all().filter(x=>x.tagName==='button').every(x=>/^(Recheck original files|Open (left|right) (source|hunk)|Inspect source anchor|Save complete annotation audit|Check review declarations|Open source-aligned preview|Open rich layout comparison \(experimental\))$/.test(x.textContent)));
         assert.ok(!unpack(p.webview.html).raw.includes('<'));f.unchanged();
+    }));
+    test('explicit rich layout button opens a separate restricted no-write panel bound to exact saved input',()=>fixture(async f=>{
+        const technical=await f.open(),d=read(technical),ui=runPage(technical.webview.html,{webview:true});
+        assert.equal(d.fidelityReviewAvailable,true);
+        assert.match(technical.webview.html,/style-src 'sha256-/);assert.match(technical.webview.html,/frame-src 'none'/);
+        const btn=ui.find('button','Open rich layout comparison (experimental)');assert.ok(btn);btn.click();
+        const req=ui.messages.at(-1);assert.deepEqual(req,{type:'openFidelityDiff',session:d.session,revision:d.revision});
+        await technical.webview.receive({...req,path:f.paths[0]});assert.equal(f.panels.length,1);
+        await technical.webview.receive({...req,revision:d.revision+1});assert.equal(f.panels.length,1);
+        await technical.webview.receive(req);assert.equal(f.panels.length,2);
+        const view=f.panels.at(-1);assert.equal(view.type,'spectralweb.fidelityDiff');assert.deepEqual(view.options.localResourceRoots,[]);assert.equal(view.options.enableCommandUris,false);
+        assert.equal(view.webview.receive,undefined);assert.match(view.webview.html,/script-src 'sha256-/);assert.doesNotMatch(view.webview.html,/unsafe-eval/);
+        const data=view.webview.html.match(/<script type="application\/json" id="fidelity-data">([\s\S]*?)<\/script>/)[1];
+        assert.ok(!data.includes('<'));const pair=JSON.parse(data);
+        assert.ok(pair.verifiedCorrespondence);assert.equal(pair.left.sourceHash,d.branches.left.sourceSha256);
+        assert.ok(pair.right.records.some(x=>x.notePreview?.includes('PWNED')));
+        f.unchanged();f.documents.push({uri:f.files.right.source,isDirty:true});view.show({webviewPanel:{visible:true}});
+        assert.match(view.webview.html,/preview is stale/);assert.doesNotMatch(view.webview.html,/id="fidelity-data"/);f.unchanged();
+    }));
+    test('native saved-file diff source-aligned renderer pages exact inputs and rejects forged/stale requests',()=>fixture(async f=>{
+        const p=await f.open(),d=read(p),ui=runPage(p.webview.html,{webview:true});
+        assert.equal(d.renderedLanePaging,true);
+        const open=ui.find('button','Open source-aligned preview');assert.ok(open);open.click();
+        const reqs=ui.messages.filter(x=>x.type==='diffRenderedLanePage');assert.equal(reqs.length,2);
+        for(const req of reqs){
+            await p.webview.receive(req);const reply=p.webview.sent.at(-1);
+            assert.equal(reply.type,'diffRenderedLaneResult');assert.equal(reply.page.scope,req.side);
+            assert.equal(reply.page.verified,true);
+            assert.equal(reply.page.sourceHash,d.branches[req.side].sourceSha256);
+            assert.equal(reply.page.rows.map(r=>r.text+r.eol).join(''),defaultSource[req.side==='left'?0:1]);
+            ui.hostMessage(reply);
+        }
+        assert.ok(ui.all().some(n=>n.tagName==='h3'&&n.textContent==='Verified source-aligned rich preview'));
+        assert.ok(ui.all().some(n=>n.tagName==='pre'&&n.textContent===hostile));assert.equal(ui.ctx.PWNED,undefined);
+        const count=p.webview.sent.length;
+        await p.webview.receive({...reqs[0],path:'/unselected'});assert.equal(p.webview.sent.length,count);
+        await p.webview.receive({...reqs[0],session:'forged'});assert.equal(p.webview.sent.length,count);
+        await p.webview.receive(reqs[0]);assert.equal(p.webview.sent.at(-1).type,'diffRenderedLaneError');
+        f.unchanged();
+        fs.appendFileSync(f.paths[0],'changed');
+        await p.webview.receive({...reqs[0],requestId:99});assert.ok(p.webview.html.includes('stale'));
+        assert.notEqual(p.webview.sent.at(-1).requestId,99);
     }));
     test('native visual diff renders canonical styled literal text safely and searches explanation content, with source unchanged',()=>{
         const {prepareStyledText}=require('../lib/sipStyledText'),source='x=1;';

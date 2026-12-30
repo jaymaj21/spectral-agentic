@@ -148,11 +148,13 @@ if(!optionalOnly){
     run('HLT fixed-point layout and scroll callback stability (headless Tk model)',jm,tcl,['test_hltdiff_scroll_stability.tcl']);
     run('HLT rendered-side canonical material guard (headless Tk dump model)',jm,tcl,['test_hltdiff_side_canonical.tcl']);
     run('HLT embedded merge preview lifecycle (headless Tk geometry model)',jm,tcl,['test_hltdiff_merge_dock.tcl']);
+    run('HLT current diff orange outline (headless Tk geometry model)',jm,tcl,['test_hltdiff_current_outline.tcl']);
 } else skipMessages.push('SKIPPED core (explicit --optional-only)');
 if (flags.includes('--browser')) {
     category='browser';
     run('Headless browser, webview and standalone',web,process.execPath,['test/parity-browser.js'],
         {SPECTRAL_STANDALONE_HTML:path.resolve(web,'../spectralMultiCursor.html'),SPECTRAL_SVG_LAYOUT_FIXTURE:''},120000,'browser');
+    run('Native rich layout diff and merged browser preview',web,process.execPath,['test/fidelity-review-browser.js'],{},120000,'browser');
 } else skipMessages.push('SKIPPED browser (add --browser)');
 if (flags.includes('--tk')) {
     category='tk';
@@ -180,7 +182,7 @@ if (flags.includes('--tk')) {
     run('Native Tk exact opened source and companion guard',jm,virtual?'xvfb-run':tcl,
         virtual?['-a',tcl,'test_tk_source_guard.tcl','--native']:['test_tk_source_guard.tcl','--native']);
 } else skipMessages.push('SKIPPED Tk GUI (add --tk)');
-if (flags.includes('--host')) {category='host';run('VS Code extension host',web,process.execPath,['test/run-host.js'],{},120000,'host');}
+if (flags.includes('--host')) {category='host';run('VS Code extension host',web,process.execPath,['test/run-host.js'],{},180000,'host');}
 else skipMessages.push('SKIPPED VS Code (add --host)');
 const {createHash}=require('node:crypto'),hash=x=>createHash('sha256').update(x,'utf8').digest('hex');
 const labels=new Set(plan.map(x=>x.label));

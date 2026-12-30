@@ -16,6 +16,7 @@ function check(actual, expected) { assert.equal(actual, expected); checks++; con
 async function startServer() {
     const harness = path.join(directory, 'server.tcl');
     fs.writeFileSync(harness, `
+unset -nocomplain ::env(SPECTRAL_ENABLE_UNSAFE_LEGACY)
 source [lindex $argv 0]
 set editorFile [open [lindex $argv 1] r]
 set editorSource [read $editorFile]
@@ -28,6 +29,9 @@ set probe [socket -server {} -myaddr 127.0.0.1 0]
 set port [lindex [fconfigure $probe -sockname] end]
 close $probe
 if {![catch {startCmdServer $port}]} {error "Unconsented headless start accepted"}
+if {![catch {startCmdServer $port -unsafe-local-prototype}]} {error "Old flag enabled disabled listener"}
+set ::env(SPECTRAL_ENABLE_UNSAFE_LEGACY) 1
+foreach invalid {0 -1 65536 abc} {if {![catch {startCmdServer $invalid -unsafe-local-prototype}]} {error "Enabled invalid port accepted"}}
 startCmdServer $port -unsafe-local-prototype
 if {![catch {startCmdServer $port}]} {error "Duplicate port accepted"}
 puts "READY $port"

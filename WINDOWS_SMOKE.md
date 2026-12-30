@@ -681,3 +681,22 @@ still source-only. From a saved plain source tab Ctrl+Alt+Shift+R opens
 or reveals corresponding rich editor and requests refresh. Dirty plain
 tab does not save/discard automatically.
 Native Windows GUI behavior still needs actual Windows testing.
+
+### Standalone saved VS Code HTML companion
+Use disposable `prog.java.html` with valid actual Spectral metadata.
+Open that companion using Open Rich Editor (or Ctrl+Alt+Shift+R).
+With no prog.java, decline native create prompt and confirm no file
+appears; accept and inspect exact source creation and untouched HTML.
+With a different prog.java, open the companion directly and check the
+saved rich original is shown, plain bytes unchanged until explicit rich
+Ctrl+S confirms the competing plain version is recovered. Ordinary
+opening from prog.java still reconciles. A dirty existing rich tab
+must not be forcibly replaced.
+
+### Legacy network evaluator default-off
+Normal product launch without the developer-only environment gate:
+legacy start request must be refused before any warning or socket bind.
+Use typed SIP sessions. In an isolated deliberate developer fixture
+only, explicitly enabled process still requires native default-No
+consent and expiry/active-editor checks; removing the gate blocks
+further commands. Do not use legacy for ordinary augmentation.

@@ -2,7 +2,7 @@
 (() => {
     const data=JSON.parse(document.getElementById('review-data').textContent);
     const root=document.getElementById('review'),bridge=data.session?acquireVsCodeApi():null;
-    let handlePageMessage=()=>{},handleContextPageMessage=()=>{};
+    let handlePageMessage=()=>{},handleContextPageMessage=()=>{},handleRenderedLaneMessage=()=>{};
     const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined&&text!==null)n.textContent=String(text);if(cls)n.className=cls;return n;};
     const append=(p,...xs)=>{p.append(...xs);return p;};
     const section=title=>{const s=el('section');s.append(el('h2',title));root.append(s);return s;};
@@ -56,6 +56,11 @@
         const request=()=>bridge.postMessage({type:'checkDiffInputs',session:data.session,revision:data.revision});
         check.addEventListener('click',request);status.append(check);
         let auditPending=false,auditLive=null,auditButtons=[];
+        if(data.fidelityReviewAvailable===true){
+            const richLayout=el('button','Open rich layout comparison (experimental)');richLayout.type='button';
+            richLayout.addEventListener('click',()=>bridge.postMessage({type:'openFidelityDiff',session:data.session,revision:data.revision}));
+            status.append(richLayout);
+        }
         if(g.classificationVerified){
             const bar=el('div',null,'bar');
             auditLive=el('p','Complete annotation checklist includes added, removed, matched and ambiguous records, not just displayed rows. Separate from source changes.','muted');
@@ -75,7 +80,7 @@
             const m=event.data;
             if(!m||m.session!==data.session||m.revision!==data.revision)return;
             if(m.type==='diffInputsChecked')live.textContent=m.message;
-            handlePageMessage(m);handleContextPageMessage(m);
+            handlePageMessage(m);handleContextPageMessage(m);handleRenderedLaneMessage(m);
             if(auditPending&&auditLive&&['diffAuditResult','diffAuditError','diffAuditReset'].includes(m.type)){
                 auditPending=false;auditButtons.forEach(x=>x.disabled=false);auditLive.textContent=String(m.message??'');
             }
@@ -247,6 +252,12 @@
             updateButtons();
         };
         return {resetPage,message};
+    }
+    if(bridge&&data.renderedLanePaging===true&&typeof SpectralRenderedSourceLane!=='undefined'){
+        const pane=section('Source-aligned rich document preview');
+        const lane=SpectralRenderedSourceLane.install(document,pane,{bridge,session:data.session,revision:data.revision,branches:data.branches,
+            labels,scopes:['left','right'],mode:'diff',staticSvg:SIPStaticSvg,raster:SpectralReviewRaster});
+        handleRenderedLaneMessage=lane.message;
     }
     const inputs=section('Side-by-side source snapshots'),sourcePair=el('div',null,'diff-pair');
     for(const side of ['left','right']){

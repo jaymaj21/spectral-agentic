@@ -25,6 +25,7 @@ module.exports=test=>{
         const calls=[],ok={status:0,stdout:'Chromium test',stderr:''};
         const probe=outcomes=>(...args)=>{calls.push(args);return outcomes.shift();};
         assert.equal(P.preflightBrowser({...base,spawn:probe([ok,ok])}),browser);
+        assert.equal(P.preflightBrowser({...base,requireJava:false,spawn:probe([ok])}),browser);
         assert.equal(calls[0][0],browser);assert.deepEqual(calls[0][1],['--version']);
         assert.equal(calls[0][2].shell,false);assert.equal(calls[1][0],'java');assert.deepEqual(calls[1][1],['-version']);
         failReason(()=>P.preflightBrowser({...base,spawn:probe([{status:127,stderr:'/usr/bin/chromium: 153: exec: /usr/lib/chromium/chromium: not found\n'}])}),'BROWSER_WRAPPER');
@@ -59,8 +60,8 @@ module.exports=test=>{
             const absent=path.join(tmp,'missing.exe'),run=(args,env={})=>spawnSync(process.execPath,[entry,...args],{encoding:'utf8',env:{...process.env,...env},timeout:20000});
             for(const [flag,variable,reason] of [['--browser','CHROME_PATH','BROWSER_EXECUTABLE'],['--host','VSCODE_PATH','HOST_EXECUTABLE']]){
                 const r=run([flag,'--optional-only'],{[variable]:absent});assert.equal(r.status,2,r.stderr);
-                assert.match(r.stdout,/SKIPPED core \(explicit --optional-only\)/);assert.match(r.stdout,/Suites passed 0 failed 0 blocked 1/);
-                assert.ok(r.stderr.includes(P.MARKER+reason));assert.ok(!r.stdout.includes('Web core and command tests'));
+                assert.match(r.stdout,/SKIPPED core \(explicit --optional-only\)/);assert.match(r.stdout,new RegExp('Suites passed 0 failed 0 blocked '+(flag==='--browser'?2:1)));
+                assert.equal(r.stderr.split(P.MARKER+reason).length-1,flag==='--browser'?2:1);assert.ok(!r.stdout.includes('Web core and command tests'));
             }
             assert.equal(run(['--optional-only']).status,1);assert.equal(run(['--invalid']).status,1);
             assert.deepEqual(fs.readdirSync(tmp),[]);

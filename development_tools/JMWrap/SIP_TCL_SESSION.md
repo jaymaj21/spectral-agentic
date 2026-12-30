@@ -178,12 +178,15 @@ The Save adapter is intentionally restricted to already-current named source and
 
 ### Explicit unsafe prototype consent (29 December)
 
-In a running Tk application, local `startCmdServer port` shows a native
-warning with **No** as the default. Approval is required even if the
-caller supplies the headless-only flag. In a disposable headless Tcl
-developer fixture only, `startCmdServer port -unsafe-local-prototype`
-is the explicit opt-in; ordinary unflagged startup refuses without
-binding. One loopback listener, ten-minute expiry, and explicit
+The network evaluator is disabled by default in both Tk and VS Code. Only
+an isolated developer process explicitly launched with
+SPECTRAL_ENABLE_UNSAFE_LEGACY=1 can request legacy startup. In a running
+Tk application the native warning with **No** default is still mandatory,
+even if a caller supplies the old headless-only flag. Disposable headless
+fixture startup requires both process opt-in and its explicit flag. No
+received parameter can enable the process gate. Removing the gate or
+losing consent stops/refuses further dispatch; use authenticated SIP/1
+for real augmentation. One loopback listener, ten-minute expiry, and explicit
 `stopCmdServer port` close its clients and release the exclusive mode.
 The modal reserves the mode before opening, so nested starts and SIP
 starts cannot race approval. Expired traffic is refused before eval.

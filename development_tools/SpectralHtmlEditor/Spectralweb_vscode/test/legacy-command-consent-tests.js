@@ -3,7 +3,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 async function port(){
     const s=net.createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const p=s.address().port;await new Promise(r=>s.close(r));return p;
 }
-async function fixture(fn){
+async function fixture(fn,{enabled=true}={}){
+    const old=process.env.SPECTRAL_ENABLE_UNSAFE_LEGACY;if(enabled)process.env.SPECTRAL_ENABLE_UNSAFE_LEGACY="1";else delete process.env.SPECTRAL_ENABLE_UNSAFE_LEGACY;
     const entry=path.resolve(__dirname,'../extension.js'),req=Module.createRequire(entry),m={exports:{}};
     let trusted=true,choose=async()=>undefined;const warnings=[],messages=[],other={postMessage:async()=>true};
     const mock={workspace:{get isTrusted(){return trusted;}},window:{showWarningMessage:async(text,options,button)=>{warnings.push({text,options,button});return choose();},showErrorMessage(){}}};
@@ -11,10 +12,27 @@ async function fixture(fn){
     const provider=new m.exports.SpectralWebEditorProvider({}),doc={uri:{scheme:'file',toString:()=> 'file:///fixture.js'}};
     const web={async postMessage(message){messages.push(message);return true;}},panel={active:true,webview:web};provider.panelsByDocument.set(doc.uri.toString(),panel);
     try{await fn({provider,doc,web,panel,other,warnings,messages,setTrust:x=>trusted=x,setChoose:x=>choose=x});}
-    finally{for(const [k,v] of provider.commandServers)await provider.closeCommandServer(k,v);}
+    finally{for(const [k,v] of provider.commandServers)await provider.closeCommandServer(k,v);if(old===undefined)delete process.env.SPECTRAL_ENABLE_UNSAFE_LEGACY;else process.env.SPECTRAL_ENABLE_UNSAFE_LEGACY=old;}
 }
 const start=(f,p,id)=>f.provider.handleStartCmdServer(f.web,f.doc,{port:p,requestId:id});
 module.exports=test=>{
+    test('default-disabled legacy network evaluator cannot be enabled by a received request or native modal',()=>fixture(async f=>{
+        const p=await port();f.setChoose(async()=> 'Start unsafe prototype');
+        await f.provider.handleStartCmdServer(f.web,f.doc,{port:p,requestId:'forged-opt-in',unsafe:true,environment:{SPECTRAL_ENABLE_UNSAFE_LEGACY:'1'}});
+        assert.equal(f.messages.at(-1).ok,false);assert.match(f.messages.at(-1).error,/disabled by default/);
+        assert.equal(f.warnings.length,0);assert.equal(f.provider.commandServers.size,0);
+        const probe=net.createServer();await new Promise((resolve,reject)=>{probe.once('error',reject);probe.listen(p,'127.0.0.1',resolve)});await new Promise(r=>probe.close(r));
+    },{enabled:false}));
+    test('removing explicit legacy gate during modal or before any next command revokes listener',()=>fixture(async f=>{
+        const p=await port();f.setChoose(async()=>{delete process.env.SPECTRAL_ENABLE_UNSAFE_LEGACY;return 'Start unsafe prototype'});
+        await start(f,p,'revoked-modal');assert.equal(f.provider.commandServers.size,0);assert.match(f.messages.at(-1).error,/changed/);
+        process.env.SPECTRAL_ENABLE_UNSAFE_LEGACY='1';f.setChoose(async()=> 'Start unsafe prototype');await start(f,p,'approved');
+        const entry=[...f.provider.commandServers.values()][0];assert.ok(entry.server.listening);
+        const peer=net.createConnection(p,'127.0.0.1');await new Promise((r,j)=>{peer.once('connect',r);peer.once('error',j)});
+        delete process.env.SPECTRAL_ENABLE_UNSAFE_LEGACY;
+        const closed=new Promise((r,j)=>{peer.once('close',r);peer.once('error',j)});peer.write('1+1\0');await closed;
+        assert.equal(f.messages.filter(m=>m.type==='cmdServerCommand').length,0);assert.equal(f.provider.commandServers.size,0);
+    }));
     test('legacy eval listener refuses absent native consent, inactive/untrusted editor, and active SIP',()=>fixture(async f=>{
         const p=await port();await start(f,p,'declined');
         assert.equal(f.provider.commandServers.size,0);assert.equal(f.messages.at(-1).ok,false);assert.match(f.messages.at(-1).error,/declined/);

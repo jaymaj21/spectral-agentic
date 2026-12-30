@@ -8,6 +8,8 @@ const {randomBytes}=require('node:crypto');
 const {createStaleReviewRestart}=require('./vscodeStaleReviewRestart');
 const {reviewCombined}=require('./semanticCombinedReview');
 const {renderReviewHtml}=require('./semanticReviewPage');
+const {createMergeRenderedLanePager,handleRenderedLanePageRequest}=require('./renderedLanePaging');
+const {openFidelityMergePanel}=require('./vscodeFidelityMerge');
 const {previewExport}=require('./semanticMergeExport');
 const {splitEnvelope}=require('./semanticCompanionEnvelope');
 const {buildAnnotationReviewAudit,checkAnnotationReview}=require('./annotationReviewAudit');
@@ -84,14 +86,14 @@ function openMergeReviewPanel(vscode,context,files,preparedInput=null,provenance
     if(preparedInput)verifySnapshots(vscode,input.snapshots);
     const overview=branchOverview(input),sourceDiffs=sourceDifferences(input);
     const session=randomBytes(16).toString('hex');
-    let revision=1,disposed=false,busy=false,stale=false,review,pendingExport=null,exported=null;
+    let revision=1,disposed=false,busy=false,stale=false,review,pendingExport=null,exported=null,renderedLanePager=null,laneRevision=0,fidelityPanel=null;
     const compute=choices=>reviewCombined(input.htmls.base,input.htmls.left,input.htmls.right,input.options,choices);
     review=compute();
     verifySnapshots(vscode,input.snapshots);
     const exportFiles=Object.fromEntries(sides.map((side,i)=>[side,{source:input.snapshots[2*i].filename,html:input.snapshots[2*i+1].filename}]));
     const render=(value=review,rev=revision,pending=pendingExport,completed=exported)=>renderReviewHtml(
         pending?{status:'approval-required',review:value,approvalTemplate:pending.approval}:value,
-        {webview:{session,revision:rev,branches:overview,sourceDiffs,output:outputOverview(value),exported:completed}});
+        {webview:{session,revision:rev,branches:overview,sourceDiffs,output:outputOverview(value),exported:completed,renderedLanePaging:true,fidelityMergeAvailable:overview.left.projectionVerified&&overview.right.projectionVerified}});
     const ensurePage=page=>{if(Buffer.byteLength(page,'utf8')>MAX_HTML)throw err('Review exceeds webview display budget.');return page;};
     const first=render();
     if(Buffer.byteLength(first,'utf8')>MAX_HTML)throw err('Review exceeds webview display budget.');
@@ -99,14 +101,16 @@ function openMergeReviewPanel(vscode,context,files,preparedInput=null,provenance
     const panel=vscode.window.createWebviewPanel('spectralweb.mergeReview','Spectral Merge Review',vscode.ViewColumn.Beside,
         {enableScripts:true,enableCommandUris:false,localResourceRoots:[],retainContextWhenHidden:true});
     let messageSub,disposeSub,changeSub,showSub;
-    const close=()=>{disposed=true;messageSub?.dispose();changeSub?.dispose();showSub?.dispose();disposeSub?.dispose();};
+    const retireFidelity=()=>{try{fidelityPanel?.retire();}catch{}};
+    const closeFidelity=()=>{try{fidelityPanel?.dispose();}catch{}fidelityPanel=null;};
+    const close=()=>{disposed=true;closeFidelity();renderedLanePager?.retire();renderedLanePager=null;messageSub?.dispose();changeSub?.dispose();showSub?.dispose();disposeSub?.dispose();};
     const restart=createStaleReviewRestart({vscode,input,sides,labels,mode:'Merge',provenance,
         isLive:()=>stale&&!disposed,isBusy:()=>busy,
         open:(newFiles,prepared,selection)=>openMergeReviewPanel(vscode,context,newFiles,prepared,selection),
         retire:()=>panel.dispose()});
     const invalidate=()=>{
         if(disposed||stale)return;
-        stale=true;revision++;
+        stale=true;revision++;retireFidelity();renderedLanePager?.retire();renderedLanePager=null;
         // Replace old verified outputs and controls with an inert page.
         panel.webview.html=restart?.page()??'<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'"></head><body><h1>Merge review is stale</h1><p>A selected input changed, became unavailable, or has unsaved edits. Close this panel and run Spectral Web: Open Visual Merge Review again. Nothing was written.</p></body></html>';
     };
@@ -159,7 +163,7 @@ function openMergeReviewPanel(vscode,context,files,preparedInput=null,provenance
         const pending={directory,name,approval:candidate.approvalTemplate};
         const page=ensurePage(render(review,revision+1,pending,null));
         if(!check())return;
-        pendingExport=pending;exported=null;revision++;panel.webview.html=page;
+        pendingExport=pending;exported=null;revision++;retireFidelity();panel.webview.html=page;
     };
     const confirmNativeExport=async()=>{
         if(!pendingExport||review.status!=='verified-combined-preview'||!check())return;
@@ -175,7 +179,7 @@ function openMergeReviewPanel(vscode,context,files,preparedInput=null,provenance
         // The established exclusive new-directory export wrote the
         // receipt last and verified the exact output pair and originals.
         pendingExport=null;exported={directory:done.directory,sourceName:done.sourceName,companionName:done.companionName,receiptName:done.receiptName};
-        revision++;
+        revision++;retireFidelity();
         if(!disposed&&!stale){
             try{panel.webview.html=ensurePage(render());}
             catch{vscode.window.showInformationMessage('Spectral exported the verified pair to '+done.directory+'.');}
@@ -184,7 +188,31 @@ function openMergeReviewPanel(vscode,context,files,preparedInput=null,provenance
     try{
         messageSub=panel.webview.onDidReceiveMessage(async m=>{
             if(stale){await restart?.handle(m);return;}
-            if(disposed||stale||busy||!m||m.session!==session||m.revision!==revision)return;
+            if(disposed||stale||!m||m.session!==session||m.revision!==revision)return;
+            if(m.type==='mergeRenderedLanePage'){
+                // Each native review revision gets its own read-only pager;
+                // merged scope exists only for the current verified output.
+                if(!renderedLanePager||laneRevision!==revision){
+                    renderedLanePager?.retire();
+                    renderedLanePager=createMergeRenderedLanePager(input,review);laneRevision=revision;
+                }
+                const send=(type,payload)=>{if(!disposed&&!stale)void Promise.resolve(panel.webview.postMessage({type,session,revision,...payload})).catch(()=>{});};
+                handleRenderedLanePageRequest(m,{pager:renderedLanePager,check,send,isBusy:()=>busy,setBusy:x=>{busy=x;},mode:'merge'});return;
+            }
+            if(m.type==='retireFidelityMerge'&&exact(m,['type','session','revision'])){retireFidelity();return;}
+            if(busy)return;
+            if(m.type==='openFidelityMerge'&&exact(m,['type','session','revision'])){
+                if(!overview.left.projectionVerified||!overview.right.projectionVerified||!check())return;
+                busy=true;
+                try{
+                    const rev=revision,current=review;
+                    closeFidelity();
+                    fidelityPanel=openFidelityMergePanel(vscode,context,input,current,rev,
+                        ()=>!disposed&&!stale&&revision===rev&&review===current);
+                }catch(e){reply('mergeReviewError','Rich layout preview unavailable: '+(e?.message??'verification failed')+'. Source-aligned review remains available.');}
+                finally{busy=false;}
+                return;
+            }
             if(m.type==='checkInputs'&&exact(m,['type','session','revision'])){if(check())reply('mergeReviewChecked','All six saved inputs still match.');return;}
             if(m.type==='openMergeSource'&&exact(m,['type','session','revision','side','target'])){
                 busy=true;
@@ -222,7 +250,7 @@ function openMergeReviewPanel(vscode,context,files,preparedInput=null,provenance
                 const page=render(next,revision+1,null,null);
                 if(Buffer.byteLength(page,'utf8')>MAX_HTML)throw err('Review exceeds display budget.');
                 if(disposed||stale||!check())return;
-                review=next;pendingExport=null;exported=null;revision++;panel.webview.html=page;
+                review=next;pendingExport=null;exported=null;revision++;retireFidelity();panel.webview.html=page;
             }catch{reply('mergeReviewError','Choice could not be verified. No files changed. Check the current review and try again.');}
             finally{busy=false;}
         });

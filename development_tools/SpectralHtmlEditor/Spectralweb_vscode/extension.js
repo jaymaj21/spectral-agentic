@@ -56,7 +56,7 @@ function activate(context) {
             vscode.window.showInformationMessage('Open a source file first.');
             return;
         }
-        await vscode.commands.executeCommand('vscode.openWith', target, VIEW_TYPE);
+        await provider.openRichForUri(target);
     }));
 
     context.subscriptions.push(vscode.commands.registerCommand('spectralweb.refreshRichView', () => provider.refreshActiveRichView()));
@@ -135,6 +135,7 @@ class SpectralWebEditorProvider {
         this.sipControls = new Map();
         this.sipStarting = false;
         this.legacyStarting = false;
+        this.directRichOpenIntents=new Map();
     }
 
     async resolveCustomTextEditor(document, webviewPanel) {
@@ -154,8 +155,21 @@ class SpectralWebEditorProvider {
 
         const openingText = document.getText(),openingVersion=document.version;
         let companionFingerprint, sipSaveRequiresReview = false, initialRefreshBlocked = false;
-        const editorHtml = await this.loadInitialEditorHtml(document, (bytes, reviewRequired = false, refreshBlocked = reviewRequired) => {
-            companionFingerprint = fingerprint(bytes); sipSaveRequiresReview = reviewRequired; initialRefreshBlocked = refreshBlocked;
+        let editorHtml, openingBase=openingText,directRichOpen=false;
+        const intent=this.directRichOpenIntents.get(key);
+        this.directRichOpenIntents.delete(key);
+        if(intent && intent.expires>Date.now()){
+            const observed=await readRegular(localPath(document.uri)+'.html');
+            if(observed&&fingerprint(observed.bytes)===intent.fingerprint){
+                // Explicit saved companion opens its verified rich source,
+                // even if plain differs. No write until local rich Save.
+                editorHtml=intent.editorHtml;openingBase=intent.source;
+                companionFingerprint=intent.fingerprint;directRichOpen=true;
+                initialRefreshBlocked=sipSaveRequiresReview=openingBase!==openingText;
+            }else vscode.window.showWarningMessage('The selected rich companion changed before opening; using the normal safe source review.');
+        }
+        if(editorHtml===undefined)editorHtml=await this.loadInitialEditorHtml(document,(bytes,reviewRequired=false,refreshBlocked=reviewRequired)=>{
+            companionFingerprint=fingerprint(bytes);sipSaveRequiresReview=reviewRequired;initialRefreshBlocked=refreshBlocked;
         });
         const refreshGeneration=randomUUID();
         this.stateByDocument.set(key, {
@@ -165,8 +179,9 @@ class SpectralWebEditorProvider {
             companionFingerprint,
             sipSaveRequiresReview,initialRefreshBlocked,
             savedSourceText:document.isDirty===false?openingText:undefined,
-            plainText: openingText,appendEvidence:beginAppendEvidence(openingText,openingVersion),nativeOrigins:captureNativeOrigins(openingText,openingVersion),
-            conflicted: openingText !== document.getText()
+            directRichOpen,
+            plainText: openingBase,appendEvidence:beginAppendEvidence(openingText,openingVersion),nativeOrigins:captureNativeOrigins(openingText,openingVersion),
+            conflicted: openingBase!==document.getText()||openingText!==document.getText()
         });
 
 
@@ -740,6 +755,60 @@ class SpectralWebEditorProvider {
 
     // A TextDocument save event does not identify which editor/tab initiated it.
     // Only explicit rich saves may write the canonical companion.
+    // A standalone saved Spectral .html companion can be the sole
+    // surviving representation. Derive only the adjacent suffixless
+    // name from the selected path, never follow sourceUri metadata.
+    async resolveRichSourceUri(uri) {
+        if(!uri||uri.scheme!=='file'||!uri.fsPath?.toLowerCase().endsWith('.html'))return uri;
+        const filename=localPath(uri);
+        // Ordinary HTML is still a valid source file. Only the explicitly
+        // identified Spectral companion envelope enters this recovery flow.
+        const observed=await readRegular(filename);
+        if(!observed)return uri;
+        const html=observed.bytes.toString('utf8');
+        if(!Buffer.from(html,'utf8').equals(observed.bytes))return uri;
+        const meta=extractCompanionMetadata(html),fragment=extractEditorInnerHtml(html);
+        if(!meta||fragment===null)return uri;
+        const sourcePath=filename.slice(0,-5),sourceUri=vscode.Uri.file(sourcePath);
+        if(!path.basename(sourcePath)||meta.sourceFileName!==basename(sourceUri))return uri;
+        const dirty=()=> (vscode.workspace.textDocuments??[]).some(doc=>doc.isDirty&&doc.uri?.scheme==='file'&&
+            (process.platform==='win32'?doc.uri.fsPath.toLowerCase()===filename.toLowerCase():doc.uri.fsPath===filename));
+        if(dirty())throw Error('Save the selected HTML companion before opening its corresponding rich editor.');
+        // No reconstruction from an ambiguous projection or mutable HTML.
+        verifyLiveCandidateMarkup(meta.plainText,fragment,fragment);
+        if(await readRegular(sourcePath)){
+            this.directRichOpenIntents.set(sourceUri.toString(),{source:meta.plainText,editorHtml:fragment,fingerprint:fingerprint(observed.bytes),expires:Date.now()+10000});
+            return sourceUri;
+        }
+        if(vscode.workspace.isTrusted===false)throw Error('Trust this local workspace before creating a missing source.');
+        const bytes=Buffer.from(meta.plainText,'utf8');
+        if(bytes.toString('utf8')!==meta.plainText)throw Error('The stored source is not lossless UTF-8.');
+        const parent=await parentRecord(sourcePath);
+        const yes='Create source and open rich editor';
+        const choice=await vscode.window.showWarningMessage('This Spectral companion has no plain source file.',{modal:true,
+            detail:'Create '+basename(sourceUri)+' from the verified source stored in '+basename(uri)+'? The HTML companion will remain unchanged and no existing file will be overwritten.'},yes);
+        if(choice!==yes)return null;
+        const verify=async()=>{
+            await verifyParent(parent);
+            if(vscode.workspace.isTrusted===false||dirty()||!sameRecord(observed,await readRegular(filename))||await readRegular(sourcePath))
+                throw Error('The companion or source path changed; nothing was overwritten.');
+        };
+        await publishSource({filename:sourcePath,old:null,bytes,parent,verify});
+        vscode.window.showInformationMessage('Created '+basename(sourceUri)+' from the saved Spectral companion. Rich Ctrl+S will save both views.');
+        return sourceUri;
+    }
+
+    async openRichForUri(uri) {
+        try{
+            const target=await this.resolveRichSourceUri(uri);
+            if(target){
+                try{await vscode.commands.executeCommand('vscode.openWith',target,VIEW_TYPE);}
+                finally{this.directRichOpenIntents.delete(target.toString());}
+            }
+            return target;
+        }catch(error){vscode.window.showWarningMessage('Could not open Spectral rich view: '+error.message);return null;}
+    }
+
     async refreshActiveRichView() {
         // Prefer the actually active rich panel; otherwise the active plain
         // file determines the only permitted target (never an unrelated tab).
@@ -748,15 +817,27 @@ class SpectralWebEditorProvider {
         const document=vscode.window.activeTextEditor?.document;
         if(!document||document.uri.scheme!=='file'||document.isUntitled)
             return vscode.window.showInformationMessage('Open a named source file first.');
-        const key=document.uri.toString();
+        let target=document.uri;
+        // If the selected plain tab is actually a saved Spectral companion,
+        // use its adjacent source. Dirty HTML is never used as authority.
+        if(document.isDirty===false && target.fsPath?.toLowerCase().endsWith('.html')){
+            try{target=await this.resolveRichSourceUri(target);}
+            catch(error){return vscode.window.showWarningMessage(error.message);}
+            if(!target)return;
+        }
+        const key=target.toString();
         let control=this.sipControls.get(key);
         if(control?.current()){
+            this.directRichOpenIntents.delete(key);
             control.panel.reveal?.(undefined,false);
             return this.requestRichRefresh(control);
         }
-        if(document.isDirty!==false)
+        if(document.isDirty!==false){
+            this.directRichOpenIntents.delete(key);
             return vscode.window.showInformationMessage('Save the plain source first; Spectral refresh does not save or discard either editor.');
-        await vscode.commands.executeCommand('vscode.openWith',document.uri,VIEW_TYPE);
+        }
+        try{await vscode.commands.executeCommand('vscode.openWith',target,VIEW_TYPE);}
+        finally{this.directRichOpenIntents.delete(key);}
         control=this.sipControls.get(key);
         if(control?.current())return this.requestRichRefresh(control);
     }
@@ -1411,9 +1492,18 @@ class SpectralWebEditorProvider {
     // requires explicit native approval and verified recovery of originals.
     async commitHumanRichView(document,message,control) {
         const key=document.uri.toString(),state=this.stateByDocument.get(key);
-        if(!state||!control?.current()||control.panel.active!==true||control.panel.visible===false||
-            document.uri.scheme!=='file'||document.isUntitled||vscode.workspace.isTrusted===false)
-            throw Error('Open the active named local rich editor in a trusted workspace before committing.');
+        if(!state||!control?.current())throw Error('Spectral rich editor is no longer current.');
+        if(control.panel.active!==true||control.panel.visible===false||document.uri.scheme!=='file'||document.isUntitled||vscode.workspace.isTrusted===false){
+            // Keep the pre-existing ordinary rich Save path for editors
+            // that are not eligible for the new local conflict authority.
+            // applyWebviewChange still refuses stale or competing source.
+            if(!state.conflicted&&document.getText()===state.plainText){
+                await this.applyWebviewChange(document,message);
+                await this.saveDocumentAndRichLayer(document);
+                return;
+            }
+            throw Error('Open the active named local rich editor in a trusted workspace before replacing competing source.');
+        }
         const sourcePath=localPath(document.uri),companionPath=sourcePath+'.html';
         const sourceDisk=await readRegular(sourcePath),companionDisk=await readRegular(companionPath);
         const changedCompanion=fingerprint(companionDisk?.bytes??null)!==state.companionFingerprint;
@@ -1816,8 +1906,18 @@ class SpectralWebEditorProvider {
             'Start unsafe prototype');
     }
 
+    unsafeLegacyHostEnabled() {
+        return process.env.SPECTRAL_ENABLE_UNSAFE_LEGACY === "1";
+    }
+
     legacyEntryCurrent(entry) {
-        return !!entry&&Date.now()<entry.expiresAt&&this.legacyPanelCurrent(entry.documentKey,entry.webview);
+        return this.unsafeLegacyHostEnabled()&&!!entry&&Date.now()<entry.expiresAt&&this.legacyPanelCurrent(entry.documentKey,entry.webview);
+    }
+
+    legacyAcceptCurrent(serverKey,entry) {
+        if(this.legacyEntryCurrent(entry))return true;
+        if(entry&&this.commandServers.get(serverKey)===entry)void this.closeCommandServer(serverKey,entry).catch(()=>{});
+        return false;
     }
 
     async handleStartCmdServer(webview, document, message) {
@@ -1825,6 +1925,7 @@ class SpectralWebEditorProvider {
         const port = Number(message.port);
         let ownsStart=false;
         try {
+            if(!this.unsafeLegacyHostEnabled())throw Error("Legacy network evaluation is disabled by default. Use authenticated SIP/1; isolated developers must explicitly launch with SPECTRAL_ENABLE_UNSAFE_LEGACY=1.");
             if(this.localLiteralAdoption)throw Error('Finish or cancel the local literal source review before starting a listener.');
             if(this.sipStarting||[...this.sipControls.values()].some(c=>c.session))
                 throw Error('Stop the SIP/1 session before starting the legacy prototype evaluator.');
@@ -1836,7 +1937,7 @@ class SpectralWebEditorProvider {
             this.legacyStarting=true;ownsStart=true;
             const choice=await this.confirmLegacyPrototype(document,port);
             if(choice!=='Start unsafe prototype')throw Error('Unsafe prototype consent declined. Use authenticated SIP/1 instead.');
-            if(!this.legacyPanelCurrent(documentKey,webview)||this.localLiteralAdoption||this.sipStarting||[...this.sipControls.values()].some(c=>c.session)||this.commandServers.size)
+            if(!this.unsafeLegacyHostEnabled()||!this.legacyPanelCurrent(documentKey,webview)||this.localLiteralAdoption||this.sipStarting||[...this.sipControls.values()].some(c=>c.session)||this.commandServers.size)
                 throw Error('Editor, trust or command session changed during confirmation.');
             const server=net.createServer(socket=>this.handleCommandSocket(webview,serverKey,socket));
             const entry={server,documentKey,webview,port,sockets:new Set(),expiresAt:Date.now()+10*60*1000,timer:null};
@@ -1893,7 +1994,7 @@ class SpectralWebEditorProvider {
 
     handleCommandSocket(webview, serverKey, socket) {
         const entry = this.commandServers.get(serverKey);
-        if (!this.legacyEntryCurrent(entry)||entry.webview!==webview||entry.sockets.size>=4) {
+        if (!this.legacyAcceptCurrent(serverKey,entry)||entry.webview!==webview||entry.sockets.size>=4) {
             socket.destroy();
             return;
         }
@@ -1904,7 +2005,7 @@ class SpectralWebEditorProvider {
         socket.spectralCommandBusy = false;
         let buffer = '';
         socket.on('data', chunk => {
-            if(!this.legacyEntryCurrent(entry)){socket.destroy();return;}
+            if(!this.legacyAcceptCurrent(serverKey,entry)){socket.destroy();return;}
             buffer += chunk;
             if (Buffer.byteLength(buffer, 'utf8') > 1024 * 1024) {
                 socket.end('Error: command exceeds 1 MiB\0');
@@ -1935,7 +2036,7 @@ class SpectralWebEditorProvider {
 
     dispatchNextSocketCommand(webview, serverKey, socket) {
         if (socket.destroyed || socket.spectralCommandBusy || !socket.spectralCommandQueue.length) return;
-        if(!this.legacyEntryCurrent(this.commandServers.get(serverKey))){socket.destroy();return;}
+        if(!this.legacyAcceptCurrent(serverKey,this.commandServers.get(serverKey))){socket.destroy();return;}
         const command = socket.spectralCommandQueue.shift();
         socket.spectralCommandQueueBytes-=Buffer.byteLength(command,'utf8');
         const requestId = getNonce();
@@ -1955,7 +2056,7 @@ class SpectralWebEditorProvider {
         const pending = this.pendingCommandExecutions.get(requestId);
         if (!pending||pending.webview!==webview) return;
         this.pendingCommandExecutions.delete(requestId);
-        if(!this.legacyEntryCurrent(this.commandServers.get(pending.serverKey))){pending.socket.destroy();return;}
+        if(!this.legacyAcceptCurrent(pending.serverKey,this.commandServers.get(pending.serverKey))){pending.socket.destroy();return;}
         if (pending.socket.destroyed) return;
         const prefix = message.ok ? 'Result: ' : 'Error: ';
         const value = message.ok ? message.result : message.error;
@@ -2069,7 +2170,7 @@ class SpectralWebEditorProvider {
             richLayerFileName: `${basename(document.uri)}.html`,
             initialEditorHtml,
             refreshGeneration,
-            sourceText: typeof document.getText === 'function' ? document.getText() : undefined,
+            sourceText: this.stateByDocument.get(document.uri.toString())?.directRichOpen ? this.stateByDocument.get(document.uri.toString()).plainText : (typeof document.getText === 'function' ? document.getText() : undefined),
             editorFunctionNames: [...fs.readFileSync(
                 vscode.Uri.joinPath(this.context.extensionUri, 'media', 'editor.js').fsPath, 'utf8'
             ).matchAll(/^    (?:async )?function ([A-Za-z_$][\w$]*)\(/gm)].map(match => match[1]).filter(name=>!['currentSipEpoch','captureSipSnapshot','handleSipSnapshot','handleSipInsertNotes','sipLiveAnchorResolver','richRefreshBusy','handleRichRefreshApply','getPlainTextFrom','getEditorHtmlFrom','captureDeferredEditorAction','claimDeferredEditorAction','cancelDeferredEditorAction','openDeferredFilePicker','readDeferredFile','insertCapturedMedia','beginDeferredSvgInsertion','completeDeferredSvgInsertion','startDeferredRecording','finishDeferredRecording','retainRecoveredRecording','insertRecoveredRecording','updateRecordingRecoveryStrip','handleRecordingRecoveryResult','buildRecordedMedia','browserRecordingPermission','finishBrowserRecording','failBrowserRecording','readDeferredFile','insertCapturedMedia','deferredCursorCurrent','claimDeferredToken'].includes(name))

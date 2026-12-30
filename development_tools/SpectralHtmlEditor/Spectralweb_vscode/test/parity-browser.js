@@ -622,6 +622,14 @@ async function run() {
                 const layoutMarkup = editor.innerHTML;
                 async function roundTrip() {
                     let savedBlob;
+                    // Ephemeral editing markers must not survive saved HTML
+                    // or pollute the independently loaded rich document.
+                    for (const cls of ['cursor','cursor-marker','line-number']) {
+                        const marker=document.createElement('span');
+                        marker.className=cls;marker.textContent='transient fixture';
+                        editor.appendChild(marker);
+                    }
+                    const liveBeforeExport=editor.innerHTML;
                     const originalCreateUrl = URL.createObjectURL;
                     const originalClick = HTMLAnchorElement.prototype.click;
                     URL.createObjectURL = blob => { savedBlob = blob; return 'blob:test'; };
@@ -629,6 +637,10 @@ async function run() {
                     try { saveInnerHtmlLocally(); }
                     finally { URL.createObjectURL = originalCreateUrl; HTMLAnchorElement.prototype.click = originalClick; }
                     if (!savedBlob) throw Error('Standalone did not save a local HTML blob');
+                    if (editor.innerHTML!==liveBeforeExport) throw Error('Standalone export mutated live editor');
+                    const savedDoc=new DOMParser().parseFromString(await savedBlob.text(),'text/html');
+                    if (savedDoc.querySelector('#editor .cursor,#editor .cursor-marker,#editor .line-number'))
+                        throw Error('Standalone persisted transient markers');
                     const html = await savedBlob.text();
                     if (!html.startsWith('<!DOCTYPE html>')) throw Error('Standalone save uses quirks mode');
                     editor.removeAttribute('style');
@@ -651,6 +663,25 @@ async function run() {
                 }
                 await roundTrip();
                 await roundTrip();
+                const metadataBeforeRace=editor.innerHTML;
+                const originalText=File.prototype.text;
+                let finishRead;
+                File.prototype.text=function(){return new Promise(resolve=>{finishRead=resolve;});};
+                try {
+                    const files = new DataTransfer();
+                    files.items.add(new File(['older incoming text'], 'race.txt', {type:'text/plain'}));
+                    input.files=files.files;input.dispatchEvent(new Event('change'));
+                    if(!fileLoadInProgress||!finishRead)throw Error('Standalone did not begin deferred file load');
+                    editor.appendChild(document.createTextNode('newer unsaved edit'));
+                    const newer=editor.innerHTML;
+                    finishRead('older incoming text');
+                    for(let i=0;fileLoadInProgress&&i<100;i++)await new Promise(done=>setTimeout(done,10));
+                    if(fileLoadInProgress||editor.innerHTML!==newer)throw Error('Standalone file read replaced newer editing state');
+                } finally {
+                    File.prototype.text=originalText;
+                    editor.innerHTML=metadataBeforeRace;
+                    hydrateEditorControls(editor);
+                }
                 output.textContent = 'PASS: standalone companion, note, caret, escaped quote matching, outer-brace navigation, Gemini LaTeX, SVG hyperlinks, and '
                     + before.length + ' SVGs retain their sizes and positions across two saves and reopens';
             } catch (err) { output.textContent = 'FAIL: ' + err.message; }

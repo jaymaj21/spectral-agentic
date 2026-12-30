@@ -1917,6 +1917,9 @@ proc build-client {} {
       -background white -foreground white -width 1 -borderwidth 0 \
       -yscrollcommand [list vscroll-sync "$w(RightInfo) $w(RightText)" 2]
 
+    foreach role {LeftText RightText} {
+        bind $w($role) <Configure> {+catch {schedule-current-diff-outline}}
+    }
     foreach {role side} {LeftInfo 1 LeftCB 1 RightInfo 2 RightCB 2} {
         bind $w($role) <MouseWheel> [list hlt:gutterWheel $side %D]
         bind $w($role) <Button-4> [list hlt:gutterWheel $side 120]
@@ -3995,6 +3998,7 @@ proc vscroll-sync {windowlist id y0 y1} {
     # Gutter callbacks include the main widget in their list. They are
     # geometry notifications, not user scroll commands.
     if {$widget in $windowlist} {return}
+    catch {schedule-current-diff-outline}
     hlt:syncVScrollbar $side
     if {[info exists g(disableSyncing)] ||
         ([info exists g(vscroll_running)] && $g(vscroll_running)) ||
@@ -4919,6 +4923,88 @@ proc hlt:previewRecoveryStream {widget raw} {
     return [dict create stream $recovered issues $issues]
 }
 
+# A damaged Tcl list has lost its authoritative token boundaries. For
+# read-only display only, seek complete independent blocks at line
+# boundaries, preserve the damaged raw portion visibly, and exclude
+# every external/embedded attachment. Never evaluate list data.
+proc hlt:recoverMalformedList {raw} {
+    if {![catch {llength $raw}] || [string length $raw]>524288} {return {}}
+    set starts {0};set search 0;set size [string length $raw]
+    # Only line beginnings with a candidate native key can resynchronise.
+    # Bounds avoid quadratic scans of adversarial input.
+    while {[regexp -indices -start $search -- {\n[ \t]*(?:BG|DF|P|E|S|/S|T|N|F|M|I|EXT|C|V|G|EI|EN|EC|EV|EG|EM|EF)[ \t]} $raw hit]} {
+        lappend starts [expr {[lindex $hit 0]+1}]
+        set search [expr {[lindex $hit 1]+1}]
+        if {[llength $starts]>=256} {break}
+    }
+    lappend starts $size
+    set keys {BG DF P E S /S T N F M I EXT C V G EI EN EC EV EG EM EF}
+    set work 0;set attempts 0;set combined {};set consumed 0;set found 0
+    # Greedily recover the earliest complete independent block. Continue
+    # after each damaged interval, rather than requiring the whole suffix
+    # to parse. Never present inferred boundaries as authoritative.
+    for {set i 0} {$i<[llength $starts]-1} {} {
+        set at [lindex $starts $i];set block {};set next -1
+        set limit [expr {min([llength $starts]-1,$i+12)}]
+        for {set j [expr {$i+1}]} {$j<=$limit} {incr j} {
+            set end [lindex $starts $j]
+            set candidate [string range $raw $at [expr {$end-1}]]
+            incr work [string length $candidate];incr attempts
+            if {$work>8388608 || $attempts>512} {break}
+            if {[catch {set length [llength $candidate]}] || !$length || $length%2} {continue}
+            set valid 1
+            foreach {key value} $candidate {if {$key ni $keys} {set valid 0;break}}
+            if {$valid} {set block $candidate;set next $j;break}
+            # Adding later list elements cannot fix an already unknown key.
+            break
+        }
+        if {$work>8388608 || $attempts>512} {break}
+        if {$next<0} {incr i;continue}
+        if {$at>$consumed} {
+            set gap [string range $raw $consumed [expr {$at-1}]]
+            set excerpt [string range $gap 0 8191]
+            if {[string length $gap]>8192} {append excerpt "\n[format {[%d more raw characters in original pane]} [expr {[string length $gap]-8192}]]"}
+            lappend combined DAMAGE $excerpt
+        }
+        lappend combined {*}$block
+        set found 1;set consumed [lindex $starts $next];set i $next
+    }
+    if {!$found} {return {}}
+    if {$consumed<$size} {
+        set gap [string range $raw $consumed end];set excerpt [string range $gap 0 8191]
+        if {[string length $gap]>8192} {append excerpt "\n[format {[%d more raw characters in original pane]} [expr {[string length $gap]-8192}]]"}
+        lappend combined DAMAGE $excerpt
+    }
+    set safe {};set active {}
+    foreach {key value} $combined {
+        if {$key eq "DAMAGE"} {
+            # Do not carry an inferred style span through malformed data.
+            foreach tag [lreverse [dict keys $active]] {
+                for {set count [dict get $active $tag]} {$count>0} {incr count -1} {lappend safe /S $tag}
+            }
+            set active {}
+            lappend safe T "\n\[Unparsed HLT syntax damage; original raw pane retained\]\n$value\n\[Heuristic recovery resumes\]\n"
+            continue
+        }
+        # No recovered attachments, scripts, external links or semantic
+        # image declarations from ambiguous syntax. Original raw intact.
+        if {$key in {BG DF P E S /S T}} {
+            if {$key in {P E S /S}} {
+                set tag $value
+                if {$key in {P E} && ![catch {llength $value}]} {set tag [lindex $value 0]}
+                if {[string match spectral_media_* $tag] || [string match hyperref_* $tag] || [string match target_* $tag]} {continue}
+                if {$key eq "S"} {dict incr active $tag}
+                if {$key eq "/S" && [dict exists $active $tag]} {
+                    dict incr active $tag -1
+                    if {[dict get $active $tag]<=0} {dict unset active $tag}
+                }
+            }
+            lappend safe $key $value
+        } else {lappend safe T "\[unrendered $key\]"}
+    }
+    return $safe
+}
+
 proc merge-rendered-refresh {{explicitReplace 0}} {
     global w finfo g hlt_unverified_render
     if {![merge-is-hlt-mode]} {return 1}
@@ -4991,6 +5077,21 @@ proc merge-rendered-refresh {{explicitReplace 0}} {
                 set g(mergeRenderedMode) provisional
                 set g(mergeRenderedStatus) "Best effort (read-only): recovered text; some rich records could not be displayed."
             }
+            $rt configure -state disabled
+            return 1
+        }
+        if {![hlt:historicalReviewBlocked] && [catch {llength $raw}] && ![catch {
+            set heuristic [hlt:recoverMalformedList $raw]
+            if {![llength $heuristic]} {error {No bounded independent suffix.}}
+            $rt delete 1.0 end
+            hlt:resetRenderedStyles $rt
+            set plan [hlt:previewRecoveryStream $rt $heuristic]
+            hlt:resetRenderedStyles $rt
+            hlt:restore $rt [dict get $plan stream] loadingFromFile $finfo(pth,1) recoverPreview
+        } heuristicError]} {
+            set hlt_unverified_render($rt) 1
+            set g(mergeRenderedMode) provisional
+            set g(mergeRenderedStatus) "Heuristic syntax recovery (read-only): original raw retained; attachments omitted. Resolve raw HLT before Save."
             $rt configure -state disabled
             return 1
         }
@@ -6359,8 +6460,106 @@ proc set-tag {pos newtag {oldtag ""} {setpos 0}} {
     return $thisdiff
 }
 
+# Current diff is a navigation overlay, not a material Text tag.
+# Draw four narrow bright-orange strips around the selected logical row
+# block in each main pane. Never modify source, rich style, padding or
+# scroll position; remove clipped edges rather than imply false extents.
+proc current-diff-outline-rects {width height top bottom topEdge bottomEdge {thickness 4}} {
+    if {$width<8 || $height<2 || $bottom<=$top} {return {}}
+    set top [expr {max(0,min($height,$top))}]
+    set bottom [expr {max(0,min($height,$bottom))}]
+    if {$bottom<=$top} {return {}}
+    set t [expr {max(1,min($thickness,$width/2,$bottom-$top))}]
+    set rects [dict create left [list 0 $top $t [expr {$bottom-$top}]] right [list [expr {$width-$t}] $top $t [expr {$bottom-$top}]]]
+    if {$topEdge} {dict set rects top [list 0 $top $width $t]}
+    if {$bottomEdge} {dict set rects bottom [list 0 [expr {$bottom-$t}] $width $t]}
+    return $rects
+}
+proc current-diff-outline-geometry {widget first last} {
+    if {![winfo exists $widget] || ![winfo ismapped $widget] || $first<1 || $last<$first} {return {}}
+    set width [winfo width $widget];set height [winfo height $widget]
+    if {$width<8 || $height<2} {return {}}
+    set topLine [expr {int([$widget index @0,0])}]
+    set bottomLine [expr {int([$widget index "@0,[expr {$height-1}]"])}]
+    if {$last<$topLine || $first>$bottomLine} {return {}}
+    set top 0;set bottom $height;set topEdge 0;set bottomEdge 0
+    set info [$widget dlineinfo "$first.0"]
+    if {[llength $info]==5} {
+        set y [lindex $info 1]
+        if {$y>=0 && $y<$height} {set top $y;set topEdge 1}
+    }
+    # Last *display* line of the logical end, with images/wrapped text.
+    set info [$widget dlineinfo "$last.end"]
+    if {[llength $info]==5 && [lindex $info 3]>0} {
+        set endY [expr {[lindex $info 1]+[lindex $info 3]}]
+        # dlineinfo can report clipped height at the viewport bottom;
+        # omit the horizontal edge there rather than drawing a false end.
+        if {$endY>0 && $endY<$height} {set bottom $endY;set bottomEdge 1}
+    }
+    return [current-diff-outline-rects $width $height $top $bottom $topEdge $bottomEdge]
+}
+proc current-diff-outline-hide {widget} {
+    global g
+    unset -nocomplain g(current_outline_geometry,$widget)
+    foreach edge {top bottom left right} {
+        set strip "${widget}.spectralOutline_$edge"
+        if {[winfo exists $strip]} {catch {place forget $strip}}
+    }
+}
+proc current-diff-outline-clear {} {
+    global g w
+    if {[info exists g(current_outline_timer)]} {catch {after cancel $g(current_outline_timer)};unset g(current_outline_timer)}
+    foreach role {LeftText RightText} {
+        if {[info exists w($role)] && [winfo exists $w($role)]} {current-diff-outline-hide $w($role)}
+    }
+}
+proc current-diff-outline-place {widget side first last} {
+    global g
+    set rects [current-diff-outline-geometry $widget $first $last]
+    set prior [expr {[info exists g(current_outline_geometry,$widget)] ? $g(current_outline_geometry,$widget) : {}}]
+    foreach edge {top bottom left right} {
+        set strip "${widget}.spectralOutline_$edge"
+        if {![dict exists $rects $edge]} {
+            if {[dict exists $prior $edge] && [winfo exists $strip]} {place forget $strip}
+            continue
+        }
+        if {[dict exists $prior $edge] && [dict get $prior $edge] eq [dict get $rects $edge] && [winfo exists $strip]} {continue}
+        if {![winfo exists $strip]} {
+            frame $strip -background #ff7900 -borderwidth 0 -highlightthickness 0 -takefocus 0
+            # Narrow strips occupy only the border; wheel input remains
+            # delegated to the same main text pane.
+            bind $strip <MouseWheel> [list hlt:gutterWheel $side %D]
+            bind $strip <Button-4> [list hlt:gutterWheel $side 120]
+            bind $strip <Button-5> [list hlt:gutterWheel $side -120]
+            bind $strip <Button-1> [list focus $widget]
+        }
+        lassign [dict get $rects $edge] x y width height
+        place $strip -in $widget -x $x -y $y -width $width -height $height -bordermode outside
+        raise $strip
+    }
+    set g(current_outline_geometry,$widget) $rects
+}
+proc run-current-diff-outline {} {
+    global g w
+    unset -nocomplain g(current_outline_timer)
+    if {![info exists g(pos)] || ![info exists g(scrdiff,$g(pos))] || $g(pos)<1 ||
+        ([info exists g(count)] && $g(pos)>$g(count))} {current-diff-outline-clear;return}
+    lassign $g(scrdiff,$g(pos)) expression s1 e1 s2 e2 type
+    foreach {role side a b} [list LeftText 1 $s1 $e1 RightText 2 $s2 $e2] {
+        if {[info exists w($role)] && [winfo exists $w($role)]} {
+            if {[catch {current-diff-outline-place $w($role) $side $a $b}]} {catch {current-diff-outline-hide $w($role)}}
+        }
+    }
+}
+proc schedule-current-diff-outline {} {
+    global g
+    if {[info exists g(current_outline_timer)]} {return}
+    set g(current_outline_timer) [after idle run-current-diff-outline]
+}
+
 proc clear-current-diff-visuals {} {
     global w
+    catch {current-diff-outline-clear}
     set ctag [hltdiff_tag currtag]
 
     foreach window {LeftText LeftInfo LeftCB RightText RightInfo RightCB} {
@@ -6465,6 +6664,7 @@ proc move {value {relative 1} {setpos 1}} {
     #debug-info "   ...update-display from move"
     update-display
     catch {schedule-sync-line-heights}
+    catch {schedule-current-diff-outline}
 
 }
 
@@ -6743,6 +6943,7 @@ proc wipe-window {} {
     global w
 
     hlt:resetScrollLayout
+    catch {current-diff-outline-clear}
     wipe
 
     foreach mod {Left Right} {
@@ -8591,6 +8792,7 @@ proc run-sync-line-heights {} {
         ([info exists g(sync_line_heights_running)] && $g(sync_line_heights_running))} {return}
     set g(sync_line_heights_running) 1
     try {catch {sync-line-heights}} finally {set g(sync_line_heights_running) 0}
+    catch {schedule-current-diff-outline}
 }
 proc sync-line-heights {} {
     global w g

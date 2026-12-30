@@ -1,6 +1,6 @@
 # Spectral Tcl/Tk command client — status and roadmap
 
-The existing spectral_on_barebones.tk command server is an opt-in prototype that evaluates received Tcl. It is not a production security boundary. Use only trusted local input; never expose it remotely.
+The legacy spectral_on_barebones.tk network evaluator is disabled by default and is not a production interface. Only an isolated explicitly developer-enabled process can request a separate native unsafe-prototype confirmation. Use authenticated typed SIP/1 for augmentation; never send AI data to the evaluator.
 
 The proposed shared SIP/1 revision 2 replacement is documented in [the insertion protocol](../spectral-protocol/Spectral-Insertion-Protocol-v1.md). [The AI command client guide](../spectral-protocol/Spectral-AI-Command-Client-Guide.md) is intended to accompany the Node and Tcl clients and be handed directly to an AI. The structured Node client is implemented in the active VS Code extension (sip_client.cjs), and the new dedicated Tcl client is implemented in this directory for the live VS Code subset. The authenticated headless Tcl loopback session is tested with a mock adapter; actual Tcl/Tk editor integration remains pending. Do not send SIP requests through legacy Tcl -c/-f modes. No fallback to arbitrary script evaluation will be part of the safe production protocol.
 
