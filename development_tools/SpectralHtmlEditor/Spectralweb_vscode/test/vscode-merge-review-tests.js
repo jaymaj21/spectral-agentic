@@ -54,6 +54,33 @@ const pageData=p=>unpack(p.webview.html).data;
 const message=(d,choices)=>({type:'applyChoices',session:d.webview.session,revision:d.webview.revision,choices});
 const choose=(d,layer,side)=>({...d.choicesTemplate,[layer]:{...d.choicesTemplate[layer],choices:d.choicesTemplate[layer].choices.map(c=>({...c,choose:side}))},...(layer==='source'?{rich:null}:{})});
 module.exports=test=>{
+    test('native mixed-order webview reveals ordinary choices, invalidates stale stage on order change and verifies separate receipt',()=>fixture(async f=>{
+        const a='first_anchor_and_code_segment_far_enough;',b='second_separate_code_segment_abcdefgh;',c='third_stable_ordinary_annotation_abcdefgh;',s=a+b+c;
+        const old=note('old','ancestor'),lc=note('old','left change'),rc=note('old','right change'),l1=note('l1','L1'),l2=note('l2','L2'),r1=note('r1','R1'),r2=note('r2','R2');
+        for(const side of ['base','left','right'])fs.writeFileSync(f.files[side].source.fsPath,s);
+        fs.writeFileSync(f.files.base.html.fsPath,html(s,a+b+c+old));
+        fs.writeFileSync(f.files.left.html.fsPath,html(s,a+l1+b+l2+c+lc));
+        fs.writeFileSync(f.files.right.html.fsPath,html(s,a+r1+b+r2+c+rc));
+        const before=f.paths.map(p=>fs.readFileSync(p)),p=await f.open();let d=pageData(p);
+        assert.equal(d.mixedStage,'order');assert.equal(d.richGroups.length,2);
+        let u=runPage(p.webview.html,{webview:true});u.radio('rich-0','right-then-left').change();u.radio('rich-1','left').change();u.find('button','Apply choices to preview').click();await p.webview.receive(u.messages.at(-1));
+        d=pageData(p);assert.equal(d.mixedStage,'atomic');assert.equal(d.richGroups.length,3);const stageId=d.richGroups.at(-1).id;
+        u=runPage(p.webview.html,{webview:true});u.radio('rich-2','left').change();u.find('button','Apply choices to preview').click();await p.webview.receive(u.messages.at(-1));
+        d=pageData(p);assert.equal(d.status,'verified-combined-preview');assert.equal(d.complete.companion,html(s,a+r1+l1+b+l2+c+lc));
+        const forged=JSON.parse(JSON.stringify(d.choicesTemplate));forged.rich.choices[0].choose='right';
+        await p.webview.receive(message(d,forged));assert.equal(pageData(p).webview.revision,d.webview.revision);
+        u=runPage(p.webview.html,{webview:true});u.radio('rich-0','right').change();u.find('button','Apply choices to preview').click();const reset=u.messages.at(-1);assert.equal(reset.choices.rich.choices.length,2);await p.webview.receive(reset);
+        d=pageData(p);assert.equal(d.mixedStage,'atomic');assert.equal(d.richGroups.at(-1).choose,null);assert.notEqual(d.richGroups.at(-1).id,stageId);
+        u=runPage(p.webview.html,{webview:true});u.radio('rich-2','right').change();u.find('button','Apply choices to preview').click();await p.webview.receive(u.messages.at(-1));
+        d=pageData(p);assert.equal(d.status,'verified-combined-preview');assert.equal(d.complete.companion,html(s,a+r1+b+l2+c+rc));
+        f.queue.push([f.uri(f.dir)]);await p.webview.receive({type:'prepareExport',session:d.webview.session,revision:d.webview.revision});const approved=pageData(p);
+        assert.match(approved.approvalTemplate.explicitMixedOrderAtomicEvidenceSha256,/^[a-f0-9]{64}$/);
+        f.setExportApproval(true);await p.webview.receive({type:'confirmExport',session:approved.webview.session,revision:approved.webview.revision,approved:true});
+        const done=pageData(p).webview.exported;const receipt=JSON.parse(fs.readFileSync(path.join(done.directory,done.receiptName),'utf8'));
+        assert.equal(receipt.explicitMixedOrderAtomicEvidence.evidenceSha256,approved.approvalTemplate.explicitMixedOrderAtomicEvidenceSha256);
+        assert.deepEqual(receipt.explicitOrderedAdditionEvidence.decisions.map(x=>x.selectedOrder),[['r1'],['l2']]);
+        assert.deepEqual(f.paths.map(x=>fs.readFileSync(x)),before);
+    }));
     test('native visual independent ordering groups preserve distinct choices and exact output, bind receipt',()=>fixture(async f=>{
         const r1=note('r1','right first'),r2=note('r2','right second'),l1=note('l1','left first'),l2=note('l2','left second');
         fs.writeFileSync(f.files.base.html.fsPath,html(source[0],source[0]));

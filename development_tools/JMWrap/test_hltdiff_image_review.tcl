@@ -62,6 +62,8 @@ try {
     check {![merge-write-file] && [getBytes $g(mergefile)] eq $prior} {actual guarded merge refuses stale pixel-binding metadata without overwriting}
     set w(mergeRenderedText) .review
     check {[merge-rendered-refresh 1] && $g(mergeRenderedMode) eq "fallback"} {actual merge preview refuses to present stale semantic image as verified}
+    check {[string match {*unverified semantic image omitted*} $g(mergeRenderedStatus)] && ![llength [lsearch -all -inline -index 0 $::fixture::cells image]] && $::rawPane eq $bad && ![merge-write-file]} {recovered text-only view never loads stale pixels or permits Save}
+
     unset -nocomplain w(mergeRenderedText) g(mergeRenderedMode) g(mergeRenderedRaw) g(mergeRenderedSnapshot)
 
     writeBytes $path z

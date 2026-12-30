@@ -36,6 +36,7 @@ function prepareRelocationExport(capture,manifest,directory,name,{verifyAddition
         ...(r.proof?.explicitDeletionChoicesVerified?{explicitDeletionEvidenceSha256:r.proof.explicitDeletionEvidenceSha256}:{}),
         ...(r.proof?.explicitAdditionChoicesVerified?{explicitAdditionEvidenceSha256:r.proof.explicitAdditionEvidenceSha256}:{}),
         ...(r.proof?.explicitOrderedAdditionVerified?{explicitOrderedAdditionEvidenceSha256:r.proof.explicitOrderedAdditionEvidenceSha256}:{}),
+        ...(r.proof?.explicitMixedOrderAtomicVerified?{explicitMixedOrderAtomicEvidenceSha256:r.proof.explicitMixedOrderAtomicEvidenceSha256}:{}),
         directory:dst.directory,sourceName:dst.sourceName,companionName:dst.companionName,parentIdentitySha256:hash(dst.parentIdentity),
         repositoryLocationSha256,approved:false};
     const check=()=>{
@@ -51,6 +52,7 @@ function prepareRelocationExport(capture,manifest,directory,name,{verifyAddition
             annotationProvenanceSha256:r.outputAnnotationProvenance.evidenceSha256,
             ...(r.proof?.explicitDeletionChoicesVerified?{explicitDeletionEvidence:{evidenceSha256:r.proof.explicitDeletionEvidenceSha256,decisions:r.proof.explicitDeletionDecisions}}:{}),
             ...(r.proof?.explicitAdditionChoicesVerified?{explicitAdditionEvidence:{evidenceSha256:r.proof.explicitAdditionEvidenceSha256,decisions:r.proof.explicitAdditionDecisions}}:{}),
+            ...(r.proof?.explicitMixedOrderAtomicVerified?{explicitMixedOrderAtomicEvidence:{evidenceSha256:r.proof.explicitMixedOrderAtomicEvidenceSha256,evidence:r.proof.explicitMixedOrderAtomicEvidence}}:{}),
             ...(r.proof?.explicitOrderedAdditionVerified?{explicitOrderedAdditionEvidence:{evidenceSha256:r.proof.explicitOrderedAdditionEvidenceSha256,...(r.proof.explicitOrderedAdditionDecision?{decision:r.proof.explicitOrderedAdditionDecision}:{decisions:r.proof.explicitOrderedAdditionDecisions})}}:{}),status:'complete',
             notice:'New isolated pair only. Historical source URI is preserved as identity data, not dereferenced. Active markup preserved, not sanitized; inspect before opening.'
         })},normalization,history,choices};

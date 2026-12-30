@@ -326,7 +326,11 @@ proc ::spectral_tk_source_guard::verifyCompanionSource {w trustedPath} {
     set now [requireBound $trustedPath]
     if {[widgetText $w] ne [dict get $now logical]} {fail {Editor source changed during Save; rich companion not written.}}
 }
-proc ::spectral_tk_source_guard::commitSource {expected companion intended bytes} {
+proc ::spectral_tk_source_guard::verifyCommitSource {path companion precommit} {
+    verifyCompanionExpected $path $companion
+    if {[llength $precommit]} {{*}$precommit}
+}
+proc ::spectral_tk_source_guard::commitSource {expected companion intended bytes {precommit {}}} {
     variable opened;variable MAX_BYTES;variable generation
     set path [dict get $expected path]
     set newBinding [expr {![dict exists $opened verified] || ![dict get $opened verified] || [dict get $opened path] ne $path}]
@@ -334,7 +338,7 @@ proc ::spectral_tk_source_guard::commitSource {expected companion intended bytes
     # Preflight both files before writing source, even for Save As.
     verifyCompanionExpected $path $companion
     try {
-        lassign [replaceRaw $expected $bytes $MAX_BYTES [list ::spectral_tk_source_guard::verifyCompanionExpected $path $companion]] status result
+        lassign [replaceRaw $expected $bytes $MAX_BYTES [list ::spectral_tk_source_guard::verifyCommitSource $path $companion $precommit]] status result
         set raw [decode [dict get $result bytes]]
         if {[logical $raw] ne $intended} {return -code error -errorcode {SPECTRAL SAVE_UNCONFIRMED} {Source save projection unconfirmed.}}
         if {$newBinding} {incr generation}
@@ -345,6 +349,146 @@ proc ::spectral_tk_source_guard::commitSource {expected companion intended bytes
         return -options $opts $msg
     }
 }
+# Direct HLT load is a distinct, trusted human workflow. Before any
+# restore, capture exactly the selected HLT and its derived source name.
+# This may be a missing or mismatched plain file. Do not give a remote
+# source-bound session an authority until a verified pair actually exists.
+proc ::spectral_tk_source_guard::richOpenSnapshot {hltPath} {
+    variable MAX_BYTES;variable MAX_HLT_BYTES
+    if {![regexp -nocase {\.hlt$} $hltPath]} {fail {Choose a named .hlt file.}}
+    set sourcePath [string range $hltPath 0 end-4]
+    if {[file tail $sourcePath] in {{} . ..}} {fail {The selected HLT has no valid suffixless source name.}}
+    set source [rawSnapshot $sourcePath 1 $MAX_BYTES]
+    set companion [rawSnapshot $hltPath 0 $MAX_HLT_BYTES]
+    # Ordinary paired save uses the exact canonical companion .hlt path.
+    # On case-insensitive Windows this also accepts .HLT.
+    set canonical [companionSnapshot [dict get $source path]]
+    if {![dict get $canonical exists] ||
+        [lrange [dict get $companion identity] 0 1] ne [lrange [dict get $canonical identity] 0 1] ||
+        [dict get $companion bytes] ne [dict get $canonical bytes]} {
+        fail {The selected HLT must be the exact suffixless source's .hlt companion.}
+    }
+    if {[dict get $source exists] && [lrange [dict get $source identity] 0 1] eq [lrange [dict get $canonical identity] 0 1]} {
+        fail {Source and HLT alias the same file; no paired save is safe.}
+    }
+    dict create source $source companion $canonical
+}
+proc ::spectral_tk_source_guard::bindRichOpened {w proof} {
+    variable opened;variable MAX_BYTES
+    set source [dict get $proof source];set companion [dict get $proof companion]
+    set path [dict get $source path]
+    invalidate $path {Opened rich file could not be verified.}
+    if {![same $source [rawSnapshot $path 1 $MAX_BYTES]] ||
+        ![same $companion [companionSnapshot $path]]} {
+        fail {Source or rich companion changed while opening. Reopen before saving.}
+    }
+    set text [widgetText $w]
+    if {[dict get $source exists] && ![catch {set decoded [decode [dict get $source bytes]]}] && [logical $decoded] eq $text} {
+        set opened [dict merge $source [dict create raw $decoded logical $text verified 1 companion $companion]]
+        return 1
+    }
+    # Only explicit local rich Save may create/replace this source.
+    # boundPath, bindingGeneration and requireBound remain unavailable.
+    set opened [dict create path $path verified 0 richLocal 1 source $source companion $companion reason {Loaded standalone rich file; local rich Save will create/reconcile its source.}]
+    return 0
+}
+proc ::spectral_tk_source_guard::localRichPlan {w trustedPath} {
+    variable opened;variable generation;variable MAX_BYTES
+    set path [file normalize $trustedPath]
+    if {![dict exists $opened path] || [dict get $opened path] ne $path ||
+        ![dict exists $opened verified] ||
+        (![dict get $opened verified] && ![dict exists $opened richLocal])} {
+        fail {Opened source or rich revision is not verified. Reopen or choose Save As to a different file; no original files written.}
+    }
+    set companion [dict get $opened companion]
+    if {![same $companion [companionSnapshot $path]]} {
+        fail {Rich companion changed outside Spectral. Original files left unchanged. Keep this draft or Save As to a different file.}
+    }
+    set observed [rawSnapshot $trustedPath 1 $MAX_BYTES]
+    if {[dict get $observed exists] && [dict get $companion exists] &&
+        [lrange [dict get $observed identity] 0 1] eq [lrange [dict get $companion identity] 0 1]} {
+        fail {Source and rich companion alias the same file.}
+    }
+    set intended [widgetText $w]
+    set baseline [expr {[dict get $opened verified] ? $opened : [dict get $opened source]}]
+    set drift [expr {![same $baseline $observed]}]
+    set richOnly [expr {![dict get $opened verified]}]
+    set existing [dict get $observed exists]
+    set decodedOk [expr {$existing && ![catch {set raw [decode [dict get $observed bytes]]}]}]
+    if {$decodedOk} {set observed [dict merge $observed [dict create raw $raw logical [logical $raw]]]}
+    set conflict [expr {$existing && ($drift || $richOnly) && (!$decodedOk || [dict get $observed logical] ne $intended)}]
+    # Non-conflicting normal local edits retain exact original source
+    # bytes and mixed-EOL refusal. In an explicitly confirmed conflict
+    # the competing raw version is preserved even if normalization is
+    # necessary (e.g. a non-UTF-8 file or ambiguous mixed endings).
+    set normalized 0
+    if {!$existing} {
+        set bytes [planBytes $observed $intended]
+    } elseif {!$decodedOk} {
+        if {!$conflict} {fail {Source UTF-8 proof failed.}}
+        set bytes [planBytes [dict create exists 0] $intended];set normalized 1
+    } elseif {[catch {set bytes [planBytes $observed $intended]} msg opts]} {
+        if {!$conflict || [dict get $opts -errorcode] ne {SPECTRAL MIXED_EOL_AMBIGUOUS}} {return -options $opts $msg}
+        set bytes [planBytes [dict create exists 0] $intended];set normalized 1
+    }
+    dict create generation $generation path $path source $observed companion $companion intended $intended bytes $bytes conflict $conflict drift $drift normalized $normalized
+}
+proc ::spectral_tk_source_guard::verifyLocalRichPlan {w plan {recovery {}}} {
+    variable opened;variable generation;variable MAX_BYTES
+    set path [dict get $plan path]
+    if {$generation ne [dict get $plan generation] || ![dict exists $opened path] || [dict get $opened path] ne $path ||
+        ![dict exists $opened companion] || ![same [dict get $opened companion] [dict get $plan companion]] ||
+        [widgetText $w] ne [dict get $plan intended]} {
+        fail {Editor or rich draft changed during preparation. No source write.}
+    }
+    if {![same [dict get $plan source] [rawSnapshot $path 1 $MAX_BYTES]]} {
+        fail {Source changed during preparation. No source write.}
+    }
+    verifyCompanionExpected $path [dict get $plan companion]
+    if {$recovery ne {} && ![same $recovery [rawSnapshot [dict get $recovery path] 0 $MAX_BYTES]]} {
+        fail {Recovery changed during preparation. No source write.}
+    }
+}
+# Unique private sibling; never overwrite an existing recovery. Exact
+# bytes (not decoded text), even if the competing source is not UTF-8.
+proc ::spectral_tk_source_guard::recoverLocalRichSource {w plan} {
+    variable MAX_BYTES;variable stageSerial
+    verifyLocalRichPlan $w $plan
+    set source [dict get $plan source];set path [dict get $plan path]
+    if {![dict get $plan conflict] || ![dict get $source exists]} {fail {No competing source to recover.}}
+    for {set attempt 0} {$attempt<64} {incr attempt} {
+        set target [file join [file dirname $path] ".spectral-source-recovery-[pid]-[clock clicks]-[incr stageSerial]"]
+        set expected [rawSnapshot $target 1 $MAX_BYTES]
+        if {[dict get $expected exists]} continue
+        if {[dict get $expected parentIdentity] ne [dict get $source parentIdentity]} {fail {Source directory changed before recovery.}}
+        lassign [replaceRaw $expected [dict get $source bytes] $MAX_BYTES [list ::spectral_tk_source_guard::verifyLocalRichPlan $w $plan]] status recovery
+        if {$status ne "saved" || [dict get $recovery bytes] ne [dict get $source bytes]} {fail {Exact source recovery not confirmed. No source write.}}
+        return $recovery
+    }
+    fail {Cannot reserve a unique recovery file. No source write.}
+}
+proc ::spectral_tk_source_guard::saveLocalRich {w plan approved} {
+    variable generation
+    set originalGeneration $generation
+    set recovery {}
+    if {[dict get $plan conflict]} {
+        if {!$approved} {fail {Competing source was not approved for replacement.}}
+        set recovery [recoverLocalRichSource $w $plan]
+    }
+    try {
+        verifyLocalRichPlan $w $plan $recovery
+        set status [commitSource [dict get $plan source] [dict get $plan companion] [dict get $plan intended] [dict get $plan bytes] \
+            [list ::spectral_tk_source_guard::verifyLocalRichPlan $w $plan $recovery]]
+    } on error {msg opts} {
+        if {$recovery ne {}} {append msg "\nCompeting source recovery: [dict get $recovery path]"}
+        return -options $opts $msg
+    }
+    # Deliberate takeover of a changed external source invalidates any
+    # old source-document generation, even at the same filename.
+    if {[dict get $plan drift] && $generation eq $originalGeneration} {incr generation}
+    dict create status $status recovery [expr {$recovery eq {} ? "" : [dict get $recovery path]}]
+}
+
 proc ::spectral_tk_source_guard::saveBound {w path} {
     variable opened
     set observed [requireBound $path];set companion [dict get $opened companion];set text [widgetText $w]
@@ -358,9 +502,11 @@ proc ::spectral_tk_source_guard::saveAs {w trustedDestination {normalize 0}} {
         # Selecting the same name cannot bypass the stale source proof.
         return [saveBound $w $trustedDestination]
     }
+    # Same-name Save As must not bypass the trusted local rich Save
+    # confirmation/recovery or permit an incomplete/unverified restore.
+    if {$sameOpened} {fail {Unverified original source cannot be replaced by same-name Save As. Use local rich Save if the HLT loaded successfully, or choose a different file.}}
     # Trusted local Save As dialog selected and approved this path.
     set target [snapshot $trustedDestination 1];set companion [companionSnapshot $path]
-    if {$sameOpened && [dict get $target exists]} {fail {Unverified original source cannot be overwritten by same-name Save As. Choose a different file.}}
     set text [widgetText $w]
     if {[dict get $target exists] && [dict get $target logical] eq $text} {
         set bytes [dict get $target bytes]

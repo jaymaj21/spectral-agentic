@@ -53,7 +53,8 @@
         append(sectionNode,button,info,el('p',bridge?'Apply an explicit branch identity to unlock the inert source and rich preview. No files are written.':'Rerun the same pinned relocation review command with --choices relocation-choices.json --page. Selection does not modify files or authorize export.','muted'));
         return;
     }
-    let choices=data.choicesTemplate?copy(data.choicesTemplate):null,dirty=false,sourceDirty=false;
+    let choices=data.choicesTemplate?copy(data.choicesTemplate):null,dirty=false,sourceDirty=false,mixedOrderDirty=false;
+    const mixedAtomicFields=[];
     let richSection,contextSection,outputProvenanceSection,deletionProofSection,additionProofSection,orderedProofSection,approvalCheck,approveButton,previewSection,notice,downloadChoices,prepareExportButton,auditSaveButton,auditCheckButton,auditNotice,auditPending=false;
     const status=section('Review state');
     const names={'needs-source-choices':'1 · Choose source conflicts','needs-rich-choices':'2 · Choose rich conflicts','verified-combined-preview':'3 · Verified preview','blocked':'Blocked · inspect the reason'};
@@ -264,7 +265,7 @@
         const missing=choices?.source.choices.filter(x=>!x.choose).length??0;
         const richMissing=choices?.rich?.choices.filter(x=>!x.choose).length??0;
         notice.textContent=submitting?(data.history?'Verifying choices and exact captured committed blobs…':'Verifying choices and exact saved inputs…'):sourceDirty?(bridge?'Source choice changed. Apply choices to recompute rich conflicts.':'Source choice changed. Download choices and regenerate review before choosing rich records.'):
-            dirty?(bridge?'Choices changed. Apply choices to verify the new result.':'Choices changed. Download choices and rerun the same command to verify the result.'):
+            mixedOrderDirty?(bridge?'Order changed; previous ordinary choices were cleared. Apply order choices to reveal fresh ordinary conflicts.':'Order changed; previous ordinary choices were cleared. Download choices and regenerate review.'):dirty?(bridge?'Choices changed. Apply choices to verify the new result.':'Choices changed. Download choices and rerun the same command to verify the result.'):
             missing?missing+' source choice(s) pending.':richMissing?richMissing+' rich choice(s) pending.':
             data.complete?'Exact preview verified; inspect both layers.':'Recompute after selecting conflicts.';
         if(bridge&&downloadChoices){downloadChoices.disabled=submitting;for(const control of choiceControls)control.disabled=submitting||!choices;}
@@ -280,6 +281,7 @@
         if(additionProofSection)additionProofSection.hidden=dirty;
         if(orderedProofSection)orderedProofSection.hidden=dirty;
         if(richSection&&sourceDirty)richSection.hidden=true;
+        for(const f of mixedAtomicFields)f.hidden=mixedOrderDirty;
         if(contextSection&&sourceDirty)contextSection.hidden=true;
     };
     function group(parent,g,layer,index){
@@ -306,12 +308,18 @@
                 const label=el('label'),input=el('input');input.type='radio';input.name=layer+'-'+index;input.value=side;input.disabled=!choices;
                 input.checked=choices?.rich?.choices.find(x=>x.id===g.id)?.choose===side;choiceControls.push(input);
                 append(label,input,document.createTextNode(' '+labels[side]));field.append(label);
-                input.addEventListener('change',()=>{if(submitting)return;const c=choices?.rich?.choices.find(x=>x.id===g.id);if(!c)return;c.choose=side;dirty=true;if(approvalCheck)approvalCheck.checked=false;updates();});
+                input.addEventListener('change',()=>{if(submitting)return;const c=choices?.rich?.choices.find(x=>x.id===g.id);if(!c||c.choose===side)return;
+                    c.choose=side;dirty=true;
+                    if(data.mixedStage&&data.mixedStage!=='order'&&choices.rich.choices.some(x=>/^mixed-atomic-[0-9a-f]{64}$/.test(x.id))){
+                        choices.rich.choices=choices.rich.choices.filter(x=>!/^mixed-atomic-[0-9a-f]{64}$/.test(x.id));mixedOrderDirty=true;
+                    }
+                    if(approvalCheck)approvalCheck.checked=false;updates();});
             }
             parent.append(field);return;
         }
         const field=el('fieldset'),legend=el('legend',layer==='source'?'Conflict '+(index+1)+' · ancestor offsets '+g.start+'–'+g.end:'Annotation '+g.recordId);
         field.append(legend);
+        if(layer==='rich'&&g.mixedAtomic===true)mixedAtomicFields.push(field);
         const row=el('div',null,'cards'),audioRows={},payloadRows={};
         for(const side of ['base','left','right']){
             const a=g.alternatives[side],card=el('div',null,'choice'),label=el('label');
@@ -347,6 +355,8 @@
     data.sourceGroups.forEach((g,i)=>group(sourceSection,g,'source',i));
     if(data.sourceCandidate!==null)details(sourceSection,'Exact source candidate for the displayed review (not new choices)',data.sourceCandidate);
     richSection=section('Rich annotation conflicts');
+    if(data.mixedStage)richSection.append(el('p',data.mixedStage==='order'?'Mixed conflict review · Stage 1: choose order at every independent gap, then apply choices to reveal unrelated stable payload/delete choices.':data.mixedStage==='atomic'?'Mixed conflict review · Stage 2: choose unrelated stable payload/delete alternatives. Changing any order choice clears stage 2 and requires recomputation.':'Both mixed stages verified. Changing an order choice clears the ordinary choices and invalidates this preview.','badge'));
+    if(data.mixedStageBindingSha256)richSection.append(el('p','Ordinary choice stage SHA-256 '+data.mixedStageBindingSha256,'hash'));
     if(!data.richGroups.length)richSection.append(el('p',data.status==='needs-source-choices'?'Resolve source choices first.':'No supported competing rich payloads in this stage.'));
     data.richGroups.forEach((g,i)=>group(richSection,g,'rich',i));
     if(data.explicitDeletionDecisions?.length){

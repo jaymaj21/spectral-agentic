@@ -12,7 +12,7 @@ proc loadActual {name {required 1}} {
     foreach line [split [string range $::code [lindex $at 0] end] "\n"] {append b $line "\n";if {[info complete $b]} {uplevel #0 $b;return}}
     error "Incomplete $name"
 }
-foreach n {hlt:segment_plain hlt:segment_hlt hlt:placeholder hlt:to_plain_for_diff hlt:window_tokens_from_widget hlt:get_file_button_payload hlt:get_embedded_payload hlt:file_token_from_payload hlt:embedded_token_from_payload hlt:relativize_path hlt:save hlt:resetRenderedStyles hlt:materialTokens hlt:renderedSerialization hlt:nativeStyleSpec hlt:reconcileRenderedMetadata hlt:restore hlt:validate_span_structure hlt:resolve_path hlt:insert_file_button hlt:insert_embedded_button hlt:insert_thumbnail_image hlt:insert_image_file hlt:read_utf8_file hlt:write_utf8_file hlt:revisionContext hlt:historicalPathTokens hlt:historicalReviewBlocked hlt:is_file hlt:file_line_count hlt:file_line_chunk hlt:extract_lines_from_stream hlt:text_lines_slice diff-size merge-is-hlt-mode merge-build-hlt-stream merge-write-file merge-rendered-live merge-rendered-can-replace merge-confirm-raw-replace merge-confirm-abandon merge-confirm-exit hlt:reviewPaths hlt:documentMetadata hlt:captureMetadata hlt:metadataReviewPlan hlt:metadataChanged hlt:metadataPending hlt:metadataStatus hlt:verifyMetadataEvidence hlt:metadataRequireResolution hlt:chosenMetadata hlt:attachMetadata hlt:wholeMaterial merge-select-document-metadata hlt:beginReview hlt:verifyReviewInputs hlt:reviewSnapshot hlt:readReviewInput hlt:reviewTempInput hlt:materializeReviewBytes hlt:verifyEffectiveInputs hlt:paddingCount hlt:paddingRanges hlt:plainSideProjection hlt:sealReview hlt:bindMergeTarget hlt:verifySideDrafts hlt:verifyMergePrecommit hlt:commitMerge hlt:sideData hlt:verifySidePrecommit hlt:commitSide save-panel merge-rendered-refresh merge-sync-rendered-to-raw merge-sync-raw-to-rendered merge-refresh-hlt-text merge-select-version popup-merge do-new-diff} {loadActual $n}
+foreach n {hlt:segment_plain hlt:segment_hlt hlt:placeholder hlt:to_plain_for_diff hlt:window_tokens_from_widget hlt:get_file_button_payload hlt:get_embedded_payload hlt:file_token_from_payload hlt:embedded_token_from_payload hlt:relativize_path hlt:save hlt:resetRenderedStyles hlt:materialTokens hlt:renderedSerialization hlt:nativeStyleSpec hlt:reconcileRenderedMetadata hlt:renderReviewAtom hlt:recoverReviewAtom hlt:restore hlt:validate_span_structure hlt:resolve_path hlt:insert_file_button hlt:insert_embedded_button hlt:insert_thumbnail_image hlt:insert_image_file hlt:read_utf8_file hlt:write_utf8_file hlt:revisionContext hlt:historicalPathTokens hlt:historicalReviewBlocked hlt:is_file hlt:file_line_count hlt:file_line_chunk hlt:extract_lines_from_stream hlt:text_lines_slice diff-size merge-is-hlt-mode merge-build-hlt-stream merge-write-file merge-rendered-live merge-rendered-can-replace merge-confirm-raw-replace merge-confirm-abandon merge-confirm-exit hlt:reviewPaths hlt:documentMetadata hlt:captureMetadata hlt:metadataReviewPlan hlt:metadataChanged hlt:metadataPending hlt:metadataStatus hlt:verifyMetadataEvidence hlt:metadataRequireResolution hlt:chosenMetadata hlt:attachMetadata hlt:stylePriorities hlt:effectiveActiveStyle hlt:mergeStyledMaterial hlt:wholeMaterial merge-select-document-metadata hlt:beginReview hlt:verifyReviewInputs hlt:reviewSnapshot hlt:readReviewInput hlt:reviewTempInput hlt:materializeReviewBytes hlt:verifyEffectiveInputs hlt:paddingCount hlt:paddingRanges hlt:plainSideProjection hlt:sealReview hlt:bindMergeTarget hlt:verifySideDrafts hlt:verifyMergePrecommit hlt:commitMerge hlt:sideData hlt:verifySidePrecommit hlt:commitSide save-panel hlt:previewRecoveryStream merge-rendered-refresh merge-sync-rendered-to-raw merge-sync-raw-to-rendered merge-refresh-hlt-text merge-select-version popup-merge do-new-diff} {loadActual $n}
 foreach n {hlt:atomToken hlt:atomOrigin hlt:referenceToken hlt:rebaseStream hlt:projectionIdentity hlt:insert_opaque_button hlt:show_opaque_popup hlt:decodeEmbedded hlt:insert_embedded_record hlt:rememberOriginal hlt:insert_image_record hlt:show_image_at hlt:tagOptions hlt:parseTagSpec hlt:configureTag hlt:tagSpecification hlt:validate_style_consistency hlt:heal_span_structure hlt:to_review_projection} {loadActual $n 0}
 proc beginTestReview {target} {
     set ::g(ancfileset) 0
@@ -142,7 +142,7 @@ proc .review {op args} {
             if {$ix in {insert 1.0} || [string first @ $ix]==0} {return 1.0}
             if {$ix eq "end"} {return 2.0}
             if {$ix eq "end-1c"} {return "1.[llength $::fixture::cells]"}
-            if {[regexp {^1[.]([0-9]+) [+] ([0-9]+) char$} $ix -> col n]} {return "1.[expr {$col+$n}]"}
+            if {[regexp {^1[.]([0-9]+) [+] ([0-9]+) (?:char|indices)$} $ix -> col n]} {return "1.[expr {$col+$n}]"}
             if {[regexp {^1[.]([0-9]+)$} $ix]} {return $ix}
             error "unexpected review index $ix"
         }
@@ -152,7 +152,16 @@ proc .review {op args} {
             set ix [lindex [split $at .] 1]
             set ::fixture::cells [linsert $::fixture::cells $ix {*}$cells]
         }
-        delete {set ::fixture::cells {}}
+        delete {
+            if {$args eq {1.0 end}} {set ::fixture::cells {};return}
+            set a [lindex [split [.review index [lindex $args 0]] .] 1]
+            set b [lindex [split [.review index [lindex $args 1]] .] 1]
+            set ::fixture::cells [lreplace $::fixture::cells $a [expr {$b-1}]]
+        }
+        count {
+            if {$args ne {-indices 1.0 end-1c}} {error "unexpected Text count $args"}
+            return [llength $::fixture::cells]
+        }
         get {
             lassign $args a b
             set start [lindex [split [.review index $a] .] 1]
@@ -375,7 +384,7 @@ set ::fixture::cells {}
 check {[catch {hlt:restore .review [list P {tag -command bad} T x] loadingFromFile $left}] && [catch {hlt:save .review 1.0 end}]} {invalid literal style blocks rendered save}
 hlt:restore .review $crossing loadingFromFile $left
 check {[llength [hlt:save .review 1.0 end]]>0} {verified successful restore clears unsafe rendered flag}
-# Actual conflicting raw merge must not overwrite prior output.
+# Actual automatic branch-local definitions retain both appearances.
 set conflictDir [file normalize [file join [pwd] "style-merge-fixture-[pid]-[clock clicks]"]]
 file mkdir $conflictDir
 try {
@@ -391,9 +400,69 @@ try {
     set ::lastMergeError ""
     beginTestReview $output
     set ::rawPane [merge-build-hlt-stream]
-    merge-write-file
-    check {[string first "Conflicting style" $::lastMergeError]>=0 && [hlt:read_utf8_file $output] eq "must remain unchanged"} {actual conflicting style merge leaves existing destination untouched}
+    set styles [dict get [hlt:documentMetadata $::rawPane] styles]
+    check {[dict get $styles tag -foreground] eq "red" && [dict get $styles tag__merge_right -foreground] eq "blue"} {actual automatic merge preserves both colors}
+    check {[merge-write-file] && [hlt:read_utf8_file $output] eq $::rawPane} {automatic merge writes verified independent styles}
 } finally {file delete -force $conflictDir}
+# Exact reported demo: exercise the actual renderer/restore on old conflicting
+# raw input and then a style-preserving automatic candidate.
+set demo [file join [file dirname $app] hltdiff_demo_3way]
+set finfo(pth,1) [file join $demo yours.hlt]
+set finfo(pth,2) [file join $demo theirs.hlt]
+set l [hlt:read_utf8_file $finfo(pth,1)]
+set r [hlt:read_utf8_file $finfo(pth,2)]
+set pre [dict get [hlt:documentMetadata $l] pairs]
+set g(ancfileset) 0
+set w(mergeText) .mergeRaw;set w(mergeRenderedText) .review
+proc winfo {op widget} {expr {$op eq "exists" && $widget in {".mergeRaw" ".review"}}}
+hlt:beginReview;hlt:sealReview
+unset -nocomplain g(mergeRenderedMode) g(mergeRenderedRaw) g(mergeRenderedSnapshot)
+set ::rawPane [hlt:attachMetadata $pre [hlt:wholeMaterial $r]]
+lassign [hlt:validate_style_consistency $::rawPane] strictOk diagnostic
+check {!$strictOk && [string match {*Conflicting style definitions for tag 'todo'*} $diagnostic]} {exact user's prior rich preview refusal reproduced}
+set unresolved $::rawPane
+check {[merge-rendered-refresh] && $g(mergeRenderedMode) eq "provisional" && [string match {*Best effort*} $g(mergeRenderedStatus)] && $::rawPane eq $unresolved} {conflicting raw renders best effort without rewriting}
+check {[hlt:segment_plain .review 1.0 end-1c] eq [hlt:to_plain_for_diff $r $finfo(pth,2)] && ![merge-sync-rendered-to-raw] && ![merge-write-file]} {all later demo text/media recovered; cannot sync or save provisional}
+set plan [hlt:mergeStyledMaterial $pre [dict create left $l right $r] [list [list right [hlt:wholeMaterial $r]]]]
+set ::rawPane [dict get $plan stream]
+check {[merge-rendered-refresh] && $g(mergeRenderedMode) eq "verified"} {actual demo rendered preview verified instead of fallback}
+check {[.review tag cget todo -background] eq "#d9ead3" && [.review tag cget todo__merge_right -background] eq "#f4cccc" && [.review tag cget code -background] eq "#eef7ff" && [.review tag cget code__merge_right -background] eq "#fff2cc"} {actual native-facing renderer configures both palettes}
+check {[hlt:segment_plain .review 1.0 end-1c] eq [hlt:to_plain_for_diff $r $finfo(pth,2)]} {actual rendered demo projection includes exact text and original rich atoms}
+set rawBroken [list P {bad -command literal -foreground purple} /S missing S bad T before S bad T middle /S bad /S bad P {good -foreground green} S good T after /S good]
+set ::rawPane $rawBroken
+check {[merge-rendered-refresh] && $g(mergeRenderedMode) eq "provisional" && [.review get 1.0 end-1c] eq "beforemiddleafter" && [.review tag cget good -foreground] eq "green" && $::rawPane eq $rawBroken} {malformed style and span recover at next pair and retain later valid style}
+check {![merge-sync-rendered-to-raw] && ![merge-write-file]} {provisional malformed draft cannot replace raw or write}
+# Inject failures both before mutation and after a one-index partial
+# native atom. The next valid rich atom and styled text must still render.
+rename hlt:insert_file_button hlt:insert_file_button_original
+proc hlt:insert_file_button {w pos ftype fname args} {
+    if {[file tail $fname] eq "fail-first.txt"} {error "simulated native reference failure"}
+    if {[file tail $fname] eq "fail-partial.txt"} {
+        hlt:insert_file_button_original $w $pos $ftype $fname {*}$args
+        error "simulated native partial atom failure"
+    }
+    if {[file tail $fname] eq "fail-ambiguous.txt"} {
+        hlt:insert_file_button_original $w $pos $ftype $fname {*}$args
+        hlt:insert_file_button_original $w $pos $ftype $fname {*}$args
+        error "simulated ambiguous native partial atom failure"
+    }
+    hlt:insert_file_button_original $w $pos $ftype $fname {*}$args
+}
+set rawAtoms [list T a N fail-first.txt T b N fail-partial.txt T c N good-note.txt P {good -foreground green} S good T after /S good]
+set ::rawPane $rawAtoms
+check {[merge-rendered-refresh] && $g(mergeRenderedMode) eq "provisional" && [.review get 1.0 end-1c] eq "abcafter" && [.review tag cget good -foreground] eq "green"} {native atom failures recover at exact next material index and later rich style remains}
+check {[hlt:materialTokens [hlt:segment_hlt .review 1.0 end-1c]] eq [hlt:materialTokens $rawAtoms] || [hlt:to_plain_for_diff [hlt:segment_hlt .review 1.0 end-1c] $finfo(pth,1)] eq [hlt:to_plain_for_diff $rawAtoms $finfo(pth,1)]} {opaque replacement retains exact source and atom evidence}
+check {$::rawPane eq $rawAtoms && ![merge-sync-rendered-to-raw] && ![merge-write-file]} {recovery never authorizes output}
+set rawUnproved [list T a N fail-ambiguous.txt T b N good-note.txt T after]
+set ::rawPane $rawUnproved
+check {[merge-rendered-refresh] && $g(mergeRenderedMode) eq "provisional" && [string first "recovered text" $g(mergeRenderedStatus)]>=0 && [.review get 1.0 end-1c] eq "a\[unrendered N\]b\[unrendered N\]after"} {ambiguous extra native indices fall back to text rather than shifting later rich offsets}
+check {$::rawPane eq $rawUnproved && ![merge-write-file]} {ambiguous atom evidence preserves original raw and blocks save}
+rename hlt:insert_file_button {};rename hlt:insert_file_button_original hlt:insert_file_button
+set ::rawPane [list T repaired P {good -foreground green} S good T valid /S good]
+check {![merge-write-file]} {editing provisional raw does not authorize save until successful refresh}
+check {[merge-rendered-refresh] && $g(mergeRenderedMode) eq "verified" && [.review get 1.0 end-1c] eq "repairedvalid"} {corrected raw recovers into verified editable render}
+unset -nocomplain w(mergeRenderedText) g(mergeRenderedMode) g(mergeRenderedRaw) g(mergeRenderedSnapshot)
+proc winfo {op widget} {expr {$op eq "exists" && $widget eq ".mergeRaw"}}
 # A reviewed raw edit is authoritative; old Save silently rebuilds
 # automatic merge choices, losing the user's explicit correction.
 set manualDir [file normalize [file join [pwd] "manual-merge-fixture-[pid]-[clock clicks]"]]
@@ -460,7 +529,7 @@ try {
     set ::answer yes
     check {[merge-sync-raw-to-rendered] && [lindex [merge-rendered-live] 0] eq "clean" && $::rawPane eq [list T manual UNKNOWN kept]} {explicit confirmed raw-to-render selection}
     set ::rawPane [list S open T x /S wrong]
-    check {[merge-rendered-refresh] && $g(mergeRenderedMode) eq "fallback" && ![merge-sync-rendered-to-raw] && ![merge-write-file]} {fallback read-only and cannot become a saved draft}
+    check {[merge-rendered-refresh] && $g(mergeRenderedMode) eq "provisional" && ![merge-sync-rendered-to-raw] && ![merge-write-file]} {fallback read-only and cannot become a saved draft}
     set ::rawPane [list T repaired]
     check {[merge-rendered-refresh] && $g(mergeRenderedMode) eq "verified" && [merge-write-file]} {corrected raw reestablishes verified preview and saves}
     # Manual draft is distinct from the last successfully saved state.

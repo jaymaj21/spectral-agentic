@@ -16,7 +16,7 @@ proc loadActual {name} {
 }
 foreach name {tmpfile hlt:validateArgv hlt:ownedCapture hlt:readCapture hlt:releaseCapture hlt:run-command-argv
     hlt:diffArgv hlt:diffLineCount hlt:normalDiffHeaders hlt:runNormalDiff hlt:recordAncestorHeaders hlt:revisionContext hlt:historicalPathTokens hlt:historicalReviewBlocked hlt:is_file
-    merge-is-hlt-mode hlt:reviewPaths hlt:documentMetadata hlt:captureMetadata hlt:metadataReviewPlan hlt:metadataChanged hlt:metadataPending hlt:metadataStatus hlt:verifyMetadataEvidence hlt:metadataRequireResolution hlt:chosenMetadata hlt:attachMetadata hlt:wholeMaterial merge-select-document-metadata hlt:beginReview hlt:verifyReviewInputs hlt:reviewSnapshot hlt:readReviewInput
+    merge-is-hlt-mode hlt:reviewPaths hlt:documentMetadata hlt:captureMetadata hlt:metadataReviewPlan hlt:metadataChanged hlt:metadataPending hlt:metadataStatus hlt:verifyMetadataEvidence hlt:metadataRequireResolution hlt:chosenMetadata hlt:attachMetadata hlt:stylePriorities hlt:effectiveActiveStyle hlt:mergeStyledMaterial hlt:wholeMaterial merge-select-document-metadata hlt:beginReview hlt:verifyReviewInputs hlt:reviewSnapshot hlt:readReviewInput
     hlt:reviewTempInput hlt:materializeReviewBytes hlt:verifyEffectiveInputs hlt:paddingCount hlt:paddingRanges hlt:plainSideProjection hlt:sealReview hlt:bindMergeTarget
     hlt:verifySideDrafts hlt:verifyMergePrecommit hlt:sideData hlt:verifySidePrecommit hlt:commitSide save-panel
     merge-confirm-raw-replace merge-confirm-abandon merge-confirm-exit merge-write-file merge-read-file merge-add-marks

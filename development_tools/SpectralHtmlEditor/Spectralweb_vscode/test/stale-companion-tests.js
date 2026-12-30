@@ -18,6 +18,7 @@ module.exports = function (test) {
         let content = original, changeListener, saveListener, registeredProvider;
         const warnings = [], infos = [], errors = [], statuses = [], receipts = [], openedReports = [];
         let chooseReview=false, chooseRefresh=null, adoptRich=false, version=1;
+        let authorityChoice=false,authorityHook=null,reveals=0;
         let resolveCombined=false, conflictChoice=null, quickPickHook=null, openCombinedVisual=false,saveBom=false;
         let adoptCombined=false,autoSave='off',rejectNative=false,beforeNative=null,afterNative=null,beforeProbe=null,probeResultHook=null;
         let probeBusy=false,nativeEdits=0,dropRefresh=false,afterRefresh=null,snapshotUnavailable=0;
@@ -63,7 +64,7 @@ module.exports = function (test) {
                 }
             },
             window: { registerCustomEditorProvider(_type, p) { registeredProvider = p; return { dispose() {} }; },
-                showWarningMessage(message,...choices) { warnings.push(message); if(chooseRefresh&&choices.includes(chooseRefresh))return Promise.resolve(chooseRefresh); if(resolveCombined&&choices.includes('Resolve source conflicts'))return Promise.resolve('Resolve source conflicts'); if(chooseReview&&choices[0])return Promise.resolve(choices[0]); },
+                showWarningMessage(message,...choices) { warnings.push(message); if(choices.includes("Save rich version and preserve previous copies"))return Promise.resolve(authorityHook?.()).then(()=>authorityChoice?"Save rich version and preserve previous copies":undefined); if(chooseRefresh&&choices.includes(chooseRefresh))return Promise.resolve(chooseRefresh); if(resolveCombined&&choices.includes('Resolve source conflicts'))return Promise.resolve('Resolve source conflicts'); if(chooseReview&&choices[0])return Promise.resolve(choices[0]); },
                 showInformationMessage(message,...choices) { infos.push(message); const choice=choices[0]; if(adoptRich&&choice==='Use rich version in source buffer')return Promise.resolve(choice); if(openCombinedVisual&&choices.includes('Review combined rich layer'))return Promise.resolve('Review combined rich layer'); if(adoptCombined&&choices.includes('Use combined version in unsaved editors'))return Promise.resolve('Use combined version in unsaved editors'); if(chooseReview&&choice)return Promise.resolve(choice); },
                 async showQuickPick(options){quickPicks.push(options);await quickPickHook?.();return options.find(o=>o.choose===conflictChoice);},
                 createWebviewPanel(type,title,column,options){const d=()=>({dispose(){}});const panel={type,title,options,webview:{onDidReceiveMessage(fn){this.receive=fn;return d();},async postMessage(){return true;}},onDidDispose(fn){this.close=fn;return d();},onDidChangeViewState(){return d();},dispose(){this.close?.();}};combinedPanels.push(panel);return panel;},
@@ -86,7 +87,7 @@ module.exports = function (test) {
             return registeredProvider;
         }
         async function open(p) {
-            const panel = {visible:true,active:true,onDidChangeViewState(fn){visibilityListener=fn;return{dispose(){}};},webview: { onDidReceiveMessage(fn) { this.receive = fn; }, async postMessage(message) {
+            const panel = {visible:true,active:true,reveal(){reveals++;this.visible=true;this.active=true;},onDidChangeViewState(fn){visibilityListener=fn;return{dispose(){}};},webview: { onDidReceiveMessage(fn) { this.receive = fn; }, async postMessage(message) {
                 receipts.push(message);
                 if(!live)return;
                 if(message.type==='sipSnapshot'&&snapshotUnavailable>0){snapshotUnavailable--;return false;}
@@ -135,7 +136,7 @@ module.exports = function (test) {
             await run({ dir, source, companion, original, newer, note, doc, external, provider, open, layer, activated, ordinarySave, warnings, infos, errors, statuses, receipts, openedReports, chooseAnnotationReview:()=>{chooseReview=true;},
                 nativeEdit,
                 async ready(p,view,markup,plain){generation=p.stateByDocument.get(source.toString()).refreshGeneration;live={epoch:0,editorHtml:markup,plainText:plain};await view.receive({type:'richViewReady',generation,snapshot:{...live}});},
-                command:id=>commands.get(id)(),setSnapshotUnavailable:n=>{snapshotUnavailable=n;},markDirty:()=>{dirty=true;},
+                command:id=>commands.get(id)(),chooseAuthority:()=>{authorityChoice=true;},beforeAuthority:fn=>{authorityHook=fn;},plainActive:()=>{mock.window.activeTextEditor={document:doc};if(visiblePanel){visiblePanel.active=false;visiblePanel.visible=false;}},reveals:()=>reveals,setSnapshotUnavailable:n=>{snapshotUnavailable=n;},markDirty:()=>{dirty=true;},
                 getLive:()=>({...live}), getGeneration:()=>generation, changeLive:(html,plain=live.plainText)=>{live={epoch:live.epoch+1,editorHtml:html,plainText:plain};},
                 beforeRefresh:fn=>{beforeRefresh=fn;},chooseRefresh:choice=>{chooseRefresh=choice;},adoptRich:()=>{adoptRich=true;},resolveCombined:choice=>{resolveCombined=true;conflictChoice=choice;},beforeQuickPick:fn=>{quickPickHook=fn;},openCombinedVisual:()=>{openCombinedVisual=true;},adoptCombined:()=>{adoptCombined=true;},setAutoSave:value=>{autoSave=value;},setProbeBusy:value=>{probeBusy=value;},beforeProbe:fn=>{beforeProbe=fn;},probeResultHook:fn=>{probeResultHook=fn;},dropRefresh:()=>{dropRefresh=true;},afterRefresh:fn=>{afterRefresh=fn;},rejectNative:()=>{rejectNative=true;},beforeNative:fn=>{beforeNative=fn;},afterNative:fn=>{afterNative=fn;},nativeEdits:()=>nativeEdits,saveBom:()=>{saveBom=true;},dirtyIsolated:file=>openDocuments.push({uri:uri(file),isDirty:true}),quickPicks,combinedPanels,setVisible:async visible=>{visiblePanel.visible=visible;await visibilityListener?.({webviewPanel:visiblePanel});},diffs });
         } finally { await fs.rm(dir, { recursive: true, force: true }); }
@@ -147,6 +148,77 @@ module.exports = function (test) {
         return {p,view,old,current,markup,bytes:await fs.readFile(f.companion)};
     };
     const waitFor=async predicate=>{for(let i=0;i<100;i++){if(predicate())return;await new Promise(r=>setTimeout(r,10));}throw Error('Expected queued result not observed');};
+    const explicitRichSave=async(f,view,requestId)=>{const live=f.getLive();await view.receive({type:'saveAll',intent:'rich-commit',...(requestId?{requestId}:{}),generation:f.getGeneration(),sipEpoch:live.epoch,plainText:live.plainText,editorHtml:live.editorHtml});};
+    test('explicit human rich commit overrides competing source after native consent and preserves exact disk/buffer/companion copies',async()=>{
+        await fixture(async f=>{
+            const {p,view,old,current,markup,bytes}=await refreshSetup(f);
+            const rich=old.replace('1','9'),richHtml=markup.replace('1','9');
+            await f.external(current);
+            await f.nativeEdit([{rangeOffset:current.length,rangeLength:0,text:'\nunsaved plain'}]);
+            const unsaved=f.doc.getText();
+            f.changeLive(richHtml,rich);f.chooseAuthority();
+            await explicitRichSave(f,view);
+            assert.equal(f.doc.getText(),rich);assert.equal(f.doc.isDirty,false);
+            assert.equal(await fs.readFile(f.source.path,'utf8'),rich);
+            const html=await fs.readFile(f.companion,'utf8');assert.ok(html.includes('let n = 9;')&&html.includes('bm90ZQ=='));
+            const names=await fs.readdir(f.dir);
+            const recovery=async suffix=>fs.readFile(path.join(f.dir,names.find(n=>n.includes('.spectral-recovery-')&&n.endsWith(suffix))));
+            assert.equal((await recovery('.source.txt')).toString(),current);
+            assert.equal((await recovery('.unsaved-source.txt')).toString(),unsaved);
+            assert.deepEqual(await recovery('.companion.html'),bytes);
+            assert.ok((await recovery('.rich-draft.html')).toString().includes(richHtml));
+            assert.equal(p.stateByDocument.get(f.source.toString()).conflicted,false);
+        });
+    });
+    test('explicit human rich commit detects changed disk behind dirty rich source and preserves exact competing bytes',async()=>{
+        await fixture(async f=>{
+            const {view,old,markup}=await refreshSetup(f);
+            const rich=old.replace('1','9'),richHtml=markup.replace('1','9');
+            f.changeLive(richHtml,rich);
+            await view.receive({type:'changed',generation:f.getGeneration(),sipEpoch:f.getLive().epoch,plainText:rich,editorHtml:richHtml});
+            const competing=Buffer.from('external saved source\r\n','utf8');
+            await fs.writeFile(f.source.path,competing); // no VS Code change event yet
+            f.chooseAuthority();await explicitRichSave(f,view);
+            assert.equal(await fs.readFile(f.source.path,'utf8'),rich);
+            const names=await fs.readdir(f.dir);
+            assert.deepEqual(await fs.readFile(path.join(f.dir,names.find(n=>n.includes('.spectral-recovery-')&&n.endsWith('.source.txt')))),competing);
+        });
+    });
+    test('explicit human rich commit can create missing named source and both layers without opening plain tab',async()=>{
+        await fixture(async f=>{
+            const {p,view,old,markup}=await refreshSetup(f);
+            await fs.unlink(f.source.path);
+            await explicitRichSave(f,view);
+            assert.equal(await fs.readFile(f.source.path,'utf8'),old);
+            assert.ok((await fs.readFile(f.companion,'utf8')).includes(markup));
+            assert.equal(p.stateByDocument.get(f.source.toString()).conflicted,false);
+        });
+    });
+    test('rich commit cancel and modal race preserve both original versions; request-reply cannot override',async()=>{
+        for(const mode of ['cancel','race','remote'])await fixture(async f=>{
+            const {view,old,current,markup,bytes}=await refreshSetup(f);
+            await f.external(current);f.changeLive(markup.replace('1','9'),old.replace('1','9'));
+            if(mode==='race'){f.chooseAuthority();f.beforeAuthority(()=>f.external(current+'\nlate')); }
+            await explicitRichSave(f,view,mode==='remote'?'legacy-request':undefined);
+            assert.equal(await fs.readFile(f.source.path,'utf8'),mode==='race'?current+'\nlate':current);
+            assert.deepEqual(await fs.readFile(f.companion),bytes);
+            if(mode==='remote')assert.equal(f.receipts.find(x=>x.type==='saveAllResult'&&x.requestId==='legacy-request').ok,false);
+        });
+    });
+    test('plain-tab shortcut opens exact source rich editor or reveals existing panel, never saves dirty source',async()=>{
+        await fixture(async f=>{
+            f.activated();f.plainActive();await f.command('spectralweb.refreshRichView');
+            assert.ok(f.diffs.some(a=>a[0]==='vscode.openWith'&&a[1]===f.source&&a[2]==='spectralweb.richEditor'));
+            f.diffs.length=0;f.markDirty();await f.command('spectralweb.refreshRichView');
+            assert.ok(!f.diffs.some(a=>a[0]==='vscode.openWith')&&f.infos.some(x=>x.includes('Save the plain source first')));
+        });
+        await fixture(async f=>{
+            const {old,current}=await refreshSetup(f);f.plainActive();
+            await f.ordinarySave(current);await f.command('spectralweb.refreshRichView');
+            assert.equal(f.reveals(),1);assert.equal(f.getLive().plainText,current);
+        });
+        assert.match(require('../package.json').contributes.keybindings.find(x=>x.command==='spectralweb.refreshRichView').when,/editorTextFocus/);
+    });
     test('ordinary save automatically refreshes clean rich preview without writing either version',async()=>{
         await fixture(async f=>{
             const {p,view,old,current,markup,bytes}=await refreshSetup(f);

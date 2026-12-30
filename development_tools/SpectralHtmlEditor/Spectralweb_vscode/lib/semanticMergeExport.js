@@ -66,6 +66,7 @@ function prepareReviewedOutput(p,dst,name,{snapshots=[],verifyInputs=null,histor
         ...(p.proof?.explicitDeletionChoicesVerified?{explicitDeletionEvidenceSha256:p.proof.explicitDeletionEvidenceSha256}:{}),
         ...(p.proof?.explicitAdditionChoicesVerified?{explicitAdditionEvidenceSha256:p.proof.explicitAdditionEvidenceSha256}:{}),
         ...(p.proof?.explicitOrderedAdditionVerified?{explicitOrderedAdditionEvidenceSha256:p.proof.explicitOrderedAdditionEvidenceSha256}:{}),
+        ...(p.proof?.explicitMixedOrderAtomicVerified?{explicitMixedOrderAtomicEvidenceSha256:p.proof.explicitMixedOrderAtomicEvidenceSha256}:{}),
         ...(historical?{historyBindingSha256:historical.history.bindingSha256,historicalChoicesSha256:hash(JSON.stringify(historical.choicesTemplate)),
             annotationProvenanceSha256:p.outputAnnotationProvenance.evidenceSha256,parentIdentitySha256:hash(dst.parentIdentity),repositoryLocationSha256:historical.repositoryLocationSha256}:{}),approved:false};
     return {status:'ready',dst,approvalTemplate,source,companion,snapshots,review:p,verifyInputs,historical};
@@ -207,6 +208,7 @@ function writePair(prepared,approval,io=fs){
             annotationProvenanceSha256:review.outputAnnotationProvenance.evidenceSha256,
             ...(review.proof?.explicitDeletionChoicesVerified?{explicitDeletionEvidence:{evidenceSha256:review.proof.explicitDeletionEvidenceSha256,decisions:review.proof.explicitDeletionDecisions}}:{}),
             ...(review.proof?.explicitAdditionChoicesVerified?{explicitAdditionEvidence:{evidenceSha256:review.proof.explicitAdditionEvidenceSha256,decisions:review.proof.explicitAdditionDecisions}}:{}),
+            ...(review.proof?.explicitMixedOrderAtomicVerified?{explicitMixedOrderAtomicEvidence:{evidenceSha256:review.proof.explicitMixedOrderAtomicEvidenceSha256,evidence:review.proof.explicitMixedOrderAtomicEvidence}}:{}),
             ...(review.proof?.explicitOrderedAdditionVerified?{explicitOrderedAdditionEvidence:{evidenceSha256:review.proof.explicitOrderedAdditionEvidenceSha256,...(review.proof.explicitOrderedAdditionDecision?{decision:review.proof.explicitOrderedAdditionDecision}:{decisions:review.proof.explicitOrderedAdditionDecisions})}}:{}),
             status:'complete',notice:'New snapshot only, originals unchanged at verification. Existing active markup not sanitized; review before opening.'})},approval,io);
 }

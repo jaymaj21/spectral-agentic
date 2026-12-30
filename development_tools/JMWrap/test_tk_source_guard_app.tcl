@@ -101,6 +101,11 @@ proc registry args {error {Unexpected settings write on canceled exit}}
 proc writeHex {path hex} {set ch [open $path wb];fconfigure $ch -translation binary -encoding binary;puts -nonewline $ch [binary decode hex $hex];close $ch}
 proc writeText {path text} {writeHex $path [binary encode hex [encoding convertto utf-8 $text]]}
 proc bytes {path} {set ch [open $path rb];fconfigure $ch -translation binary -encoding binary;set b [binary encode hex [read $ch]];close $ch;return $b}
+proc savedHltHex {content} {
+    set raw "$content\n"
+    if {$::tcl_platform(platform) eq "windows"} {set raw [string map [list "\n" "\r\n"] $raw]}
+    return [binary encode hex [encoding convertto utf-8 $raw]]
+}
 proc answer {title value} {dict set ::fixture::answer $title $value}
 proc resetAnswers {} {set ::fixture::answer {};set ::fixture::dialogs {}}
 proc saw {needle} {expr {[string first $needle $::fixture::dialogs]>=0}}
@@ -223,14 +228,113 @@ try {
     set ::fixture::choose $dest;answer {Existing rich companion} no
     check {![saveFileAs .t] && $modified && $current_file eq $f} {declining companion replacement keeps current draft}
     check {[bytes $dest] eq [binary encode hex {original destination}] && [bytes "$dest.hlt"] eq [binary encode hex {original destination HLT}]} {declined overwrite preserves both destination files}
-    # Main standalone HLT must honor save/cancel and never be
-    # implicitly saved as plain source.
+    # Main standalone HLT must honor save/cancel; its explicitly
+    # selected rich content can create the suffixless source.
     answer {Save Modifications?} cancel
     check {![loadFromHltFile .t $popup] && $current_file eq $f && $modified} {cancel standalone HLT load preserves main draft}
     answer {Save Modifications?} no
     check {[loadFromHltFile .t $popup]} {standalone HLT opens as rich-only after explicit discard}
     check {[catch {::spectral_tk_source_guard::bindingGeneration $f}] && [catch {::spectral_tk_source_guard::bindingGeneration $popup}]} {standalone HLT revokes named source generation}
-    set modified 1;check {![saveFile .t] && [bytes $popup] eq [binary encode hex {popup content}]} {ordinary save refuses unbound standalone HLT}
+    set suffixless [file rootname $popup]
+    check {$current_file eq $suffixless && ![file exists $suffixless] && $modified} {standalone HLT binds derived plain name as a pending local rich commit}
+    check {[catch {::spectral_tk_source_guard::requireBound $suffixless}]} {standalone pending source is not remotely source-bound}
+    set ::fixture::content "  actual rich source\n\tlast  ";set ::fixture::rich {standalone rich draft}
+    check {[saveFile .t] && !$modified && $current_file eq $suffixless} {explicit human Save creates both views for standalone HLT}
+    check {[bytes $suffixless] eq [binary encode hex [encoding convertto utf-8 $::fixture::content]] && [bytes $popup] eq [savedHltHex {standalone rich draft}]} {new source is exact rich text including whitespace, HLT retained}
+    check {![file exists "$popup.hlt"] && [::spectral_tk_source_guard::boundPath] eq $suffixless} {no .hlt.hlt, now pair verified}
+    check {[::spectral_tk_source_guard::bindingGeneration $suffixless]>$beforePopupGen} {successful create obtains a new generation}
+    # Direct .hlt open even when a plain file exists is authoritative,
+    # not an implicit merge-from-source. A competing version is recovered.
+    set direct [file join $dir direct.js]
+    writeHex $direct 6f6c640d0a202062;writeText "$direct.hlt" {original rich}
+    resetAnswers
+    set ::fixture::hltSource "new rich\n";set ::fixture::rich {new rich layer}
+    check {[openFile .t "$direct.hlt"] && $current_file eq $direct && $::fixture::content eq "new rich\n" && $modified} {direct HLT selection retains rich instead of merging plain}
+    check {[catch {::spectral_tk_source_guard::bindingGeneration $direct}] && [catch {::spectral_tk_source_guard::requireBound $direct}]} {mismatched direct open has no remote grant}
+    set before [glob -nocomplain -directory $dir .spectral-source-recovery-*]
+    answer {Rich source takes precedence} no
+    check {![saveFile .t] && [bytes $direct] eq "6f6c640d0a202062" && [bytes "$direct.hlt"] eq [binary encode hex {original rich}] && [glob -nocomplain -directory $dir .spectral-source-recovery-*] eq $before} {declined takeover changes neither file nor stages}
+    answer {Rich source takes precedence} yes
+    check {[saveFile .t] && !$modified && [::spectral_tk_source_guard::boundPath] eq $direct} {approved rich source takes precedence}
+    update idletasks
+    set all [glob -nocomplain -directory $dir .spectral-source-recovery-*]
+    set newRecovery {};foreach item $all {if {$item ni $before} {lappend newRecovery $item}}
+    check {[llength $newRecovery]==1 && [bytes [lindex $newRecovery 0]] eq "6f6c640d0a202062" && [saw [lindex $newRecovery 0]]} {competing exact old bytes safely recovered and path disclosed}
+    check {[bytes $direct] eq "6e657720726963680d0a" && [bytes "$direct.hlt"] eq [savedHltHex {new rich layer}]} {rich text and HLT committed, previous uniform CRLF preserved}
+    # External source drift after a verified pair is normally refused;
+    # explicit local Rich Save can confirm and recover it without typed
+    # grant widening. Reopen exact source first.
+    set ::fixture::hltSource "new rich\n"
+    check {[openFile .t $direct]} {pair reopen before external edit}
+    set oldGen [::spectral_tk_source_guard::bindingGeneration $direct]
+    writeHex $direct 65787465726e616c0a
+    set ::fixture::content "editor rich";set ::fixture::rich {editor rich layer};set modified 1
+    check {[catch {::spectral_tk_source_guard::requireBound $direct}]} {typed verified guard refuses external source}
+    check {[saveFile .t] && [bytes $direct] eq [binary encode hex {editor rich}] && [::spectral_tk_source_guard::bindingGeneration $direct]>$oldGen} {human rich commit recovers stale source, advances generation}
+    set latestGen [::spectral_tk_source_guard::bindingGeneration $direct]
+    file delete $direct
+    set ::fixture::content "rich after deletion";set ::fixture::rich {rich after deletion layer};set modified 1
+    check {[saveFile .t] && [bytes $direct] eq [binary encode hex {rich after deletion}] && [::spectral_tk_source_guard::bindingGeneration $direct]>$latestGen} {missing plain source recreated from verified rich without a conflicting original}
+
+    # Race between human approval and exact commit: later source
+    # changes must never be overwritten, even after affirmative yes.
+    set race [file join $dir race.js];writeText $race {competing source};writeText "$race.hlt" {race rich}
+    set ::fixture::hltSource {editor race draft};set ::fixture::rich {new race HLT}
+    check {[openFile .t "$race.hlt"]} {fresh conflicting direct HLT}
+    set before [glob -nocomplain -directory $dir .spectral-source-recovery-*]
+    rename tk_messageBox ::fixture::real_messageBox
+    proc tk_messageBox args {
+        set pos [lsearch -exact $args -title]
+        if {$pos>=0 && [lindex $args [expr {$pos+1}]] eq "Rich source takes precedence"} {
+            writeText $::current_file {new version during confirmation}
+            return yes
+        }
+        tailcall ::fixture::real_messageBox {*}$args
+    }
+    try {
+        check {![saveFile .t] && [bytes $race] eq [binary encode hex {new version during confirmation}] && [bytes "$race.hlt"] eq [binary encode hex {race rich}] && $modified} {source drift during modal refuses even after approval}
+        check {[glob -nocomplain -directory $dir .spectral-source-recovery-*] eq $before} {no recovery incorrectly attributed to new unapproved version}
+    } finally {rename tk_messageBox {};rename ::fixture::real_messageBox tk_messageBox}
+    # Recovery failure must not write either original file.
+    set beforeSource [bytes $race];set beforeRich [bytes "$race.hlt"]
+    rename ::spectral_tk_source_guard::openLocalStage ::spectral_tk_source_guard::original_openLocalStage
+    proc ::spectral_tk_source_guard::openLocalStage {path parent} {
+        if {[string match .spectral-source-recovery-* [file tail $path]]} {error {synthetic recovery filesystem refusal}}
+        tailcall ::spectral_tk_source_guard::original_openLocalStage $path $parent
+    }
+    try {
+        check {![saveFile .t] && [bytes $race] eq $beforeSource && [bytes "$race.hlt"] eq $beforeRich && $modified} {recovery filesystem failure refuses both original writes}
+    } finally {rename ::spectral_tk_source_guard::openLocalStage {};rename ::spectral_tk_source_guard::original_openLocalStage ::spectral_tk_source_guard::openLocalStage}
+    # Once recovery is written, recheck original before committing; a
+    # newly competing revision must remain untouched.
+    rename ::spectral_tk_source_guard::recoverLocalRichSource ::spectral_tk_source_guard::original_recoverLocalRichSource
+    proc ::spectral_tk_source_guard::recoverLocalRichSource {w plan} {
+        set recovery [::spectral_tk_source_guard::original_recoverLocalRichSource $w $plan]
+        writeText [dict get $plan path] {changed after recovery}
+        return $recovery
+    }
+    try {
+        check {![saveFile .t] && [bytes $race] eq [binary encode hex {changed after recovery}] && [bytes "$race.hlt"] eq $beforeRich && $modified} {late source drift after recovery refuses source and rich commit}
+        set found 0
+        foreach item [glob -nocomplain -directory $dir .spectral-source-recovery-*] {if {$item ni $before && [bytes $item] eq $beforeSource} {set found 1}}
+        check {$found && [saw "Competing source recovery:"]} {exact recovered competing bytes retained and disclosed after refusal}
+    } finally {rename ::spectral_tk_source_guard::recoverLocalRichSource {};rename ::spectral_tk_source_guard::original_recoverLocalRichSource ::spectral_tk_source_guard::recoverLocalRichSource}
+    # A binary/non-UTF-8 competing plain file is recoverable exactly;
+    # the explicit rich authoring intent is still UTF-8 output.
+    answer {Save Modifications?} no
+    set invalid [file join $dir invalid.js];writeHex $invalid ff000d0a;writeText "$invalid.hlt" {rich valid}
+    set ::fixture::hltSource "valid rich\n";set ::fixture::rich {new valid rich}
+    check {[openFile .t "$invalid.hlt"] && $::fixture::content eq "valid rich\n"} {direct HLT opens even when competing source is non-UTF-8}
+    set before [glob -nocomplain -directory $dir .spectral-source-recovery-*]
+    check {[saveFile .t] && [bytes $invalid] eq "76616c696420726963680a"} {explicit rich commit writes verified UTF-8 plain text}
+    set found 0
+    foreach item [glob -nocomplain -directory $dir .spectral-source-recovery-*] {if {$item ni $before && [bytes $item] eq "ff000d0a"} {set found 1}}
+    check {$found} {non-UTF-8 competing original recovered byte-for-byte}
+    # A changed external rich companion is different from competing
+    # plain source; still fail closed before any source write.
+    set ::fixture::content {modified rich};set modified 1
+    set oldSource [bytes $invalid];writeText "$invalid.hlt" {unexpected different HLT}
+    check {![saveFile .t] && [bytes $invalid] eq $oldSource && [bytes "$invalid.hlt"] eq [binary encode hex {unexpected different HLT}]} {independent rich companion change still refuses}
     # External change while overview loads invalidates opened snapshot.
     answer {Save Modifications?} no
     writeText $other "open this"

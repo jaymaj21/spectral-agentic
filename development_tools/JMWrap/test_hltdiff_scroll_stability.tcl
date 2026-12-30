@@ -64,7 +64,11 @@ proc model {widget op args} {
         dlineinfo {
             set line [modelLine [lindex $args 0]]
             if {$line<$::top($widget)||$line>[modelBottom $widget]} {return {}}
-            return [list 0 0 80 [lineHeight $widget $line] 12]
+            set y 0
+            for {set i $::top($widget)} {$i<$line} {incr i} {incr y [lineHeight $widget $i]}
+            if {$y>=100} {return {}}
+            # Real TkTextDLineInfo returns a bottom-clipped height.
+            return [list 0 $y 80 [expr {min([lineHeight $widget $line],100-$y)}] 12]
         }
         index {
             set idx [lindex $args 0]
@@ -161,6 +165,21 @@ sync-line-heights
 check {[lineHeight .LeftText 2]==50 && [lineHeight .RightText 2]==50} "resize recomputes from intrinsic height"
 set changes $::mutations;sync-line-heights
 check {$::mutations==$changes} "resize fixed point"
+# Changing the underlying material paragraph spacing while a transient
+# pad is active must not be mistaken for a new intrinsic image height.
+set ::tagSpacing(.LeftText,material) 12
+sync-line-heights
+check {[lineHeight .LeftText 2]==50 && $::tagSpacing(.LeftText,material)==12 && $::g(linepad_val,.LeftText,hltdiff_lpt_2)==23} "new material spacing compensated without changing material"
+set ::tagSpacing(.LeftText,material) 5
+sync-line-heights
+# Oversized line near the viewport bottom reports only clipped height;
+# it must not become a new padding target or undo existing valid pad.
+set ::height(.RightText,5) 100
+set changes $::mutations
+check {[hlt:measureNaturalLine .RightText rpt 5] eq {}} "clipped final visible line refused"
+for {set i 0} {$i<4} {incr i} {sync-line-heights}
+check {$::mutations==$changes} "clipping cannot schedule a padding oscillation"
+unset ::height(.RightText,5)
 # Material spacing/owned-tag cache reset on load; scheduled callbacks coalesced.
 schedule-sync-line-heights;set timer $::g(sync_line_heights_timer)
 schedule-sync-line-heights

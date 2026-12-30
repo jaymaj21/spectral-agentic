@@ -46,9 +46,12 @@ correction; the ordinary Ctrl+S path now uses the stronger guard.
 - Exact raw bytes (plus regular-file and real parent-directory identity where available) are
   compared to the opened or last verified saved version, even when
   same-size and same-mtime external edits occur. A pure timestamp
-  change is not a source edit. Refuse before source or companion
-  write on detected external drift, including a changed or newly
-  created HLT. Recheck both immediately before local stage commit.
+  change is not a source edit. Strict source-bound/remote saves
+  refuse detected external drift. An explicit local rich-editor Save
+  may instead create a missing source or recover and replace competing
+  plain bytes after local confirmation (see below). Changed or newly
+  created external HLT still refuses. Recheck both immediately before
+  local stage commit.
 - Source stays untouched if its logical text is unchanged. Intentional
   edit planning finds exact common logical prefix and suffix without
   splitting a supplementary scalar; retain the original decoded raw
@@ -84,9 +87,10 @@ correction; the ordinary Ctrl+S path now uses the stronger guard.
   native Save As destination is explicit local authorization; if its
   normal HLT exists, require separate local confirmation. On canceled
   or failed save, close/open/reload/exit guard preserves the current
-  modified draft. Standalone HLT is not a named authoritative source:
-  use explicit Save HLT File or distinct Save As; popup HLT loading
-  does not rebind or incorrectly mark the main editor clean.
+  modified draft. A later explicit rich-first opening/Save workflow
+  (see below) can create the suffixless source of a named standalone
+  HLT; popup HLT loading does not rebind or incorrectly mark the main
+  editor clean.
 
 Tests: test_tk_source_guard.tcl (real files, exact byte/EOL/revision
 plans, no-op and late/source/companion drift, Save As recovery,
@@ -476,3 +480,44 @@ DOM model, and the active web semantic reviewer. Independent parsed
 embedded and external rich outputs retain exact compiler source.
 Native visual popup behavior, Windows replacement/download behavior
 and browser CSP limitations still require real platform testing.
+
+## Explicit rich-editor Save takes precedence (30 Dec 2026)
+
+When File > Load HLT File, File > Open with a named .hlt, or the
+command-line .hlt path selects a rich file, the main editor restores
+it strictly as the rich authority. It derives the intended plain
+source by dropping the final .hlt suffix, even if that file does not
+yet exist. It does not merge from plain source in this direct-HLT
+workflow. Relative note/media resolution remains relative to the HLT.
+A missing or mismatched source marks the rich draft as pending Save.
+Ordinary opening of a plain source still reconciles from that source.
+
+Ctrl+S / File > Save from the rich editor writes its exact plain text
+(excluding only the Tk terminal sentinel and embedded objects) to the
+source and serializes the current HLT to the original .hlt companion.
+A missing plain file is created automatically. A competing existing
+plain source, whether mismatched at rich-open or changed externally
+after a verified open, receives a default-No local confirmation.
+If approved, the existing source is first preserved byte-for-byte in
+a unique .spectral-source-recovery-* sibling; the dialog reports the
+recovery path. Recovery failure or a late revision change prevents
+replacement. No competing HLT is overwritten: external rich-layer
+drift, invalid/partial opening, symlink/nonregular target, and uncertain
+commit still fail closed. Existing exact matching bytes and line ends
+remain unchanged; deliberate conflict normalization uses UTF-8 LF only
+when preservation cannot be proven and the confirmation discloses it.
+Two individual guarded commits are not an atomic filesystem pair;
+partial completion is clearly reported, keeps the draft dirty, and
+retains any exact competing-source recovery.
+
+This does not reinterpret SIP/1 Save as an override capability. A
+standalone or mismatched pending document has no verified source-bound
+generation and cannot authorize remote Save until the human local
+Save establishes a real pair. Existing remote/typed strict guard and
+same-name Save As restriction stay intact. Deliberate local takeover
+of a changed external source revokes the old generation/session.
+The optional native source-guard test exercises the same source
+projection with a real Tk Text widget and embedded note button; the
+actual-dispatcher headless test covers standalone missing/mismatched
+source, no double .hlt, recovery exactness, declines, stale source
+creation, late races, non-UTF-8 competing bytes, and HLT protection.

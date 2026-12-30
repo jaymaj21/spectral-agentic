@@ -64,13 +64,15 @@ Clear marks:
 1. Navigate to a diff chunk.
 2. Pick `L`, `R`, `LR`, or `RL` (toolbar or keys `1`..`4`).
 3. Open merge preview if needed:
-   - menu `Merge -> Show Merge Window`
+   - menu `Merge -> Show Merge Preview`
 4. Save merged result:
-   - menu `Merge -> Write Merge File...` (or Save button in merge window)
+   - menu `Merge -> Write Merge File...` (or Save button in the lower preview pane)
 
 Notes:
 - Merge choices are per diff chunk.
 - The merge preview is based on file 1 plus your selected per-chunk choices.
+- A merge choice opens the preview in the lower third of the main window.
+- Drag the horizontal divider to resize it. Dismiss (or untick Show Merge Preview) hides it without discarding either independent draft or the choices. Reopening restores the last divider proportion. The left/right comparison remains above; HLT mode retains the raw and rendered subpanes.
 - If you provide `-o outputFile`, that output path is preselected.
 
 ## HLT-Specific Notes
@@ -84,7 +86,7 @@ Notes:
   - Mark creates a `[N]` button in the toolbar; look for it near the right side.
 - "Merge buttons do nothing":
   - They only apply when a current diff exists.
-  - Open `Merge -> Show Merge Window` to inspect the resulting merged text.
+  - Open `Merge -> Show Merge Preview` to inspect the resulting merged text.
   - Use `Write Merge File...` to persist the merge result.
 
 ## Lossless rich-atom review and merge projection
@@ -501,3 +503,32 @@ are reset when a new diff is loaded; material formatting stays intact.
 A bounded coalescing timer runs alignment as needed instead of a chain of
 idle callbacks. This fixes the reproducible previous alternating-height
 feedback; native Windows Tk display testing remains essential.
+
+### If merge choices report unsaved edits
+The guard compares canonical material source/rich evidence rather than
+incidental Text dump splits introduced by highlighting or alignment.
+Changing display state alone does not require saving either side.
+Actual source content, rich payloads, style range/definition or global
+metadata edits remain protected. If you have really edited a reviewed
+side, save or recover it deliberately and recompute before merging;
+never use Save merely to bypass a false warning on untouched files.
+
+## Conflicting styles and best-effort rich preview
+The lower left pane is merged raw HLT; the lower right is the rich view.
+An automatic merge of selections with differently defined ordinary tags
+(e.g. todo from two branches) preserves both appearances using unique
+branch-local names such as todo__merge_right. The selected document
+metadata remains intact; Inspect metadata lists the style variants.
+This does not resolve a separate three-way document metadata decision:
+explicitly choose left/right metadata or accept reviewed raw metadata before Save.
+
+If strict rendering fails, a parseable raw stream is recovered at the next
+valid token pair. Conflicting style options use the first valid definition
+in this read-only preview only; invalid options and unmatched span records
+are isolated, later valid text/styles/atoms remain visible. If native rich
+recovery fails, later literal text and unrendered atom markers remain
+visible. Unparseable Tcl-list syntax and unresolved historical references
+remain raw evidence only because safe record boundaries or reference
+authority cannot be established. The original raw draft is never rewritten
+by recovery, and a provisional rich view cannot synchronize to raw or Save.
+Correct raw HLT and refresh to return to verified editable rendering.

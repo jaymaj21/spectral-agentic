@@ -62,7 +62,7 @@
       ]
     },
     "keybindings": [
-      { "command": "spectralweb.refreshRichView", "key": "ctrl+alt+shift+r", "mac": "cmd+alt+shift+r", "when": "activeCustomEditorId == spectralweb.richEditor" }
+      { "command": "spectralweb.refreshRichView", "key": "ctrl+alt+shift+r", "mac": "cmd+alt+shift+r", "when": "activeCustomEditorId == spectralweb.richEditor || (editorTextFocus && resourceScheme == file)" }
     ],
     "commands": [
       { "command": "spectralweb.refreshRichView", "title": "Spectral Web: Refresh Rich View from Saved Source" },

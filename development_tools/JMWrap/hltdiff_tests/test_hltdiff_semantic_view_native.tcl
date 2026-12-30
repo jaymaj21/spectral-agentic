@@ -40,6 +40,46 @@ try {
     checkSemantic {[lindex [hlt:validate_span_structure $styleSave] 0]} {native overlapping style save valid}
     set newStyle [lreplace $crossing 1 1 [list $tag -foreground red]]
     checkSemantic {[hlt:to_plain_for_diff $crossing] eq [hlt:to_plain_for_diff $newStyle] && [hlt:to_review_projection $crossing] ne [hlt:to_review_projection $newStyle]} {native source-identical style review differs}
+    # Native reproduction of the user's Lunar Data Pipeline style conflict.
+    set demo [file normalize [file join $base .. hltdiff_demo_3way]]
+    set finfo(pth,1) [file join $demo yours.hlt];set finfo(pth,2) [file join $demo theirs.hlt]
+    set g(ancfileset) 0;set g(mergefileset) 0
+    hlt:beginReview;hlt:sealReview
+    set l [hlt:readReviewInput $finfo(pth,1)];set r [hlt:readReviewInput $finfo(pth,2)]
+    set pre [dict get [hlt:documentMetadata $l] pairs]
+    text .styleRaw
+    text .styleRendered
+    set w(mergeText) .styleRaw;set w(mergeRenderedText) .styleRendered
+    set unresolved [hlt:attachMetadata $pre [hlt:wholeMaterial $r]]
+    .styleRaw insert 1.0 $unresolved
+    checkSemantic {[merge-rendered-refresh] && $g(mergeRenderedMode) eq "provisional" && [.styleRendered cget -state] eq "disabled"} {native conflicting styles yield read-only rich preview}
+    checkSemantic {[hlt:segment_plain .styleRendered 1.0 end-1c] eq [hlt:to_plain_for_diff $r $finfo(pth,2)] && [.styleRaw get 1.0 end-1c] eq $unresolved} {native recovered source and atom projection exact, original raw intact}
+    set plan [hlt:mergeStyledMaterial $pre [dict create left $l right $r] [list [list right [hlt:wholeMaterial $r]]]]
+    .styleRaw delete 1.0 end
+    .styleRaw insert 1.0 [dict get $plan stream]
+    checkSemantic {[merge-rendered-refresh] && $g(mergeRenderedMode) eq "verified" && [.styleRendered cget -state] eq "normal"} {native repaired merge renders and is editable}
+    checkSemantic {[.styleRendered tag cget todo__merge_right -background] eq "#f4cccc" && [.styleRendered tag cget code__merge_right -background] eq "#fff2cc" && [llength [.styleRendered tag ranges todo__merge_right]]>0} {native actual branch-specific ranges and palette}
+    .styleRaw delete 1.0 end
+    .styleRaw insert 1.0 [list P {bad -foreground not-a-real-tk-color-4821} S bad T early /S missing /S bad P {good -foreground green} S good T later /S good]
+    checkSemantic {[merge-rendered-refresh] && $g(mergeRenderedMode) eq "provisional" && [.styleRendered get 1.0 end-1c] eq "earlylater" && [.styleRendered tag cget good -foreground] eq "green"} {native invalid option/span isolated, next valid range rendered}
+    rename hlt:insert_file_button hlt:insert_file_button_nativeOriginal
+    proc hlt:insert_file_button {w pos ftype fname args} {
+        if {[file tail $fname] eq "bad-before.txt"} {error "injected native failure before mutation"}
+        if {[file tail $fname] eq "bad-after.txt"} {
+            hlt:insert_file_button_nativeOriginal $w $pos $ftype $fname {*}$args
+            error "injected native failure after one index"
+        }
+        hlt:insert_file_button_nativeOriginal $w $pos $ftype $fname {*}$args
+    }
+    try {
+        .styleRaw delete 1.0 end
+        set broken [list T a N bad-before.txt T b N bad-after.txt T c N good.txt P {green -foreground green} S green T after /S green]
+        .styleRaw insert 1.0 $broken
+        checkSemantic {[merge-rendered-refresh] && $g(mergeRenderedMode) eq "provisional" && [.styleRendered get 1.0 end-1c] eq "abcafter" && [llength [.styleRendered window names]]==3} {native failures before/after one atom retain following native atom and text}
+        checkSemantic {[.styleRendered tag cget green -foreground] eq "green" && [llength [.styleRendered tag ranges green]]==2 && [.styleRaw get 1.0 end-1c] eq $broken} {native later style range and original raw exact}
+    } finally {rename hlt:insert_file_button {};rename hlt:insert_file_button_nativeOriginal hlt:insert_file_button}
+    catch {destroy .styleRaw};catch {destroy .styleRendered}
+    unset -nocomplain w(mergeText) w(mergeRenderedText) g(mergeRenderedMode) g(mergeRenderedRaw) g(mergeRenderedSnapshot)
     # Actual manual raw and editable native rendered merge.
     set finfo(pth,1) $sourceFile
     set finfo(pth,2) [file join $dir right.hlt]
@@ -94,6 +134,8 @@ try {
 } finally {
     catch {destroy .semantic}
     catch {destroy .styled}
+    catch {destroy .styleRaw}
+    catch {destroy .styleRendered}
     catch {destroy .rawMerge}
     catch {destroy .renderMerge}
     catch {destroy .sideLeft}

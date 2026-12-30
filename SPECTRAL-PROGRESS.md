@@ -1464,3 +1464,95 @@ programmatic clamped target suppression, gutter wheel delegation,
 horizontal viewport ratio/clamp, and autoselect highlight without
 recenter. 22 focused headless checks actual Tcl procedures plus existing
 HLT source/revision/metadata guards. Physical Windows GUI pending.
+
+### HLTdiff clipped display line safeguard
+Tk's dlineinfo reports a bottom-clipped height for a display line extending
+past the visible window (Tk 8.6 tkTextDisp.c, TkTextDLineInfo). Require next
+visible logical line and exact y distance matching reported no-wrap height
+before deriving padding. Otherwise do not modify the uncertain line until
+fully measurable. 25 headless actual-procedure checks (including prior
+oscillation, partially visible oversized line and material spacing
+changes), extended optional native oversized image test. This is a
+defensive refinement, not a claim that the earlier Windows fix failed.
+
+### Mixed independently proven order and ordinary stable atomic choices
+Refactored strict and mixed order proofs to shared exact ancestor gap,
+normalization and original-donor routines, validating all 25 old
+strict two-group outcome combinations byte-for-byte. The mixed chooser
+advances from explicit distinct-ID order groups to disjoint existing
+stable payload/deletion alternatives only after exact order-normalized
+input evidence. Outer ordinary IDs bind that stage. Changing order
+clears old Stage 2 choices, invalidates preview/export, and requires
+a fresh stage. Independent digest validation and separate order/ordinary
+decisions in complete audit and isolated local/historical export receipt.
+Actual native-host model, offline page, and renamed pinned Git receipt
+tested; physical Windows graphical display remains pending.
+
+### HLTdiff merge side guard false positive (user feedback)
+Exact user error “The left review side has unsaved edits” reproduced on
+actual HLT serializer and guard by altering only Tk Text dump
+segmentation at internal alignment/current-highlight tags, selection and
+insert marks. These ignored display events split adjacent T tokens; raw
+list equality was stricter than actual literal material equivalence.
+Canonical rendered evidence now coalesces only adjacent T tokens,
+never crossing real style spans or embedded atoms; material styles,
+global metadata, image payload and source edits still block. Unchanged
+side Save retains exact original file bytes. Actual headless 9 checks
+including true edit refusals, previous metadata50 and plain guard48
+compatibility pass. Optional actual native Tk test added.
+
+
+### HLTdiff integrated lower-third merge preview (user request)
+Replace the separate merge toplevel with a vertical main-window
+panedwindow. Comparison remains on top; merge controls and editable
+raw/rendered review share a lower pane. One bounded initial sash placement
+targets two-thirds height; no continuous resize or scroll feedback.
+Dismiss or toggle hides without destroying/replacing raw or rich text;
+reopening remembers the last divider ratio. Existing merge-choice and
+save guards remain unchanged. Test actual Tcl constructors and lifecycle
+with deterministic geometry, plus optional real Tk display test.
+
+### HLTdiff material style variants and best-effort recovery (user feedback)
+Exact Lunar Data Pipeline demo reproduced user's conflicting todo
+background and code background refusal. Automatic choice builder now
+keeps selected global metadata and preserves selected material via
+collision-safe deterministic branch style aliases, checking configured
+effective style options for each active material interval. Priority
+mismatch retries branch-local ordinary styles; semantic link and image
+identities are never renamed. Global metadata approval remains separate.
+An explicit unresolved parseable raw draft recovers read-only per token
+pair, skips invalid style options/unmatched span records, uses first
+valid conflicting definition only for display, preserves later material
+and leaves raw unchanged. Failed native rich recovery falls back to
+literal text and opaque markers; malformed unparseable lists and
+historical-reference restrictions remain raw evidence. Provisional
+rendered-to-raw sync and Save are refused; corrected raw re-verifies.
+Actual demo source projection including rich atoms preserved; native
+Tk physical verification pending.
+
+### Explicit rich save authority (user feedback 30 Dec)
+A directly opened standalone Tcl/Tk .hlt document is now a local rich-first
+binding to its suffixless source. Rich Save creates a missing source,
+or on a competing source version asks for explicit authority and preserves
+exact previous bytes in a separate sibling recovery. Ordinary plain-source
+open/reconciliation and remote SIP Save guard remain unchanged; no remote
+write authority from a recovery-only binding. Companion conflicts and failed
+loads still refuse; late changes prevent takeover.
+In VS Code the local rich Ctrl+S (not remote request/reply or typed Save)
+can intentionally commit both views despite a competing saved or unsaved
+plain source, with a native confirmation and independently verified
+recovery copies of old saved source, unsaved buffer, old companion and
+rich candidate; missing bound source is exclusively created. Native
+version-bound source edit, exact persisted content and guarded companion
+write remain separate, with partial states honest. Clean original workflow
+unchanged; ordinary plain Ctrl+S never overwrites rich companion.
+Ctrl+Alt+Shift+R now opens/reveals exact rich editor from clean plain source
+or refreshes existing rich editor; dirty plain source remains unsaved until
+user saves it. macOS Cmd+Alt+Shift+R.
+HLT next-safe-block recovery also contains per-atom index proof for
+provisional native failures and text-only fallback for stale semantic images
+without loading unverified pixels. Earlier full c397 matrix caught two
+stale-image fallback-mode regression expectations; now guarded fallback
+is explicit, with original semantic proof retained, and both image suites
+targeted. Effective style priority proof visits active tags only; 64 exact
+demo mixed choice patterns and large style inventory exercised.

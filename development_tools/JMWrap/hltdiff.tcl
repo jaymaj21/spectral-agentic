@@ -1567,9 +1567,11 @@ proc create-display {} {
     # this block of destroys is only for stand-alone testing of
     # the GUI code, and can be blown away (or not, if we want to
     # be able to call this routine to recreate the display...)
+    merge-dock-cancel-layout
     catch {
         destroy .menubar
         destroy .toolbar
+        destroy .comparisonStack
         destroy .client
         destroy .map
         destroy .status
@@ -1577,7 +1579,8 @@ proc create-display {} {
 
     # create the top level frames and store them in a global
     # array..
-    set w(client) .client
+    merge-dock-ensure
+    set w(client) $w(mergeDock).client
     set w(menubar) .menubar
     set w(toolbar) .toolbar
     set w(status) .status
@@ -1602,7 +1605,8 @@ proc create-display {} {
     pack $w(toolbar) -side top -fill x -expand n
     pack .separator1 -side top -fill x -expand n
 
-    pack $w(client) -side top -fill both -expand y
+    $w(mergeDock) add $w(client) -stretch always -minsize 100
+    pack $w(mergeDock) -side top -fill both -expand y
     pack .separator2 -side top -fill x -expand n
 
     pack $w(status) -side bottom -fill x -expand n
@@ -1797,8 +1801,8 @@ proc pane_drag {win x} {
       #debug-info "frac $frac"
       set L $frac
       set R [expr 100 - $frac]
-      .client.leftlabel configure -width [expr $L * 2]
-      .client.rightlabel configure -width [expr $R * 2]
+      $w(LeftLabel) configure -width [expr $L * 2]
+      $w(RightLabel) configure -width [expr $R * 2]
     } else {
       if {$frac < 5} { set frac 5 }
       if {$frac > 95} { set frac 95 }
@@ -2661,12 +2665,11 @@ proc build-menubar {} {
     # Merge menu. If you change, add or remove labels, be sure and
     # update the tooltips.
     menu $mergeMenu
-    $mergeMenu add checkbutton -label "Show Merge Window" -underline 9 \
-      -variable g(showmerge) -command "do-show-merge 1"
+    $mergeMenu add checkbutton -label "Show Merge Preview" -underline 9 \
+      -variable g(showmerge) -command do-show-merge
     $mergeMenu add command -label "Write Merge File..." -underline 6 \
       -command popup-merge
-    set "g(tooltip,Show Merge Window)" "Pops up a window showing the current \
-       merge results"
+    set "g(tooltip,Show Merge Preview)" "Show or hide the resizable lower merge preview"
     set "g(tooltip,Write Merge File)" "Write the merge file to disk. You will \
        be prompted for a filename"
 
@@ -4300,79 +4303,107 @@ proc diff-size {pos version {screen 0}} {
 ###############################################################################
 # Toggle showing merge preview or not
 ###############################################################################
-proc do-show-merge {{showMerge ""}} {
-    #debug-info "do-show-merge ($showMerge)"
-    global g
+# The preview is a child of the main vertical stack, not a toplevel.
+# Forgetting a pane only unmaps it: the actual raw/rendered draft survives.
+proc merge-dock-ensure {} {
     global w
-
-    if {$showMerge != ""} {
-        set g(showmerge) $showMerge
+    set w(mergeDock) .comparisonStack
+    if {![winfo exists $w(mergeDock)]} {
+        panedwindow $w(mergeDock) -orient vertical -sashrelief raised \
+          -sashwidth 6 -showhandle 1 -opaqueresize 0
     }
+}
 
-    if {$g(showmerge)} {
-        watch-cursor
-        if {! [info exists w(mergeText)]} {
+proc merge-dock-visible {} {
+    global w
+    return [expr {[info exists w(mergeDock)] && [winfo exists $w(mergeDock)] &&
+        [info exists w(merge)] && [winfo exists $w(merge)] &&
+        [lsearch -exact [$w(mergeDock) panes] $w(merge)] >= 0}]
+}
+
+proc merge-dock-cancel-layout {} {
+    global g
+    if {[info exists g(mergeDockTimer)]} {
+        after cancel $g(mergeDockTimer)
+        unset g(mergeDockTimer)
+    }
+}
+
+proc merge-dock-place {retry} {
+    global g w
+    unset -nocomplain g(mergeDockTimer)
+    if {![merge-dock-visible] || [llength [$w(mergeDock) panes]] != 2} {return}
+    set height [winfo height $w(mergeDock)]
+    if {$height < 210} {
+        if {$retry} {set g(mergeDockTimer) [after 40 [list merge-dock-place 0]]}
+        return
+    }
+    set fraction [expr {[info exists g(mergeDockFraction)] ? $g(mergeDockFraction) : 2.0/3.0}]
+    set y [expr {max(100, min($height-106, round($height*$fraction)))}]
+    catch {$w(mergeDock) sash place 0 0 $y}
+}
+
+proc merge-dock-show {} {
+    global g w
+    if {![info exists w(merge)] || ![winfo exists $w(merge)]} {return}
+    if {[merge-dock-visible]} {return}
+    $w(mergeDock) add $w(merge) -stretch always -minsize 100
+    merge-dock-cancel-layout
+    set g(mergeDockTimer) [after idle [list merge-dock-place 1]]
+}
+
+proc merge-dock-hide {} {
+    global g w
+    set hadPending [info exists g(mergeDockTimer)]
+    merge-dock-cancel-layout
+    if {![merge-dock-visible]} {return}
+    if {!$hadPending && [llength [$w(mergeDock) panes]] == 2 && [winfo height $w(mergeDock)] >= 210} {
+        if {![catch {$w(mergeDock) sash coord 0} coord]} {
+            set height [winfo height $w(mergeDock)]
+            set g(mergeDockFraction) [expr {max(0.0,min(1.0,double([lindex $coord 1])/$height))}]
+        }
+    }
+    # Move keyboard focus away from a widget that is about to be unmapped.
+    set focused [focus]
+    if {[string match "$w(merge).*" $focused] &&
+        [info exists w(LeftText)] && [winfo exists $w(LeftText)]} {
+        focus $w(LeftText)
+    }
+    $w(mergeDock) forget $w(merge)
+}
+
+proc merge-dock-destroy {} {
+    global w
+    merge-dock-hide
+    if {[info exists w(merge)] && [winfo exists $w(merge)]} {destroy $w(merge)}
+}
+
+proc do-show-merge {{showMerge ""}} {
+    global g w
+    if {$showMerge ne ""} {set g(showmerge) $showMerge}
+    if {!$g(showmerge)} {merge-dock-hide; return}
+    watch-cursor
+    try {
+        if {![info exists w(mergeText)] || ![winfo exists $w(mergeText)]} {
             merge-read-file
             merge-add-marks
         }
-        wm deiconify .merge
-        layout-merge-windows
-        focus -force $w(mergeText)
+        merge-dock-show
+        # Visibility is not synchronization: preserve both live drafts.
+        focus $w(mergeText)
         merge-center
-        merge-rendered-refresh
-        if {[merge-is-hlt-mode]} {
-            if {![info exists w(mergeRenderedText)] || ![winfo exists $w(mergeRenderedText)]} {
-                merge-rendered-create-window
-            }
-            merge-rendered-refresh
-            wm deiconify $w(mergeRendered)
-        }
-    } else {
-        wm withdraw $w(merge)
-        catch {wm withdraw $w(mergeRendered)}
-    }
-    #debug-info "  ...restore-cursor from do-show-merge"
-    restore-cursor
-}
-
-proc layout-merge-windows {} {
-    global w
-
-    if {![info exists w(merge)] || ![winfo exists $w(merge)]} {
-        return
-    }
-
-    catch {wm state $w(merge) normal}
-    update idletasks
-
-    set x [winfo rootx .]
-    set y [expr {[winfo rooty .] + [winfo height .]}]
-    catch {wm geometry $w(merge) "+${x}+${y}"}
-    catch {raise $w(merge)}
+    } finally {restore-cursor}
 }
 
 proc merge-bring-preview-front {} {
     global g w
-
     set g(showmerge) 1
-    if {! [info exists w(mergeText)] || ! [winfo exists $w(mergeText)]} {
+    if {![info exists w(mergeText)] || ![winfo exists $w(mergeText)]} {
         merge-read-file
         merge-add-marks
     }
-    if {[info exists w(merge)] && [winfo exists $w(merge)]} {
-        wm deiconify $w(merge)
-        raise $w(merge)
-    } elseif {[winfo exists .merge]} {
-        wm deiconify .merge
-        raise .merge
-    }
-    if {[merge-is-hlt-mode]} {
-        if {![info exists w(mergeRenderedText)] || ![winfo exists $w(mergeRenderedText)]} {
-            merge-rendered-create-window
-        }
-        catch {wm deiconify $w(mergeRendered)}
-        catch {raise $w(mergeRendered)}
-    }
+    # A merge choice must not steal focus from the upper comparison.
+    merge-dock-show
 }
 
 proc merge-is-hlt-mode {} {
@@ -4395,6 +4426,7 @@ proc hlt:reviewPaths {} {
 
 proc hlt:beginReview {} {
     global g
+    set g(hltMergeStyleAliases) {}
     set g(hltReviewReady) 0
     set g(diffReviewReady) 0
     set g(hltReviewInputs) {}
@@ -4756,7 +4788,7 @@ proc hlt:commitSide {role fileno widget} {
 }
 
 proc merge-rendered-create-window {} {
-    # Rendered merge pane is embedded inside .merge.
+    # Rendered and raw merge panes share the lower main-window frame.
     global w
     if {[info exists w(merge)] && [winfo exists $w(merge)]} {
         set w(mergeRendered) $w(merge)
@@ -4772,7 +4804,7 @@ proc merge-rendered-live {} {
         return [list absent ""]
     }
     if {![info exists g(mergeRenderedMode)]} {return [list absent ""]}
-    if {$g(mergeRenderedMode) eq "fallback"} {return [list fallback ""]}
+    if {$g(mergeRenderedMode) in {fallback provisional}} {return [list fallback ""]}
     if {![info exists g(mergeRenderedSnapshot)]} {error "Rendered merge has no verified baseline."}
     set live [hlt:renderedSerialization $w(mergeRenderedText) $finfo(pth,1)]
     return [list [expr {$live eq $g(mergeRenderedSnapshot) ? "clean" : "dirty"}] $live]
@@ -4827,6 +4859,66 @@ proc merge-confirm-abandon {action} {
 
 proc merge-confirm-exit {} {return [merge-confirm-abandon "Exit"]}
 
+# View-only recovery for a parseable HLT token stream. Each malformed style
+# option or span is isolated; subsequent literal text and opaque atoms stay.
+# Native option probes are performed only on the newly cleared preview and
+# reset before rendering. Never use this candidate to authorize Save/sync.
+proc hlt:previewRecoveryStream {widget raw} {
+    set length [llength $raw]
+    set recovered {};set issues 0;set definitions {};set defaults {};set active {}
+    if {$length%2} {incr issues;set raw [lrange $raw 0 end-1]}
+    foreach {key value} $raw {
+        switch -- $key {
+            BG - DF {
+                set option [expr {$key eq "BG" ? "-background" : "-font"}]
+                if {[dict exists $defaults $key]} {
+                    if {[dict get $defaults $key] ne $value} {incr issues}
+                    continue
+                }
+                if {[catch {$widget configure $option $value}]} {incr issues;continue}
+                dict set defaults $key $value
+                lappend recovered $key $value
+            }
+            P - E {
+                if {[catch {set count [llength $value]}] || $count<1} {incr issues;continue}
+                set tag [lindex $value 0]
+                if {[catch {hlt:parseTagSpec [list $tag]}]} {incr issues;continue}
+                set spec [list $tag]
+                if {$count%2==0} {incr issues;incr count -1}
+                foreach {option val} [lrange $value 1 [expr {$count-1}]] {
+                    if {[catch {hlt:parseTagSpec [list $tag $option $val]}]} {incr issues;continue}
+                    if {[dict exists $definitions $tag $option]} {
+                        if {[dict get $definitions $tag $option] ne $val} {incr issues}
+                        continue
+                    }
+                    if {[catch {$widget tag configure $tag $option $val}]} {incr issues;continue}
+                    dict set definitions $tag $option $val
+                    lappend spec $option $val
+                }
+                lappend recovered $key $spec
+            }
+            S {
+                if {[catch {hlt:parseTagSpec [list $value]}]} {incr issues;continue}
+                if {[dict exists $active $value]} {dict incr active $value;incr issues;continue}
+                dict set active $value 1
+                lappend recovered S $value
+            }
+            /S {
+                if {![dict exists $active $value]} {incr issues;continue}
+                if {[dict get $active $value]>1} {dict incr active $value -1;incr issues;continue}
+                dict unset active $value
+                lappend recovered /S $value
+            }
+            default {lappend recovered $key $value}
+        }
+    }
+    foreach tag [lreverse [dict keys $active]] {lappend recovered /S $tag;incr issues}
+    hlt:documentMetadata $recovered
+    lassign [hlt:validate_span_structure $recovered] ok msg
+    if {!$ok} {error $msg}
+    return [dict create stream $recovered issues $issues]
+}
+
 proc merge-rendered-refresh {{explicitReplace 0}} {
     global w finfo g hlt_unverified_render
     if {![merge-is-hlt-mode]} {return 1}
@@ -4841,11 +4933,12 @@ proc merge-rendered-refresh {{explicitReplace 0}} {
     set hlt_unverified_render($rt) 1
     set g(mergeRenderedRaw) $raw
     set g(mergeRenderedMode) fallback
+    set g(mergeRenderedStatus) "Merged rich view"
     unset -nocomplain g(mergeRenderedSnapshot)
     if {[catch {
         hlt:resetRenderedStyles $rt
         if {[hlt:historicalReviewBlocked]} {error "Historical HLT references are unresolved. Raw evidence only; no attachment was loaded."}
-        lassign [hlt:validate_span_structure $raw 1] span_ok span_msg
+        lassign [hlt:validate_span_structure $raw] span_ok span_msg
         if {!$span_ok} {error "invalid merge span structure: $span_msg"}
         lassign [hlt:validate_style_consistency $raw] style_ok style_msg
         if {!$style_ok} {error $style_msg}
@@ -4855,8 +4948,55 @@ proc merge-rendered-refresh {{explicitReplace 0}} {
         set g(mergeRenderedMode) verified
     } emsg]} {
         set hlt_unverified_render($rt) 1
+        # Failed strict rendering cannot authorize a write. Recover only
+        # a separate read-only display, at each trustworthy Tcl-list pair.
+        if {![hlt:historicalReviewBlocked] && ![catch {llength $raw}]} {
+            # Stale semantic image claims are not a recoverable style.
+            # Verify the ORIGINAL stream before any sanitized display; if
+            # evidence fails, recover only literal text/opaque markers and
+            # never load the unverified pixels.
+            set semanticUnverified [expr {[string first spectral_media_ $raw]>=0 &&
+                [catch {::spectral_hlt_image_review::proof $raw $finfo(pth,1)}]}]
+            if {!$semanticUnverified && ![catch {
+                $rt delete 1.0 end
+                hlt:resetRenderedStyles $rt
+                set plan [hlt:previewRecoveryStream $rt $raw]
+                set preview [dict get $plan stream]
+                hlt:resetRenderedStyles $rt
+                if {[string first spectral_media_ $raw]>=0} {
+                    ::spectral_hlt_image_review::proof $preview $finfo(pth,1)
+                }
+                set atomIssues [hlt:restore $rt $preview loadingFromFile $finfo(pth,1) recoverPreview]
+            } repairError]} {
+                set hlt_unverified_render($rt) 1
+                set g(mergeRenderedMode) provisional
+                set g(mergeRenderedStatus) "Best effort (read-only): [expr {max(1,[dict get $plan issues]+$atomIssues)}] recovered issue(s). Resolve raw HLT before Save."
+                $rt configure -state disabled
+                return 1
+            }
+            # If even safe rich recovery fails (e.g. corrupt native atom),
+            # keep later text reachable without trying any further references.
+            $rt delete 1.0 end
+            set literal ""
+            foreach {key val} $raw {
+                if {$key eq "T"} {append literal $val
+                } elseif {$key ni {BG DF P E S /S} && $val ne ""} {append literal "\[unrendered $key\]"}
+            }
+            $rt insert 1.0 $literal
+            set hlt_unverified_render($rt) 1
+            if {$semanticUnverified} {
+                set g(mergeRenderedMode) fallback
+                set g(mergeRenderedStatus) "Best effort (read-only): unverified semantic image omitted; recovered text."
+            } else {
+                set g(mergeRenderedMode) provisional
+                set g(mergeRenderedStatus) "Best effort (read-only): recovered text; some rich records could not be displayed."
+            }
+            $rt configure -state disabled
+            return 1
+        }
         $rt delete 1.0 end
         $rt insert 1.0 "Rendered preview unavailable for current raw merge.\n\n$emsg\n\nRaw merge content:\n$raw"
+        set g(mergeRenderedStatus) "Raw evidence only (read-only)"
         $rt configure -state disabled
     }
     return 1
@@ -4876,9 +5016,8 @@ proc merge-show-rendered {} {
     if {![info exists w(mergeRenderedText)] || ![winfo exists $w(mergeRenderedText)]} {
         merge-rendered-create-window
     }
-    merge-rendered-refresh
-    wm deiconify $w(mergeRendered)
-    focus -force $w(mergeRenderedText)
+    merge-bring-preview-front
+    focus $w(mergeRenderedText)
 }
 
 proc merge-sync-rendered-to-raw {} {
@@ -5148,6 +5287,11 @@ proc merge-build-hlt-stream {} {
     set left $finfo(pth,1)
     set right $finfo(pth,2)
     set metadata [hlt:chosenMetadata]
+    set sources {}
+    foreach role {left right} {
+        set path [set $role]
+        dict set sources $role [expr {[hlt:is_file $path] ? [hlt:readReviewInput $path] : {}}]
+    }
     set allLeft 1
     for {set i 1} {$i <= $g(count)} {incr i} {
         if {[info exists g(merge$i)] && $g(merge$i) != 1} {set allLeft 0;break}
@@ -5157,15 +5301,18 @@ proc merge-build-hlt-stream {} {
     if {$allLeft} {
         set original [hlt:readReviewInput $left]
         if {[hlt:is_file $left]} {
-            if {$metadata eq [dict get [hlt:documentMetadata $original] pairs]} {return $original}
-            return [hlt:attachMetadata $metadata [hlt:wholeMaterial $original]]
+            if {$metadata eq [dict get [hlt:documentMetadata $original] pairs]} {set g(hltMergeStyleAliases) {};return $original}
+            set plan [hlt:mergeStyledMaterial $metadata $sources [list [list left [hlt:wholeMaterial $original]]]]
+            set g(hltMergeStyleAliases) [dict get $plan aliases]
+            return [dict get $plan stream]
         }
+        set g(hltMergeStyleAliases) {}
         if {$original eq ""} {return $metadata}
-        return [hlt:attachMetadata $metadata [list T $original]]
+        return [concat $metadata [list T $original]]
     }
     set leftTotal [hlt:file_line_count $left]
     set cursor 1
-    set out ""
+    set pieces {}
 
     for {set i 1} {$i <= $g(count)} {incr i} {
         foreach {thisdiff s1 e1 s2 e2 type} $g(pdiff,$i) { }
@@ -5176,7 +5323,7 @@ proc merge-build-hlt-stream {} {
             set beforeCount [expr {$s1 - $cursor}]
         }
         if {$beforeCount > 0} {
-            append out [hlt:file_line_chunk $left $cursor $beforeCount]
+            lappend pieces [list left [hlt:file_line_chunk $left $cursor $beforeCount]]
             incr cursor $beforeCount
         }
 
@@ -5188,21 +5335,21 @@ proc merge-build-hlt-stream {} {
         }
         switch -- $choice {
         1 {
-                append out [hlt:file_line_chunk $left $s1 $leftCount]
+                lappend pieces [list left [hlt:file_line_chunk $left $s1 $leftCount]]
             }
         2 {
-                append out [hlt:file_line_chunk $right $s2 $rightCount $left]
+                lappend pieces [list right [hlt:file_line_chunk $right $s2 $rightCount $left]]
             }
         12 {
-                append out [hlt:file_line_chunk $left $s1 $leftCount]
-                append out [hlt:file_line_chunk $right $s2 $rightCount $left]
+                lappend pieces [list left [hlt:file_line_chunk $left $s1 $leftCount]]
+                lappend pieces [list right [hlt:file_line_chunk $right $s2 $rightCount $left]]
             }
         21 {
-                append out [hlt:file_line_chunk $right $s2 $rightCount $left]
-                append out [hlt:file_line_chunk $left $s1 $leftCount]
+                lappend pieces [list right [hlt:file_line_chunk $right $s2 $rightCount $left]]
+                lappend pieces [list left [hlt:file_line_chunk $left $s1 $leftCount]]
             }
         default {
-                append out [hlt:file_line_chunk $left $s1 $leftCount]
+                lappend pieces [list left [hlt:file_line_chunk $left $s1 $leftCount]]
             }
         }
 
@@ -5212,9 +5359,11 @@ proc merge-build-hlt-stream {} {
     }
 
     if {$cursor <= $leftTotal} {
-        append out [hlt:file_line_chunk $left $cursor [expr {$leftTotal - $cursor + 1}]]
+        lappend pieces [list left [hlt:file_line_chunk $left $cursor [expr {$leftTotal - $cursor + 1}]]]
     }
-    return [hlt:attachMetadata $metadata [string trim $out]]
+    set plan [hlt:mergeStyledMaterial $metadata $sources $pieces]
+    set g(hltMergeStyleAliases) [dict get $plan aliases]
+    return [dict get $plan stream]
 }
 
 proc merge-refresh-hlt-text {} {
@@ -5228,6 +5377,7 @@ proc merge-refresh-hlt-text {} {
     $w(mergeText) delete 1.0 end
     $w(mergeText) insert 1.0 $text
     set g(mergeRawAutomatic) $text
+    hlt:metadataStatus
     merge-rendered-refresh
     return 1
 }
@@ -5415,24 +5565,17 @@ proc merge-create-window {} {
     global w
     global g
 
-    set top .merge
+    merge-dock-ensure
+    merge-dock-destroy
+    set top $w(mergeDock).preview
     set w(merge) $top
-
-    catch {destroy $top}
     catch {destroy .mergeMetadata}
-
-    toplevel $top
-    set rx [winfo rootx .]
-    set ry [winfo rooty .]
-    set px [winfo width .]
-    set py [winfo height .]
-    #debug-info "  rx $rx  ry $ry  px $px  py $py"
-    set x [expr {$rx + $px / 4}]
-    set y [expr {$ry + $py / 2}]
-    wm geometry $top "+${x}+$y"
-
-    wm group $top .
-    wm title $top "$g(name) Merge Preview"
+    frame $top
+    label $top.heading -text "Merge Preview" -anchor w
+    pack $top.heading -side top -fill x -padx 6
+    # Pack controls ahead of the expanding editor so a small pane retains them.
+    frame $top.controls
+    pack $top.controls -side bottom -fill x
     if {[merge-is-hlt-mode]} {
         frame $top.metadata
         label $top.metadata.status -textvariable g(hltMetadataStatus) -anchor w -justify left -wraplength 720
@@ -5446,10 +5589,10 @@ proc merge-create-window {} {
             button $top.metadata.$name -text $label -command $command
             pack $top.metadata.$name -side left -padx 2
         }
-        pack $top.metadata -side top -fill x -padx 10 -pady 4
+        pack $top.metadata -side top -fill x -padx 6 -pady 1
     }
     panedwindow $top.split -orient horizontal -sashrelief raised
-    pack $top.split -side top -fill both -expand y -padx 10 -pady 10
+    pack $top.split -side top -fill both -expand y -padx 4 -pady 2
 
     frame $top.raw -bd 1 -relief sunken
     frame $top.rendered -bd 1 -relief sunken
@@ -5464,14 +5607,14 @@ proc merge-create-window {} {
     unset -nocomplain g(hltRenderDefaults,$w(mergeRenderedText))
     set w(mergeRenderedVSB) $top.rendered.vsb
     set w(mergeRenderedHSB) $top.rendered.hsb
-    set w(mergeDismiss) $top.dismiss
-    set w(mergeWrite) $top.mergeWrite
-    set w(mergeWriteAndExit) $top.mergeWriteAndExit
-    set w(mergeExit) $top.mergeExit
-    set w(mergeRecenter) $top.mergeRecenter
-    set w(mergeRenderedBtn) $top.mergeRenderedBtn
-    set w(mergeSyncToRawBtn) $top.mergeSyncToRawBtn
-    set w(mergeSyncToRenderedBtn) $top.mergeSyncToRenderedBtn
+    set w(mergeDismiss) $top.controls.dismiss
+    set w(mergeWrite) $top.controls.mergeWrite
+    set w(mergeWriteAndExit) $top.controls.mergeWriteAndExit
+    set w(mergeExit) $top.controls.mergeExit
+    set w(mergeRecenter) $top.controls.mergeRecenter
+    set w(mergeRenderedBtn) $top.controls.mergeRenderedBtn
+    set w(mergeSyncToRawBtn) $top.controls.mergeSyncToRawBtn
+    set w(mergeSyncToRenderedBtn) $top.controls.mergeSyncToRenderedBtn
 
     # Window and scrollbars
     scrollbar $w(mergeHSB) -orient horizontal -command [list $w(mergeText) \
@@ -5481,11 +5624,13 @@ proc merge-create-window {} {
     text $w(mergeText) -bd 0 -takefocus 1 -yscrollcommand [list $w(mergeVSB) \
       set] -xscrollcommand [list $w(mergeHSB) set]
 
-    grid $w(mergeText) -row 0 -column 0 -sticky nsew
-    grid $w(mergeVSB) -row 0 -column 1 -sticky ns
-    grid $w(mergeHSB) -row 1 -column 0 -sticky ew
-    grid rowconfigure $top.raw 0 -weight 1
-    grid rowconfigure $top.raw 1 -weight 0
+    label $top.raw.heading -text [expr {[merge-is-hlt-mode] ? "Merged HLT (raw)" : "Merged source"}] -anchor w
+    grid $top.raw.heading -row 0 -column 0 -columnspan 2 -sticky ew
+    grid $w(mergeText) -row 1 -column 0 -sticky nsew
+    grid $w(mergeVSB) -row 1 -column 1 -sticky ns
+    grid $w(mergeHSB) -row 2 -column 0 -sticky ew
+    grid rowconfigure $top.raw 1 -weight 1
+    grid rowconfigure $top.raw 2 -weight 0
     grid columnconfigure $top.raw 0 -weight 1
     grid columnconfigure $top.raw 1 -weight 0
 
@@ -5494,11 +5639,14 @@ proc merge-create-window {} {
     scrollbar $w(mergeRenderedVSB) -orient vertical -command [list $w(mergeRenderedText) yview]
     text $w(mergeRenderedText) -bd 0 -takefocus 1 -yscrollcommand [list $w(mergeRenderedVSB) set] \
       -xscrollcommand [list $w(mergeRenderedHSB) set]
-    grid $w(mergeRenderedText) -row 0 -column 0 -sticky nsew
-    grid $w(mergeRenderedVSB) -row 0 -column 1 -sticky ns
-    grid $w(mergeRenderedHSB) -row 1 -column 0 -sticky ew
-    grid rowconfigure $top.rendered 0 -weight 1
-    grid rowconfigure $top.rendered 1 -weight 0
+    set g(mergeRenderedStatus) "Merged rich view"
+    label $top.rendered.heading -textvariable g(mergeRenderedStatus) -anchor w -justify left -wraplength 420
+    grid $top.rendered.heading -row 0 -column 0 -columnspan 2 -sticky ew
+    grid $w(mergeRenderedText) -row 1 -column 0 -sticky nsew
+    grid $w(mergeRenderedVSB) -row 1 -column 1 -sticky ns
+    grid $w(mergeRenderedHSB) -row 2 -column 0 -sticky ew
+    grid rowconfigure $top.rendered 1 -weight 1
+    grid rowconfigure $top.rendered 2 -weight 0
     grid columnconfigure $top.rendered 0 -weight 1
     grid columnconfigure $top.rendered 1 -weight 0
 
@@ -5560,7 +5708,6 @@ proc merge-create-window {} {
     set tabstops [expr {$cwidth * $opts(tabstops)}]
     $w(mergeText) configure -tabs $tabstops
 
-    wm protocol $w(merge) WM_DELETE_WINDOW {do-show-merge 0}
 
     # adjust the tag priorities a bit...
     $w(mergeText) tag raise sel
@@ -5571,9 +5718,7 @@ proc merge-create-window {} {
 
     # Merge panes are intentionally editable; avoid global read-only bindings.
 
-    if {! $g(showmerge)} {
-        wm withdraw $w(merge)
-    }
+    if {$g(showmerge)} {merge-dock-show}
 }
 
 ###############################################################################
@@ -5723,7 +5868,6 @@ proc merge-read-file {} {
     # This routine creates a new review. Callers must guard an existing draft.
     global g
     unset -nocomplain g(mergePlainAutomatic) g(mergePlainSavedBytes) g(mergeRawAutomatic) g(mergeRawSaved) g(mergeChoiceTouched) g(mergeRenderedMode) g(mergeRenderedRaw) g(mergeRenderedSnapshot)
-    catch {destroy .merge}
     merge-create-window
 
     if {[merge-is-hlt-mode]} {
@@ -5761,6 +5905,10 @@ proc merge-write-file {} {
         # The exact reviewed raw pane is authoritative, including whitespace,
         # opaque tokens and explicit manual corrections to automatic choices.
         set text [$w(mergeText) get 1.0 end-1c]
+        if {[info exists g(mergeRenderedMode)] && $g(mergeRenderedMode) eq "provisional"} {
+            do-error "Cannot save a best-effort preview. Correct the raw HLT and refresh the rich view first."
+            return 0
+        }
         lassign [hlt:validate_span_structure $text] span_ok span_msg
         if {!$span_ok} {
             do-error "Cannot write merge file: invalid HLT span structure in the raw draft. $span_msg. Correct the raw draft; it has been kept unchanged."
@@ -6760,7 +6908,7 @@ proc remark-diffs {} {
       $w(RightInfo) $w(RightCB)] {
         eval $window tag delete [$window tag names]
       }
-      if {[winfo exists .merge]} {
+      if {[info exists w(mergeText)] && [winfo exists $w(mergeText)]} {
         eval $window tag delete [$w(mergeText) tag names]
       }
     }
@@ -6789,7 +6937,7 @@ proc remark-diffs {} {
     }
 
     # ... and the merge text window
-    if {[winfo exists .merge]} {
+    if {[info exists w(mergeText)] && [winfo exists $w(mergeText)]} {
         foreach tag {difftag currtag} {
             set tname [hltdiff_tag $tag]
             eval $w(mergeText) tag configure $tname $opts($tag)
@@ -7185,6 +7333,9 @@ proc hlt:metadataStatus {} {
             break
         }
     }
+    if {[info exists g(hltMergeStyleAliases)] && [llength $g(hltMergeStyleAliases)]} {
+        append status " Preserved [llength $g(hltMergeStyleAliases)] branch-local style variant(s)."
+    }
     set g(hltMetadataStatus) $status
     return $status
 }
@@ -7236,6 +7387,148 @@ proc hlt:attachMetadata {preamble material} {
     }
     return $out
 }
+# Only active tags can affect an interval. Use precomputed native priority
+# ranks rather than scanning every document style for every text/atom.
+proc hlt:stylePriorities {styles} {
+    set ranks {};set i 0
+    foreach tag [dict keys $styles] {dict set ranks $tag [incr i]}
+    return $ranks
+}
+proc hlt:effectiveActiveStyle {styles ranks active} {
+    set ordered {}
+    foreach tag [dict keys $active] {lappend ordered [list [dict get $ranks $tag] $tag]}
+    set options {}
+    foreach item [lsort -integer -index 0 $ordered] {
+        dict for {option value} [dict get $styles [lindex $item 1]] {
+            if {$value ne ""} {dict set options $option $value}
+        }
+    }
+    return [hlt:nativeStyleSpec "" $options]
+}
+
+# Reconcile AUTOMATIC material chunks with their captured source style
+# definitions. Tk tag names are document-global: differing branch styles
+# cannot simply share one name. Keep selected document metadata intact,
+# allocate stable branch aliases, and retain every non-style token exactly.
+# Manually edited raw conflicts still go through the original strict guard.
+proc hlt:mergeStyledMaterial {preamble sources pieces} {
+    set chosen [dict get [hlt:documentMetadata $preamble] styles]
+    set reserved {}
+    foreach tag [dict keys $chosen] {dict set reserved $tag 1}
+    set sourceStyles {};set sourceRanks {};set used {}
+    dict for {role source} $sources {
+        set styles [dict get [hlt:documentMetadata $source] styles]
+        foreach {key val} $source {
+            if {$key in {S /S} && ![dict exists $styles $val]} {dict set styles $val {}}
+        }
+        dict set sourceStyles $role $styles
+        dict set sourceRanks $role [hlt:stylePriorities $styles]
+        foreach tag [dict keys $styles] {dict set reserved $tag 1}
+    }
+    foreach piece $pieces {
+        lassign $piece role chunk
+        lassign [hlt:validate_span_structure $chunk] ok msg
+        if {!$ok} {error "Invalid selected material: $msg"}
+        foreach {key val} $chunk {
+            if {$key in {S /S}} {
+                if {![dict exists $sourceStyles $role $val]} {
+                    error "Selected style '$val' has no captured source identity."
+                }
+                dict set used $role $val 1
+            }
+        }
+    }
+    # First attempt uses only necessary aliases. If overlapping tag priorities
+    # differ, retry with a complete independent ordinary-style namespace for
+    # the affected source. Identity-bearing links and media are never renamed.
+    set forceRoles {}
+    for {set attempt 0} {$attempt<3} {incr attempt} {
+        set styles $chosen;set occupied $reserved;set aliases {};set map {};set added {}
+        foreach role {left right} {
+            set branch [dict get $sourceStyles $role]
+            dict for {tag options} $branch {
+                if {![dict exists $used $role $tag]} continue
+                set semantic [expr {$tag eq "link" || [string match target_* $tag] ||
+                    [string match hyperref_* $tag] || [string match spectral_* $tag]}]
+                set differs [expr {[dict exists $styles $tag] &&
+                    [hlt:nativeStyleSpec $tag [dict get $styles $tag]] ne [hlt:nativeStyleSpec $tag $options]}]
+                if {$semantic && $differs} {
+                    # Keep the original identity, raw evidence, and conflict
+                    # for a read-only recoverable preview. Do not invent a
+                    # new navigation target or semantic image identity.
+                    set material {}
+                    foreach piece $pieces {lappend material {*}[lindex $piece 1]}
+                    set unresolved [hlt:attachMetadata $preamble $material]
+                    lassign [hlt:validate_style_consistency $unresolved] valid diagnostic
+                    if {!$valid && [string match {Conflicting style definitions*} $diagnostic]} {
+                        return [dict create stream $unresolved aliases {}]
+                    }
+                    error "Conflicting identity-bearing style '$tag'; resolve its metadata explicitly."
+                }
+                set name $tag
+                if {$differs || (!$semantic && $role in $forceRoles)} {
+                    set stem "${tag}__merge_$role"
+                    set name $stem;set serial 1
+                    while {[dict exists $occupied $name]} {set name "${stem}_[incr serial]"}
+                    dict set occupied $name 1
+                    lappend aliases [list $role $tag $name]
+                }
+                dict set map $role $tag $name
+                if {![dict exists $styles $name]} {
+                    dict set styles $name $options
+                    lappend added P [hlt:nativeStyleSpec $name $options]
+                }
+            }
+        }
+        set mergedRanks [hlt:stylePriorities $styles]
+        set body {};set mismatches {}
+        foreach piece $pieces {
+            lassign $piece role chunk
+            set active {};set mappedActive {}
+            foreach {key val} $chunk {
+                switch -- $key {
+                    BG - DF - P - E {continue}
+                    S {
+                        dict set active $val 1
+                        set name [dict get $map $role $val]
+                        dict set mappedActive $name 1
+                        lappend body S $name
+                    }
+                    /S {
+                        set name [dict get $map $role $val]
+                        dict unset active $val
+                        dict unset mappedActive $name
+                        lappend body /S $name
+                    }
+                    default {
+                        # Compare effective configured options in Tk priority
+                        # order for each material interval, including atoms.
+                        if {[dict size $active]} {
+                            set expected [hlt:effectiveActiveStyle [dict get $sourceStyles $role] [dict get $sourceRanks $role] $active]
+                            set actual [hlt:effectiveActiveStyle $styles $mergedRanks $mappedActive]
+                            if {$expected ne $actual} {
+                                if {$role ni $mismatches} {lappend mismatches $role}
+                            }
+                        }
+                        lappend body $key $val
+                    }
+                }
+            }
+        }
+        if {![llength $mismatches]} {
+            set stream [concat $preamble $added $body]
+            hlt:documentMetadata $stream
+            lassign [hlt:validate_span_structure $stream] ok msg
+            if {!$ok} {error "Merged style alias span validation failed: $msg"}
+            return [dict create stream $stream aliases $aliases]
+        }
+        set next [lsort -unique [concat $forceRoles $mismatches]]
+        if {$next eq $forceRoles} break
+        set forceRoles $next
+    }
+    error "Selected styles overlap with incompatible identity-bearing tag priorities; resolve them explicitly."
+}
+
 # Whole-left material can retain exact tokens, including empty and
 # zero-width material, without the old line-chunk fallback. Carry
 # only definitions actually referenced by those material spans.
@@ -7335,6 +7628,13 @@ proc merge-inspect-document-metadata {} {
         }
         $path.text insert end "\n"
     }
+    if {[info exists g(hltMergeStyleAliases)] && [llength $g(hltMergeStyleAliases)]} {
+        $path.text insert end "Preserved branch-local material styles:\n"
+        foreach variant $g(hltMergeStyleAliases) {
+            lassign $variant role original alias
+            $path.text insert end "[list $role $original -> $alias]\n"
+        }
+    }
     $path.text configure -state disabled
     button $path.close -text Close -command [list destroy $path]
     pack $path.close -side bottom
@@ -7368,7 +7668,20 @@ proc hlt:materialTokens {stream} {
     if {[llength $stream]%2} {error "Odd rendered material token count."}
     set out {}
     foreach {key value} $stream {
-        if {$key ni {BG DF P E}} {lappend out $key $value}
+        if {$key in {BG DF P E}} {continue}
+        # Tk Text dump splits literal text at marks, selection and
+        # transient navigation/alignment tag boundaries. The serializer
+        # drops those events, but their incidental T-token segmentation
+        # is not a material edit. Coalesce exact adjacent literal text
+        # only; never cross an actual style span or embedded atom.
+        if {$key eq "T"} {
+            if {$value eq ""} {continue}
+            if {[llength $out]>=2 && [lindex $out end-1] eq "T"} {
+                lset out end "[lindex $out end]$value"
+                continue
+            }
+        }
+        lappend out $key $value
     }
     return $out
 }
@@ -7647,6 +7960,62 @@ proc hlt:heal_span_structure {save} {
     return [list $healed $fixes]
 }
 
+# Common literal review atom dispatcher. Every successful branch creates
+# one native Text index; opaque records retain their exact original pair.
+proc hlt:renderReviewAtom {w at key value loadingFromFile sourceFile} {
+    set pair [list $key $value]
+    switch -- $key {
+        I {
+            set fname $value
+            if {$loadingFromFile} {set fname [hlt:resolve_path $sourceFile $fname]}
+            if {![hlt:insert_image_file $w $at $fname $pair $sourceFile]} {
+                hlt:insert_opaque_button $w $at $pair $sourceFile "Missing or unreadable image"
+            }
+        }
+        EI {hlt:insert_image_record $w $at $value $sourceFile}
+        EN - EC - EV - EG - EM - EF {hlt:insert_embedded_record $w $at $key $value $sourceFile}
+        N - F - M - C - V - G {
+            set metadata ""
+            if {$key in {C V G}} {
+                if {[catch {llength $value} n] || $n!=3} {
+                    hlt:insert_opaque_button $w $at $pair $sourceFile "Invalid reference metadata"
+                    return
+                }
+                set fname [lindex $value 2]
+                set metadata $value
+            } else {set fname $value}
+            if {$loadingFromFile} {set fname [hlt:resolve_path $sourceFile $fname]}
+            hlt:insert_file_button $w $at $key $fname $metadata $pair $sourceFile
+        }
+        default {hlt:insert_opaque_button $w $at $pair $sourceFile "Opaque HLT record"}
+    }
+}
+# Preview-only atom transaction, not used by verified rendering or Save.
+# A failed insertion must be repairable as exactly zero or one Text index
+# at the known point. If count evidence is unavailable/ambiguous, stop
+# rich recovery rather than risk shifting every later source/style range.
+proc hlt:recoverReviewAtom {w at key value loadingFromFile sourceFile} {
+    set before [$w count -indices 1.0 end-1c]
+    if {![string is integer -strict $before] || $before<0} {error "No reliable pre-atom Text index count"}
+    set failed [catch {hlt:renderReviewAtom $w $at $key $value $loadingFromFile $sourceFile} diagnostic]
+    set after [$w count -indices 1.0 end-1c]
+    if {![string is integer -strict $after]} {error "No reliable post-atom Text index count"}
+    set delta [expr {$after-$before}]
+    if {!$failed} {
+        if {$delta!=1} {error "Review atom did not create exactly one Text index"}
+        return 0
+    }
+    if {$delta==1} {
+        $w delete $at "$at + 1 indices"
+        if {[$w count -indices 1.0 end-1c]!=$before} {error "Could not isolate partial review atom"}
+    } elseif {$delta!=0} {
+        error "Unexpected partial atom size; later rich coordinates are unverified"
+    }
+    hlt:insert_opaque_button $w $at [list $key $value] $sourceFile "Preview-only recovery: native atom could not be displayed"
+    if {[$w count -indices 1.0 end-1c]!=$before+1} {error "Opaque recovery did not create exactly one Text index"}
+    return 1
+}
+
 proc hlt:restore {w save args} \
 {   
     global all_tags hlt_unverified_render
@@ -7657,13 +8026,17 @@ proc hlt:restore {w save args} \
     foreach {key value} $save {if {$key in {P E}} {hlt:parseTagSpec $value}}
 
     set loadingFromFile 0
+    set recoverPreview 0
+    set recoveredAtoms 0
     set sourceFile ""
     if {[llength $args] == 0} {
         $w delete 1.0 end
     }
     for {set i 0} {$i < [llength $args]} {incr i} {
         set a [lindex $args $i]
-        if {$a eq "loadingFromFile"} {
+        if {$a eq "recoverPreview"} {
+            set recoverPreview 1
+        } elseif {$a eq "loadingFromFile"} {
             set loadingFromFile 1
             if {$i + 1 < [llength $args]} {
                 set sourceFile [lindex $args [expr {$i + 1}]]
@@ -7734,53 +8107,19 @@ proc hlt:restore {w save args} \
                             lremove in_tag $value
                         }
                     }
-                    I {
-                        if {$pass == 2} {
-                            set fname $value
-                            if {$loadingFromFile} {set fname [hlt:resolve_path $sourceFile $fname]}
-                            set pair [list I $value]
-                            if {![hlt:insert_image_file $w [$w index "$this_pos + $pic_offset char"] $fname $pair $sourceFile]} {
-                                hlt:insert_opaque_button $w [$w index "$this_pos + $pic_offset char"] $pair $sourceFile "Missing or unreadable image"
-                            }
-                            incr pic_offset 1
-                        }
-                    }
-                    EI - EN - EC - EV - EG - EM - EF {
+                    default {
+                        # All material records other than text/style are
+                        # bounded native atoms. Strict mode still propagates
+                        # failure; only explicitly provisional recovery
+                        # substitutes opaque evidence at the same index.
                         if {$pass == 2} {
                             set at [$w index "$this_pos + $pic_offset char"]
-                            if {$key eq "EI"} {
-                                hlt:insert_image_record $w $at $value $sourceFile
+                            if {$recoverPreview} {
+                                incr recoveredAtoms [hlt:recoverReviewAtom $w $at $key $value $loadingFromFile $sourceFile]
                             } else {
-                                hlt:insert_embedded_record $w $at $key $value $sourceFile
+                                hlt:renderReviewAtom $w $at $key $value $loadingFromFile $sourceFile
                             }
-                            incr pic_offset 1
-                        }
-                    }
-                    N - F - M - C - V - G {
-                        if {$pass == 2} {
-                            set pair [list $key $value]
-                            set metadata ""
-                            if {$key in {C V G}} {
-                                if {[catch {llength $value} n] || $n!=3} {
-                                    hlt:insert_opaque_button $w [$w index "$this_pos + $pic_offset char"] $pair $sourceFile "Invalid reference metadata"
-                                    incr pic_offset 1
-                                    continue
-                                }
-                                set fname [lindex $value 2]
-                                set metadata $value
-                            } else {set fname $value}
-                            if {$loadingFromFile} {set fname [hlt:resolve_path $sourceFile $fname]}
-                            hlt:insert_file_button $w [$w index "$this_pos + $pic_offset char"] $key $fname $metadata $pair $sourceFile
-                            incr pic_offset 1
-                        }
-                    }
-                    default {
-                        # EXT and future/opaque tokens are inert
-                        # review atoms. Their exact data survives
-                        # rendered-to-raw save and segment export.
-                        if {$pass == 2} {
-                            hlt:insert_opaque_button $w [$w index "$this_pos + $pic_offset char"] [list $key $value] $sourceFile "Opaque HLT record"
-                            incr pic_offset 1
+                            incr pic_offset
                         }
                     }
                 }
@@ -7799,6 +8138,10 @@ proc hlt:restore {w save args} \
 
     } msg]} {
         error "$msg : incomplete/corrupt rendered content"
+    }
+    if {$recoverPreview} {
+        set hlt_unverified_render($w) 1
+        return $recoveredAtoms
     }
     unset -nocomplain hlt_unverified_render($w)
 }
@@ -8159,6 +8502,11 @@ proc hlt:measureNaturalLine {widget prefix line} {
     global g
     set dli [$widget dlineinfo "$line.0"]
     if {$dli eq "" || [llength $dli]!=5} {return {}}
+    # Tk clips dlineinfo height at the bottom of the viewport. Require
+    # the next logical display line to prove an unclipped full height.
+    set next [$widget dlineinfo "[expr {$line+1}].0"]
+    if {$next eq "" || [llength $next]!=5 ||
+        [lindex $next 1]-[lindex $dli 1] != [lindex $dli 3] || [lindex $dli 3]<=0} {return {}}
     set tag [linepad_tag $prefix $line]
     # A wrapped display line does not necessarily represent a full
     # logical line; do not derive a padding correction from it.
@@ -8902,7 +9250,7 @@ proc newDiffDialog {} {
 
         wm group $w(newDiffPopup) .
         # Won't start as the first window on Windows if it's transient
-        if {[winfo exists .client]} {
+        if {[info exists w(client)] && [winfo exists $w(client)]} {
             wm transient $w(newDiffPopup) .
         }
         wm title $w(newDiffPopup) "New Diff"
@@ -9005,7 +9353,7 @@ proc newDiffDialog {} {
         bind $w(newDiffPopup) <Escape> [list $commands.cancel invoke]
 
     }
-    if {[winfo exists .client]} {
+    if {[info exists w(client)] && [winfo exists $w(client)]} {
       centerWindow $w(newDiffPopup)
     } else {
       update
@@ -9042,7 +9390,7 @@ proc open-more-options {} {
     set y [winfo height $w(newDiffPopup)]
     set yi [winfo reqheight $w(newDiffPopup).options]
     set newy [expr $y + $yi]
-    if {[winfo exists .client]} {
+    if {[info exists w(client)] && [winfo exists $w(client)]} {
        centerWindow $w(newDiffPopup)
     } else {
        update
@@ -9624,9 +9972,9 @@ The <btn>Mark Current Diff</btn> creates a new toolbar button that will jump \
 
 5. From the <btn>Merge</btn> menu:
 
-The <btn>Show Merge Window</btn> button pops up a window with the current \
+The <btn>Show Merge Preview</btn> button opens a lower pane with the current \
       merged version of the two files. The <btn>Write Merge File</btn> button \
-      will allow you to save the contents of that window\
+      will allow you to save the contents of that pane\
       to a file.
 
 6. From the <btn>Help</btn> menu:
@@ -9710,8 +10058,10 @@ To merge the two files, go through the difference regions (via "Next", \
 <hdr>Merge Preview</hdr>
 
 To see a preview of the file that would be written by "Write Merge File...", \
-      select "Show Merge Window" in the View menu. A separate window is shown \
-      containing the preview. It is updated as you\
+      select "Show Merge Preview" in the Merge menu. The lower, resizable pane \
+      initially occupies about one third of the main window. Drag the horizontal \
+      divider to resize it, or Dismiss to hide without discarding your draft. \
+      It is updated as you\
       change merge choices. It is synchronized with the other text widgets if \
       "Synchronize Scrollbars" is on.
 

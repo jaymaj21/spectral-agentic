@@ -31,7 +31,7 @@ function reviewData(result,{boundedNative=false}={}){
         ...((result.format==='spectral-git-merge-review-v1'||relocated)&&result.history?{history:result.history}:{}),
         ...(relocated?{relocation:{identity:result.identity,normalization:result.normalization,choicesTemplate:result.choicesTemplate}}:{}),
         sourceGroups:source?.groups??[],independentEdits:source?.independentEdits??0,
-        richGroups:rich?.groups??[],explicitDeletionDecisions:p.proof?.explicitDeletionDecisions??null,explicitAdditionDecisions:p.proof?.explicitAdditionDecisions??null,explicitOrderedAdditionDecision:p.proof?.explicitOrderedAdditionDecision??null,explicitOrderedAdditionDecisions:p.proof?.explicitOrderedAdditionDecisions??null,unsupported:rich?.unsupported??[],ambiguities:rich?.ambiguities??p.sourceReview?.rich?.ambiguities??[],
+        richGroups:rich?.groups??[],mixedStage:rich?.mixedStage??null,mixedStageBindingSha256:rich?.stageBindingSha256??null,explicitDeletionDecisions:p.proof?.explicitDeletionDecisions??null,explicitAdditionDecisions:p.proof?.explicitAdditionDecisions??null,explicitOrderedAdditionDecision:p.proof?.explicitOrderedAdditionDecision??null,explicitOrderedAdditionDecisions:p.proof?.explicitOrderedAdditionDecisions??null,unsupported:rich?.unsupported??[],ambiguities:rich?.ambiguities??p.sourceReview?.rich?.ambiguities??[],
         richDecisions,richDecisionsTotal:allDecisions.length,annotationContext:p.annotationContext??null,outputAnnotationProvenance:p.outputAnnotationProvenance?boundedProvenance:null,choicesTemplate:p.choicesTemplate??null,
         sourceCandidate:source?.candidate?.text??null,
         complete:p.status==='verified-combined-preview'?{source:p.sourceCandidate,companion:p.companionHtml,

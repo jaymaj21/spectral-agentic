@@ -11,6 +11,7 @@ const {splitEnvelope,previewCompanion}=require('./semanticCompanionEnvelope');
 const {replaceVerified,uniqueGap}=require('./semanticMergePreview');
 const {orderedAdditionReview}=require('./semanticOrderedAdditions');
 const {reviewMultiOrderedAdditions}=require('./semanticMultiOrderedAdditions');
+const {reviewMixedOrderAtomic}=require('./semanticMixedOrderAtomic');
 const hash=s=>createHash('sha256').update(s,'utf8').digest('hex');
 const sides=['base','left','right'];
 const keys=(x,k)=>x&&typeof x==='object'&&!Array.isArray(x)&&JSON.stringify(Object.keys(x).sort())===JSON.stringify([...k].sort());
@@ -81,6 +82,54 @@ function reviewMultipleOrderedGroups(base,left,right,options,manifest,common){
             explicitOrderedAdditionDecisions:decisions,explicitOrderedAdditionEvidenceSha256:hash(JSON.stringify(decisions))},
         notice:'Explicit multiple disjoint group orders verified against original input hashes; inert companion only, no files written.'};
 }
+// Mixed decisions deliberately reveal ordinary choices only after all
+// disjoint order groups are selected. Outer ordinary IDs bind that exact
+// normalized stage; a changed order can never reuse a previous choice.
+function reviewMixedGroups(base,left,right,options,manifest,common){
+    const p=reviewMixedOrderAtomic(base,left,right,options);
+    if(p.status!=='needs-order-choices')return null;
+    const ordered=p.groups.map((g,i)=>({id:g.id,recordId:'Independent new annotations · group '+(i+1),type:'ordered-distinct-additions',
+        allowedChoices:orderChoices.slice(),ancestorRawGap:g.ancestorRawGap,alternatives:{base:{notAdded:true},left:{records:g.alternatives.left},right:{records:g.alternatives.right}}}));
+    if(manifest!==undefined&&(!keys(manifest,['format','reviewId','choices'])||manifest.format!=='spectral-rich-choices-v1'||manifest.reviewId!==common.reviewId||!Array.isArray(manifest.choices)))
+        throw Error('Mixed rich choice manifest invalid or belongs to different input bytes.');
+    const orderIds=new Set(ordered.map(g=>g.id)),orderSubset=manifest?.choices.filter(c=>orderIds.has(c?.id));
+    const orderSelected=choicesFor(manifest===undefined?undefined:{...manifest,choices:orderSubset},common.reviewId,ordered);
+    const inputOrder=ordered.map(g=>({id:g.id,choose:orderSelected.get(g.id)??null}));
+    const template=groups=>({format:'spectral-rich-choices-v1',reviewId:common.reviewId,choices:groups.map(g=>({id:g.id,choose:g.choose??null}))});
+    const orderGroups=ordered.map(g=>({...g,choose:orderSelected.get(g.id)??null}));
+    const report={...common,groups:orderGroups,choicesTemplate:template(orderGroups),unsupported:[],ambiguities:[],mixedStage:'order'};
+    if(inputOrder.some(c=>c.choose===null)){
+        choicesFor(manifest,common.reviewId,ordered); // no earlier ordinary choices allowed
+        return {...report,status:'needs-rich-choices'};
+    }
+    const orderManifest={...p.choiceTemplate,choices:inputOrder.map(c=>({id:c.id,choose:orderMap[c.choose]}))};
+    const stage=reviewMixedOrderAtomic(base,left,right,options,orderManifest);
+    if(stage.status!=='needs-atomic-choices')return {...report,status:'blocked',code:'mixed-order-verification-failed',reason:stage.reason};
+    const stageBindingSha256=hash(JSON.stringify(['spectral-mixed-atomic-stage-v1',p.bindingSha256,orderManifest.choices,stage.ordinaryReviewId,stage.normalizedHtmlHashes]));
+    const atomic=stage.atomicGroups.map(g=>({...g,innerGroupId:g.id,id:'mixed-atomic-'+hash(JSON.stringify([stageBindingSha256,g.id])),mixedAtomic:true}));
+    const all=[...ordered,...atomic],chosen=choicesFor(manifest,common.reviewId,all),groups=all.map(g=>({...g,choose:chosen.get(g.id)??null}));
+    const atomicReport={...report,groups,choicesTemplate:template(groups),mixedStage:'atomic',stageBindingSha256};
+    if(groups.some(g=>g.choose===null))return {...atomicReport,status:'needs-rich-choices'};
+    const ordinaryManifest={...stage.choiceTemplate.atomicChoices,choices:atomic.map(g=>({id:g.innerGroupId,choose:chosen.get(g.id)}))};
+    const q=reviewMixedOrderAtomic(base,left,right,options,{...orderManifest,atomicChoices:ordinaryManifest});
+    if(q.status!=='verified-mixed-order-atomic-preview')return {...atomicReport,status:'blocked',code:'mixed-order-atomic-verification-failed',reason:q.reason};
+    const decisions=q.decisions.map((d,i)=>({groupId:d.id,chosenOrder:inputOrder[i].choose,ancestorRawGap:d.ancestorRawGap,selectedOrder:d.selectedOrder,omittedIds:d.omittedIds,
+        inputs:{ancestorRawGap:p.groups[i].ancestorRawGap,left:p.groups[i].left,right:p.groups[i].right},orderBindingSha256:d.id.slice('multi-order-'.length),multiGroupBindingSha256:p.bindingSha256}));
+    const atomicDecisions=atomic.map(g=>({groupId:g.id,innerGroupId:g.innerGroupId,recordId:g.recordId,chosenSide:chosen.get(g.id),
+        alternatives:sides.map(s=>g.alternatives[s].subtreeHash??null)}));
+    const evidence={mixedBindingSha256:p.bindingSha256,stageBindingSha256,orderChoices:orderManifest.choices,ordinaryReviewId:stage.ordinaryReviewId,
+        orderNormalizedHtmlHashes:stage.normalizedHtmlHashes,ordinaryNormalizedHtmlHashes:q.ordinaryNormalizedHtmlHashes,
+        ordinaryChoicesSha256:hash(JSON.stringify(ordinaryManifest)),otherIds:stage.otherIds,atomicDecisions};
+    const deletion=q.proof.explicitDeletionChoicesVerified?q.proof.explicitDeletionDecisions.map(d=>({...d,groupId:atomic.find(g=>g.innerGroupId===d.groupId).id})):null;
+    return {...atomicReport,mixedStage:'verified',status:'verified-rich-choice-preview',sourceCandidate:q.sourceCandidate,sourceSha256:q.sourceSha256,sourceBytes:q.sourceBytes,
+        companionHtml:q.companionHtml,companionSha256:q.companionSha256,companionBytes:q.companionBytes,selections:q.selections,
+        normalizedHtmlHashes:q.ordinaryNormalizedHtmlHashes,...(options.traceAnnotationOrigins===true?{annotationOrigins:q.originalAnnotationOrigins}:{}),
+        proof:{...q.proof,explicitRichChoicesVerified:true,originalSourceUnchanged:true,explicitOrderedAdditionVerified:true,
+            explicitOrderedAdditionDecisions:decisions,explicitOrderedAdditionEvidenceSha256:hash(JSON.stringify(decisions)),
+            ...(deletion?{explicitDeletionDecisions:deletion,explicitDeletionEvidenceSha256:hash(JSON.stringify(deletion))}:{}),
+            explicitMixedOrderAtomicEvidence:evidence,explicitMixedOrderAtomicEvidenceSha256:hash(JSON.stringify(evidence))},
+        notice:'Explicit disjoint order and stable atomic choices verified in two bound stages against original input hashes; inert companion only, no files written.'};
+}
 function reviewRich(baseHtml,leftHtml,rightHtml,options={},manifest){
     const original=reviewMerge(baseHtml,leftHtml,rightHtml,options);
     const common={format:'spectral-rich-review-v1',reviewId:original.reviewId,inputs:original.inputs,requiresReview:true,mergeReady:false};
@@ -94,6 +143,9 @@ function reviewRich(baseHtml,leftHtml,rightHtml,options={},manifest){
         if(ordered)return ordered;
         const multiple=reviewMultipleOrderedGroups(baseHtml,leftHtml,rightHtml,options,manifest,common);
         if(multiple)return multiple;
+    }else if(primitiveConflicts.some(d=>d.type==='competing-addition')&&primitiveConflicts.some(d=>['competing-rich-changes','deletion-versus-change'].includes(d.type))){
+        const mixed=reviewMixedGroups(baseHtml,leftHtml,rightHtml,options,manifest,common);
+        if(mixed)return mixed;
     }
     const htmls={base:baseHtml,left:leftHtml,right:rightHtml},env={},inv={};
     const inspect=h=>inspectEditorHtml(h,{sourceText:src,sourceByteHash:sha});

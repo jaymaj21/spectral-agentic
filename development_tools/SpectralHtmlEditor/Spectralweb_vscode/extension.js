@@ -7,7 +7,8 @@ const { execFile } = require('child_process');
 const { randomUUID } = require('crypto');
 const { createNoteSession } = require('./lib/sipSession');
 const { startSipLoopback } = require('./lib/sipLoopback');
-const { fingerprint, saveCurrentCompanion, failed: sipSaveFailed } = require('./lib/sipCurrentSave');
+const { fingerprint, readRegular, exactSource, saveCurrentCompanion, failed: sipSaveFailed } = require('./lib/sipCurrentSave');
+const {sameRecord,parentRecord,verifyParent,writeRecovery,publishSource}=require('./lib/localRichCommit');
 const { createSipEditorBridge, createSipEditorAdapter, verifyNoteReceipt, validSnapshot } = require('./lib/sipEditorAdapter');
 const { reconcileRichLayer } = require('./lib/reconcileRichLayer');
 const { formatReconciliationReport } = require('./lib/reconciliationReport');
@@ -163,6 +164,7 @@ class SpectralWebEditorProvider {
             lastSavedEditorHtml: editorHtml,
             companionFingerprint,
             sipSaveRequiresReview,initialRefreshBlocked,
+            savedSourceText:document.isDirty===false?openingText:undefined,
             plainText: openingText,appendEvidence:beginAppendEvidence(openingText,openingVersion),nativeOrigins:captureNativeOrigins(openingText,openingVersion),
             conflicted: openingText !== document.getText()
         });
@@ -328,8 +330,12 @@ class SpectralWebEditorProvider {
             if (message.type === 'saveAll') {
                 try {
                     await enqueueEdit(async () => {
-                        await this.applyWebviewChange(document, message);
-                        await this.saveDocumentAndRichLayer(document);
+                        if(message.intent==='rich-commit'&&!message.requestId){
+                            if(await this.commitHumanRichView(document,message,control)===false)return;
+                        }else{
+                            await this.applyWebviewChange(document, message);
+                            await this.saveDocumentAndRichLayer(document);
+                        }
                         // A confirmed explicit save is also a fresh, safe baseline
                         // if the startup readiness message was lost or rejected.
                         const state=this.stateByDocument.get(key);
@@ -735,13 +741,24 @@ class SpectralWebEditorProvider {
     // A TextDocument save event does not identify which editor/tab initiated it.
     // Only explicit rich saves may write the canonical companion.
     async refreshActiveRichView() {
-        // Never select an unrelated visible panel when a different source is active.
+        // Prefer the actually active rich panel; otherwise the active plain
+        // file determines the only permitted target (never an unrelated tab).
         const active=[...this.sipControls.values()].find(c=>c.panel.active && c.current());
-        const key=vscode.window.activeTextEditor?.document.uri.toString();
-        const control=active || (key && this.sipControls.get(key));
-        if(!control || !control.current())return vscode.window.showInformationMessage('Open the Spectral rich view for this source first.');
-        if(control.panel.visible===false)control.panel.reveal?.(undefined,true);
-        return this.requestRichRefresh(control);
+        if(active)return this.requestRichRefresh(active);
+        const document=vscode.window.activeTextEditor?.document;
+        if(!document||document.uri.scheme!=='file'||document.isUntitled)
+            return vscode.window.showInformationMessage('Open a named source file first.');
+        const key=document.uri.toString();
+        let control=this.sipControls.get(key);
+        if(control?.current()){
+            control.panel.reveal?.(undefined,false);
+            return this.requestRichRefresh(control);
+        }
+        if(document.isDirty!==false)
+            return vscode.window.showInformationMessage('Save the plain source first; Spectral refresh does not save or discard either editor.');
+        await vscode.commands.executeCommand('vscode.openWith',document.uri,VIEW_TYPE);
+        control=this.sipControls.get(key);
+        if(control?.current())return this.requestRichRefresh(control);
     }
 
     async requestRichRefresh(control) {
@@ -775,6 +792,7 @@ class SpectralWebEditorProvider {
         const current = document.getText();
         const state = this.stateByDocument.get(key);
         if (state && state.plainText !== current) state.conflicted = true;
+        if(state&&document.isDirty===false)state.savedSourceText=current;
         const recovery = await this.recoverAcknowledgedDraft(document, state);
         let bytes;
         try { bytes = await vscode.workspace.fs.readFile(companionHtmlUri(document.uri)); }
@@ -1388,6 +1406,179 @@ class SpectralWebEditorProvider {
         if (sipResult) return {source:sipResult.source,rich:sipResult.rich,status:sipResult.status};
     }
 
+    // Local visible Ctrl+S is distinct from an ordinary plain-tab save or
+    // a legacy/request-response or typed remote Save. A competing source
+    // requires explicit native approval and verified recovery of originals.
+    async commitHumanRichView(document,message,control) {
+        const key=document.uri.toString(),state=this.stateByDocument.get(key);
+        if(!state||!control?.current()||control.panel.active!==true||control.panel.visible===false||
+            document.uri.scheme!=='file'||document.isUntitled||vscode.workspace.isTrusted===false)
+            throw Error('Open the active named local rich editor in a trusted workspace before committing.');
+        const sourcePath=localPath(document.uri),companionPath=sourcePath+'.html';
+        const sourceDisk=await readRegular(sourcePath),companionDisk=await readRegular(companionPath);
+        const changedCompanion=fingerprint(companionDisk?.bytes??null)!==state.companionFingerprint;
+        const competingDisk=Boolean(sourceDisk&&!exactSource(sourceDisk,document.getText())&&
+            (typeof state.savedSourceText!=='string'||!exactSource(sourceDisk,state.savedSourceText)));
+        // Compatible ordinary rich edits continue through the established
+        // source-projection inverse, native Save and companion path.
+        if(sourceDisk && !changedCompanion && !competingDisk && !state.conflicted && document.getText()===state.plainText &&
+            (document.isDirty!==false || exactSource(sourceDisk,document.getText()))) {
+            await this.applyWebviewChange(document,message);
+            await this.saveDocumentAndRichLayer(document);
+            return;
+        }
+        const noSessions=()=>!this.commandServers.size&&!this.legacyStarting&&!this.sipStarting&&
+            ![...this.sipControls.values()].some(c=>c.session||c.listener);
+        if(this.localLiteralAdoption||!noSessions())
+            throw Error('Stop command sessions and complete any pending source review before replacing the source from the rich view.');
+        const lease={kind:'human-rich-commit'};
+        let writtenSource=false,recoveries=[];
+        const parent=await parentRecord(sourcePath);
+        const original={text:document.getText(),version:document.version,dirty:document.isDirty};
+        const generation=state.refreshGeneration,base=state.plainText;
+        const pending=validSnapshot({epoch:message.sipEpoch,plainText:message.plainText,editorHtml:message.editorHtml});
+        const matches=(a,b)=>a.epoch===b.epoch&&a.plainText===b.plainText&&a.editorHtml===b.editorHtml;
+        const sameDocument=()=>control.current()&&this.stateByDocument.get(key)===state&&
+            state.refreshGeneration===generation&&this.localLiteralAdoption===lease&&noSessions()&&
+            vscode.workspace.isTrusted!==false&&!document.isClosed;
+        const dirtyCompanion=()=> (vscode.workspace.textDocuments??[]).some(d=>d.isDirty&&d.uri?.scheme==='file'&&
+            (process.platform==='win32'?d.uri.fsPath.toLowerCase()===companionPath.toLowerCase():d.uri.fsPath===companionPath));
+        const snapshot=async()=>{
+            const reply=await control.bridge.snapshot(control.signal);
+            if(!reply.ok)throw Error('Current rich snapshot could not be verified.');
+            return validSnapshot(reply.snapshot);
+        };
+        const checkLive=async()=>{
+            if(!sameDocument()||dirtyCompanion()||!matches(pending,await snapshot())||!sameDocument())
+                throw Error('Source or rich draft, command session, or companion editor changed; retry the rich save.');
+            await verifyParent(parent);
+        };
+        const checkOriginal=async()=>{
+            await checkLive();
+            if(document.version!==original.version||document.getText()!==original.text||document.isDirty!==original.dirty||
+                !sameRecord(sourceDisk,await readRegular(sourcePath))||!sameRecord(companionDisk,await readRegular(companionPath))||
+                !sameDocument())throw Error('The original file or buffer changed during rich save; nothing was overwritten.');
+        };
+        if(this.localLiteralAdoption||!noSessions())throw Error("Another source operation or command session started; retry.");
+        this.localLiteralAdoption=lease;
+        try{
+            if(message.generation!==generation||Number.isSafeInteger(state.sipEpoch)&&pending.epoch<state.sipEpoch||
+                !Number.isSafeInteger(original.version))throw Error('An older rich snapshot cannot commit the current source.');
+            const eol=vscode.EndOfLine?(document.eol===vscode.EndOfLine.CRLF?'\r\n':'\n'):'\n';
+            let proposed,normalized=false;
+            try{
+                proposed=reconcileSourceEdit(base,pending.plainText,eol).text;
+                if(!nativeEolCompatible(proposed,eol))throw Error('Native source uses a different EOL convention.');
+            }catch(_){
+                // If the old raw-to-visible inverse is ambiguous, the
+                // deliberate authority choice can use the literal visible
+                // rich projection, but only with an explicit warning.
+                if(projectSourceText(pending.plainText)!==pending.plainText)throw Error('Rich source projection is invalid.');
+                proposed=pending.plainText.replace(/\n/g,eol);normalized=true;
+            }
+            if(projectSourceText(proposed)!==pending.plainText)throw Error('Rich source projection cannot be verified.');
+            verifyLiveCandidateMarkup(proposed,pending.editorHtml,pending.editorHtml);
+            await checkOriginal();
+            const conflicts=state.conflicted||original.text!==base||changedCompanion||competingDisk||
+                Boolean(sourceDisk&&!original.dirty&&!exactSource(sourceDisk,original.text));
+            if(conflicts||normalized){
+                const yes='Save rich version and preserve previous copies';
+                const choice=await vscode.window.showWarningMessage(
+                    'Save the rich editor as the current source and companion?',{modal:true,
+                        detail:'The rich view will take precedence. Exact existing source, any unsaved plain buffer, and the old companion will be preserved in separate recovery files before any replacement.'+
+                        (normalized?' The visible rich text will use the current line ending; hidden formatting in the older raw source cannot be reconstructed and will remain in the recovery copy.':'')},yes);
+                if(choice!==yes){vscode.window.setStatusBarMessage('Rich commit cancelled; both versions unchanged.',5000);return false;}
+            }
+            await checkOriginal();
+            const token=randomUUID(),prefix=sourcePath+'.spectral-recovery-'+token;
+            if(sourceDisk)recoveries.push(await writeRecovery(prefix+'.source.txt',sourceDisk.bytes));
+            if(original.dirty||!sourceDisk||sourceDisk&&!exactSource(sourceDisk,original.text))
+                recoveries.push(await writeRecovery(prefix+'.unsaved-source.txt',Buffer.from(original.text,'utf8')));
+            if(companionDisk)recoveries.push(await writeRecovery(prefix+'.companion.html',companionDisk.bytes));
+            const html=Buffer.from(buildSpectralHtmlDocument({sourceFileName:basename(document.uri),sourceUri:key,
+                plainText:proposed,editorHtml:pending.editorHtml}),'utf8');
+            recoveries.push(await writeRecovery(prefix+'.rich-draft.html',html));
+            await checkOriginal();
+            this.richSourceSaves.add(key);
+            // Retain source-buffer Undo and use the native version-bound
+            // edit if a different plain buffer is being intentionally replaced.
+            if(original.text!==proposed){
+                const target=await vscode.window.showTextDocument(document,{preview:false,preserveFocus:true,viewColumn:vscode.ViewColumn?.Beside});
+                if(!target||target.document!==document)throw Error('Native source editor could not be opened.');
+                await checkOriginal();
+                const range=new vscode.Range(document.positionAt(0),document.positionAt(original.text.length));
+                this.applyingEdit.set(key,proposed);
+                try{
+                    if(!await target.edit(builder=>builder.replace(range,proposed),{undoStopBefore:true,undoStopAfter:true})||
+                        document.getText()!==proposed||document.version!==original.version+1)
+                        throw Error('Native version-bound rich source replacement was not confirmed.');
+                }finally{this.applyingEdit.delete(key);}
+            }
+            const editVersion=document.version;
+            const checkIntended=async()=>{
+                await checkLive();
+                if(document.version!==editVersion||document.getText()!==proposed||
+                    !sameRecord(companionDisk,await readRegular(companionPath)))
+                    throw Error('Source buffer or companion changed before commit.');
+            };
+            await checkIntended();
+            // Suppress ordinary-save notifications only for this explicit
+            // save's lifetime; plain Ctrl+S elsewhere never writes companions.
+            try{
+                let onDisk=await readRegular(sourcePath);
+                if(!sameRecord(sourceDisk,onDisk))throw Error('Source file changed during preparation.');
+                if(!onDisk || (!document.isDirty && !exactSource(onDisk,proposed))){
+                    // Named missing files are created exclusively; a clean
+                    // buffer whose disk bytes disagree needs guarded publish.
+                    const bom=sourceDisk?.bytes.subarray(0,3).equals(Buffer.from([0xef,0xbb,0xbf]))?Buffer.from([0xef,0xbb,0xbf]):Buffer.alloc(0);
+                    onDisk=await publishSource({filename:sourcePath,old:onDisk,bytes:Buffer.concat([bom,Buffer.from(proposed,'utf8')]),
+                        parent,verify:checkIntended});
+                    writtenSource=true;
+                }
+                if(document.isDirty){
+                    if(!sameRecord(onDisk,await readRegular(sourcePath)))throw Error('Source changed before native Save.');
+                    await checkIntended();
+                    // Use the normal native Save lifecycle; do not bypass a
+                    // cancelled save or write the companion if a formatter
+                    // changes the source away from the rich projection.
+                    const saved=await document.save();
+                    const persisted=await readRegular(sourcePath);
+                    if(!saved&&!exactSource(persisted,proposed))throw Error('Native source save was not confirmed.');
+                    writtenSource=writtenSource||exactSource(persisted,proposed);
+                }
+                const persisted=await readRegular(sourcePath);
+                if(document.getText()!==proposed||document.isDirty!==false||!exactSource(persisted,proposed))
+                    throw Error('The source could not be confirmed as the exact rich version; companion not written.');
+                writtenSource=true;
+                const committedVersion=document.version;
+                const still=()=>sameDocument()&&!dirtyCompanion()&&document.getText()===proposed&&
+                    document.version===committedVersion&&document.isDirty===false;
+                const recheck=async()=>{
+                    if(!still())return false;
+                    try{await checkLive();return still();}catch(_){return false;}
+                };
+                const result=await saveCurrentCompanion({sourcePath,companionPath,source:proposed,expectedBytes:html,
+                    expectedCompanion:fingerprint(companionDisk?.bytes??null),recheck,stillCurrent:still,recover:async()=>true});
+                if(result.errorCode)throw Error('Source saved; companion commit was not confirmed. Previous versions and rich draft remain recoverable.');
+                Object.assign(state,{plainText:proposed,savedSourceText:proposed,editorHtml:pending.editorHtml,lastSavedEditorHtml:pending.editorHtml,
+                    appendEvidence:beginAppendEvidence(proposed,document.version),nativeOrigins:captureNativeOrigins(proposed,document.version),
+                    conflicted:false,sipEpoch:pending.epoch,refreshReady:true,initialProjectionRejected:false,initialRefreshBlocked:false,
+                    cleanLiveHtml:pending.editorHtml,cleanLivePlain:pending.plainText,sipSaveRequiresReview:false,
+                    companionFingerprint:result.companionFingerprint,autoRefreshedSource:undefined,pendingRefresh:undefined,
+                    combinedAdoptionUncertain:false,ordinaryRecovery:undefined,ordinaryRecoveryHtml:undefined,ordinaryRecoveryText:undefined});
+                this.sourceSaveWarnings.delete(document);
+                vscode.window.showInformationMessage('Spectral saved the rich version to both files. Previous copies: '+recoveries.map(x=>path.basename(x)).join(', '));
+            }finally{this.richSourceSaves.delete(key);}
+        }catch(error){
+            const recoveryText=recoveries.length?' Recovery copies: '+recoveries.map(x=>path.basename(x)).join(', ')+'.':'';
+            if(writtenSource||recoveries.length||document.getText()!==original.text){state.conflicted=true;state.sipSaveRequiresReview=true;}
+            throw Error(error.message+recoveryText);
+        }finally{
+            this.richSourceSaves.delete(key);
+            if(this.localLiteralAdoption===lease)this.localLiteralAdoption=undefined;
+        }
+    }
+
     async saveDocumentAndRichLayer(document) {
         const key = document.uri.toString();
         this.richSourceSaves.add(key);
@@ -1417,6 +1608,7 @@ class SpectralWebEditorProvider {
                 }
             }
             await this.saveRichLayerForDocument(document);
+            const state=this.stateByDocument.get(key);if(state)state.savedSourceText=document.getText();
         } finally {
             this.richSourceSaves.delete(key);
         }

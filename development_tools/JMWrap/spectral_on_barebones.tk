@@ -3554,6 +3554,12 @@ proc openFile {w args} {
     set types {{{All Files} {.*}}};
     if {[llength $args]} {set fname [lindex $args 0]} else {set fname [tk_getOpenFile -filetypes $types]}
     if {$fname eq ""} {return 0;}
+    # Selecting an .hlt is an intentional rich-first open, even when a
+    # sibling plain source already exists. Do not reconcile it from the
+    # plain side or accidentally treat serialized HLT as compiler text.
+    if {($w eq ".t" || $w eq ".t.t") && [regexp -nocase {\.hlt$} $fname]} {
+        return [loadFromHltFile $w $fname];
+    }
     set cmd_to_editor 0;
     # Cancellation or failed save leaves the current rich draft open.
     if {![edit:close 0]} {return 0;}
@@ -3620,7 +3626,7 @@ proc saveFile {w} {
     set saving 1;
     try {
         set cmd_to_editor 0;
-        if {[catch {saveAll $w $current_file} msg]} {
+        if {[catch {saveAll $w $current_file local-rich} msg]} {
             markTextModified $w;
             tk_messageBox -title "Save not completed" -icon warning -message $msg;
             return 0;
@@ -3677,8 +3683,31 @@ proc saveFileAs {w} {
 proc saveAll {w fname {mode bound} {normalize 0}} {
     global current_file;
     # Both exact original files preflighted before any source write.
+    set recovery "";
     if {$mode eq "bound"} {
         set status [::spectral_tk_source_guard::saveBound $w $fname];
+    } elseif {$mode eq "local-rich"} {
+        # Only the human named Save dispatcher selects this mode. SIP/1
+        # preserves its existing stricter, verified current-name grant.
+        set plan [::spectral_tk_source_guard::localRichPlan $w $fname];
+        set approved 0;
+        if {[dict get $plan conflict]} {
+            set message [expr {[dict get $plan drift] ? "Source changed outside Spectral." : "The loaded rich file differs from the existing plain source."}];
+            append message "\nReplace the plain source with the current rich editor's exact text? The existing source will first be preserved byte-for-byte in a separate local recovery file.";
+            if {[dict get $plan normalized]} {append message "\nThe rich source will use UTF-8 LF line breaks; the exact old bytes will remain in recovery.";}
+            if {[tk_messageBox -title "Rich source takes precedence" -message $message -icon warning -type yesno -default no] ne "yes"} {
+                error "$message\nReplacement declined; original source and rich companion left unchanged.";
+            }
+            set approved 1;
+        }
+        if {[dict get $plan drift] || [dict get $plan conflict]} {
+            # Revoke the old wire credential, but keep local candidate
+            # undo evidence if the guarded takeover subsequently refuses.
+            if {[llength [info commands ::spectral_tk_control::stop]]} {catch {::spectral_tk_control::stop};}
+        }
+        set result [::spectral_tk_source_guard::saveLocalRich $w $plan $approved];
+        set status [dict get $result status];
+        set recovery [dict get $result recovery];
     } elseif {$mode eq "save-as"} {
         set status [::spectral_tk_source_guard::saveAs $w $fname $normalize];
         # hlt:save relativizes existing media/note paths against the
@@ -3693,9 +3722,13 @@ proc saveAll {w fname {mode bound} {normalize 0}} {
         set content [hlt:save $w savingToFile];
         ::spectral_tk_source_guard::saveCompanion $w $fname $content;
     } msg opts]} {
+        if {$recovery ne ""} {append msg "\nCompeting source recovery: $recovery";}
         return -code error -errorcode {SPECTRAL RICH_SAVE_INCOMPLETE} "Source $status; rich companion save not confirmed. Keep the editor open and retry or Save As. $msg";
     }
     markTextClean $w;
+    if {$recovery ne ""} {
+        after idle [list tk_messageBox -title "Rich save completed" -icon info -message "Both source and rich companion were saved from this rich editor.\nPrevious plain source recovered at:\n$recovery"];
+    }
     return 1;
 }
 
@@ -4020,23 +4053,33 @@ proc loadFromHltFile {w args} {
     }
     if {$fname eq ""} {return 0;}
     set mainWidget [expr {$w eq ".t" || $w eq ".t.t"}];
-    # Direct standalone HLT load follows the same save/cancel guard.
-    # The ordinary source-pair open has already checked it.
-    if {$mainWidget && [lindex $args 1] ne "source-pair" && ![checkForSave]} {return 0;}
-    # A secondary popup must not rebind the main editor or clear its
-    # dirty state. A standalone HLT is not a verified named source.
+    set standalone [expr {$mainWidget && [lindex $args 1] ne "source-pair"}];
+    # Capture exact selected HLT and derived plain destination before
+    # clearing the prior draft. Standalone load is not a remote grant.
+    if {$standalone} {
+        if {![checkForSave]} {return 0;}
+        if {[catch {
+            set proof [::spectral_tk_source_guard::richOpenSnapshot $fname];
+            set cont [::spectral_tk_source_guard::logical [::spectral_tk_source_guard::decode [dict get $proof companion bytes]]];
+        } msg]} {
+            tk_messageBox -title "HLT not loaded" -icon warning -message $msg;
+            return 0;
+        }
+        edit:closeNoAsk 0;
+        set current_file [dict get $proof source path];
+    } else {
+        set fp [open $fname r];fconfigure $fp -encoding utf-8;
+        try {set cont [read $fp];} finally {close $fp;}
+        if {$mainWidget} {set current_file $fname;}
+    }
+    # A popup never changes main source identity or dirty state.
     if {$mainWidget} {
         set cmd_to_editor 0;
-        set current_file $fname;
-        ::spectral_tk_source_guard::invalidate $fname {Standalone HLT is not a verified named source. Open the source pair, use Save HLT File, or Save As to a different source name.};
-        if {$title_prefix eq ""} {wm title . "Spectral Editor";} else {wm title . "$title_prefix-Spectral Editor";}
+        ::spectral_tk_source_guard::invalidate $current_file {Rich file has not been restored and bound completely.};
+        if {$standalone} {wm title . "$title_prefix-$current_file";} elseif {$title_prefix eq ""} {wm title . "Spectral Editor";} else {wm title . "$title_prefix-Spectral Editor";}
     }
-    set fp [open $fname r];fconfigure $fp -encoding utf-8;
-    try {set cont [read $fp];} finally {close $fp;}
     set cont [trimMergeConflict $cont];
     if {$mainWidget} {beginProgrammaticTextChange;}
-    # Relative popup media paths resolve against the HLT being loaded,
-    # not the main source. Scope this without rebinding current_file.
     set hadContext [info exists ::spectral_hlt_restore_path];
     if {$hadContext} {set previousContext $::spectral_hlt_restore_path;}
     set ::spectral_hlt_restore_path [file normalize $fname];
@@ -4053,9 +4096,25 @@ proc loadFromHltFile {w args} {
         error $msg;
     }
     if {$mainWidget} {
-        set file_lastmod [file mtime $current_file];
+        if {[catch {set file_lastmod [file mtime $current_file]}]} {set file_lastmod "";}
         array unset last_search;
         array unset rotate;
+        if {$standalone} {
+            # Overview code can process events. Prove both original disk
+            # identities again after it finishes, before local Save.
+            if {[catch {
+                loadOverview;ctext::linemapUpdate $w;
+                set matched [::spectral_tk_source_guard::bindRichOpened $w $proof];
+            } msg]} {
+                ::spectral_tk_source_guard::invalidate $current_file $msg;
+                markTextModified $w;after idle [list markTextModified $w];
+                tk_messageBox -title "Source save protection" -icon warning -message "$msg\nKeep the draft or use Save As to a different source.";
+            } elseif {$matched} {markTextClean $w;} else {
+                # Save is meaningful even when no text edits were made:
+                # the rich source has not yet been committed to plain disk.
+                markTextModified $w;
+            }
+        }
     }
     return 1;
 }
@@ -23411,13 +23470,8 @@ if {[info exists ::argv] && [llength $::argv]} {
            set fname [pwd] ;
            append fname "/" $temp;
        }
-       set fname2 "";
-       regsub -all {\.hlt$} $fname {} fname2;
-       if { ($fname != $fname2) && [file exists $fname2] } {
-           openFile .t $fname2;
-       } elseif {[regexp {\.hlt$} $fname]} {
+       if {[regexp -nocase {\.hlt$} $fname]} {
            loadFromHltFile .t $fname;
-           loadOverview;
        } else {
            openFile .t $fname;
        }

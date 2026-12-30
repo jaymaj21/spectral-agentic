@@ -46,7 +46,19 @@ function checkedChoices(message,expected){
     const source=choiceLayer(message.source,expected.source);
     const sourceChanged=source.choices.some((c,i)=>c.choose!==expected.source.choices[i].choose);
     if(sourceChanged&&message.rich!==null)throw err('Source choices changed; discard previous rich choices.');
-    const rich=message.rich===null?null:choiceLayer(message.rich,expected.rich);
+    let rich=null;
+    if(message.rich!==null){
+        const prev=expected.rich?.choices??[],orderOnly=prev.filter(c=>/^multi-order-[0-9a-f]{64}$/.test(c.id));
+        const mixed=prev.some(c=>/^mixed-atomic-[0-9a-f]{64}$/.test(c.id));
+        if(mixed&&Array.isArray(message.rich.choices)&&message.rich.choices.length===orderOnly.length){
+            rich=choiceLayer(message.rich,{...expected.rich,choices:orderOnly});
+            if(!rich.choices.some((c,i)=>c.choose!==orderOnly[i].choose))throw err('Ordinary choices may only be reset when an order choice changes.');
+        }else{
+            rich=choiceLayer(message.rich,expected.rich);
+            if(mixed&&rich.choices.some((c,i)=>/^multi-order-[0-9a-f]{64}$/.test(c.id)&&c.choose!==prev[i].choose))
+                throw err('Order choices changed; discard previous ordinary choices and recompute.');
+        }
+    }
     return {format:expected.format,reviewId:expected.reviewId,source,rich};
 }
 const selectInputs=vscode=>shared.selectInputs(vscode,sides,labels,'Merge');

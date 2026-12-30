@@ -610,3 +610,74 @@ new document at the same viewport. Check original rich formatting and
 source files remain unchanged. Optional native Tk alignment suite now
 measures actual repeated line heights and counts callbacks; headless
 model reproduces old 70/20 oscillation and fixed 22 assertions.
+
+For HLTdiff clipped-line stability also compare a picture taller than the
+viewport, scroll it through the bottom cutoff and through the top. No
+repeated reflow/scroll; an unmeasurable partial line may remain unaligned
+until both pane measurements are complete. Actual native oversized-image
+test is included.
+
+### Mixed independent ordering and ordinary stable payload/delete choices
+In disposable source-identical base/left/right companions create
+distinct same-gap new IDs at two separated code points, and edit a
+different stable existing note on both branches (or delete it on one).
+Stage 1 shows only two order choices. Apply all choices; Stage 2 shows
+the stable ancestor alternatives. Choose and apply, compare exact source
+and retained rich order and original media. Change one earlier order:
+ordinary choices must clear, old preview/approval become unavailable,
+and a fresh bound Stage 2 appears after applying. Try stale saved
+manifest and same-point competing payload; refuse without writes.
+The exact new-only audit/receipt records both stages, including native
+relocated historical export. No native Windows GUI certification yet.
+
+### HLTdiff merge choices after display movement
+Open a disposable HLT comparison. Do not edit either source side.
+Scroll or select a diff, then choose a merge option. The previous
+false unsaved-left warning must not occur just because current
+highlight, selection, mark or alignment tag changes split Tk text
+dump chunks. Real source or style edits on a review side must still
+refuse until explicitly saved and recomputed. Native test now checks
+actual highlight/padding/mark segmentation and true side edit refusal.
+
+
+### HLTdiff docked merge preview
+In a disposable HLT diff, choose a merge option. The original comparison
+stays above the resizable lower preview (initially about one third).
+Raw and rendered HLT subpanes, metadata controls, sync and Save remain
+available. Drag the horizontal divider; Dismiss and reopen using
+Merge > Show Merge Preview, confirming both independent unsaved drafts
+and the chosen size remain. Test rapid hide/show, resize the main window,
+then repeat for ordinary source files (only raw preview). No new external
+window should appear. Native display verification remains pending.
+
+### HLTdiff conflicting styles / recovery
+Open hltdiff_demo_3way/yours.hlt and theirs.hlt with ancestor.hlt.
+Select right/all-right and compound choices with left metadata. Bottom
+right should show the rich content, with separate todo/code branch
+colours. Inspect metadata lists aliases; unresolved global metadata
+still requires explicit selection before save. In a disposable raw
+merge, add a conflicting style definition, malformed span and invalid
+style option followed by valid text/style. Refresh: right pane is
+marked Best effort (read-only), retains the later valid blocks, and
+neither sync-to-raw nor Save accepts that provisional stream. Correct
+raw and refresh; verified editable rich view returns. Native Tk
+physical display remains outstanding.
+
+### Explicit rich Save and missing plain source
+Tcl/Tk: copy a standalone foo.java.hlt (no foo.java) into a fresh folder.
+Open the HLT directly, change rich content, Ctrl+S. foo.java must be
+created with literal source projection and foo.java.hlt must retain
+the rich material. If foo.java already exists with competing bytes,
+rich-first Save asks explicit confirmation; Cancel leaves both intact,
+accept creates a distinct exact recovery of previous source. Test
+external source deletion and late competing change.
+VS Code: open a rich source, edit the plain tab externally/independently
+then explicitly Ctrl+S in rich view. Choose Save rich version and
+preserve previous copies; inspect separate previous source, unsaved
+buffer, old HTML and candidate recoveries. Decline or late change must
+not overwrite either original. A missing named source while rich editor
+is open is recreated on explicit rich Save; ordinary plain Ctrl+S is
+still source-only. From a saved plain source tab Ctrl+Alt+Shift+R opens
+or reveals corresponding rich editor and requests refresh. Dirty plain
+tab does not save/discard automatically.
+Native Windows GUI behavior still needs actual Windows testing.

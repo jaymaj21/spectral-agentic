@@ -146,6 +146,8 @@ if(!optionalOnly){
     run('HLT plain source and merge revision guards (headless Text model)',jm,tcl,['test_hltdiff_plain_guard.tcl']);
     run('HLT global document metadata review (headless Text model)',jm,tcl,['test_hltdiff_document_metadata.tcl']);
     run('HLT fixed-point layout and scroll callback stability (headless Tk model)',jm,tcl,['test_hltdiff_scroll_stability.tcl']);
+    run('HLT rendered-side canonical material guard (headless Tk dump model)',jm,tcl,['test_hltdiff_side_canonical.tcl']);
+    run('HLT embedded merge preview lifecycle (headless Tk geometry model)',jm,tcl,['test_hltdiff_merge_dock.tcl']);
 } else skipMessages.push('SKIPPED core (explicit --optional-only)');
 if (flags.includes('--browser')) {
     category='browser';

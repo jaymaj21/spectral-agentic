@@ -78,7 +78,7 @@ function reviewCombined(baseHtml,leftHtml,rightHtml,options={},manifest,{include
             branches:Object.fromEntries(sides.map(s=>[s,{context:rebased[s].annotationContext,rebased:rebased[s].rebasedInventory}]))});
     }catch(e){return blocked('annotation-provenance-refused',e.message,{sourceReview,choicesTemplate,rebaseProof,annotationContext});}
     return {...common,status:'verified-combined-preview',sourceReview,richReview:{groups:p.groups,choicesTemplate:p.choicesTemplate,normalizedReviewId:p.reviewId,
-        inputs:p.inputs,normalizedHtmlHashes:p.normalizedHtmlHashes,selections:p.selections},
+        inputs:p.inputs,normalizedHtmlHashes:p.normalizedHtmlHashes,selections:p.selections,...(p.mixedStage?{mixedStage:p.mixedStage,stageBindingSha256:p.stageBindingSha256}:{})},
         choicesTemplate,rebaseProof,annotationContext,outputAnnotationProvenance,sourceCandidate:source,sourceSha256:sha,sourceBytes:p.sourceBytes,
         companionHtml:p.companionHtml,companionSha256:p.companionSha256,companionBytes:p.companionBytes,
         proof:{...p.proof,originalInputHashesBound:true,allSourceRebasesReversible:true,finalSourceCandidateExact:true},

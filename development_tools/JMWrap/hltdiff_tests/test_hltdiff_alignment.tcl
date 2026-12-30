@@ -144,7 +144,19 @@ for {set i 0} {$i<6} {incr i} {
 }
 assert_true [expr {[$w(LeftText) tag cget materialSpacing -spacing3]==5}] "material spacing altered"
 assert_true [expr {$reports<500}] "scroll callback count not bounded"
-puts "PASS: hltdiff variable-height alignment and fixed-point scroll regression"
+# An image taller than the viewport forces Tk dlineinfo to clip the
+# bottom line. It must not be treated as a full intrinsic measurement.
+set oversized [image create photo -width 64 -height [expr {[winfo height $w(RightText)]+100}]]
+$oversized put #5d7cff
+$w(RightText) image create 145.0 -image $oversized
+$w(RightText) yview 145.0
+settle
+assert_true [expr {[hlt:measureNaturalLine $w(RightText) rpt 145] eq {}}] "bottom-clipped oversized line was measured as full height"
+set clippedTop [hlt:topline $w(RightText)]
+for {set i 0} {$i<4} {incr i} {sync-line-heights;settle}
+assert_true [expr {[hlt:topline $w(RightText)]==$clippedTop}] "oversized clipped line caused repeated scrolling"
+puts "PASS: hltdiff variable-height alignment and fixed-point scroll regression with clipped-line guard"
+
 after 50 {exit 0}
 vwait forever
 

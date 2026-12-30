@@ -491,6 +491,7 @@
             window.clearTimeout(sendTimer);
             vscode.postMessage({
                 type: 'saveAll',
+                intent: 'rich-commit',
                 generation: richRefreshGeneration,
                 sipEpoch: currentSipEpoch(),
                 plainText: getPlainText(),

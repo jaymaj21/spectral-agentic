@@ -17,14 +17,14 @@ proc loadActual {name} {
 foreach name {tmpfile hlt:is_file hlt:revisionContext hlt:historicalPathTokens hlt:historicalReviewBlocked merge-is-hlt-mode
     hlt:tagOptions hlt:parseTagSpec hlt:documentMetadata hlt:validate_style_consistency hlt:validate_span_structure
     hlt:captureMetadata hlt:metadataReviewPlan hlt:metadataChanged hlt:metadataPending hlt:metadataStatus hlt:verifyMetadataEvidence
-    hlt:metadataRequireResolution hlt:chosenMetadata hlt:attachMetadata hlt:wholeMaterial merge-select-document-metadata
+    hlt:metadataRequireResolution hlt:chosenMetadata hlt:attachMetadata hlt:stylePriorities hlt:effectiveActiveStyle hlt:mergeStyledMaterial hlt:wholeMaterial merge-select-document-metadata
     hlt:reviewPaths hlt:beginReview hlt:verifyReviewInputs hlt:reviewSnapshot hlt:readReviewInput hlt:reviewTempInput
     hlt:materializeReviewBytes hlt:verifyEffectiveInputs hlt:sealReview hlt:bindMergeTarget hlt:verifySideDrafts
     hlt:verifyMergePrecommit hlt:commitMerge hlt:projectionIdentity hlt:placeholder hlt:to_plain_for_diff
     hlt:to_review_projection hlt:file_line_count hlt:file_line_chunk hlt:text_lines_slice hlt:extract_lines_from_stream
-    hlt:relativize_path hlt:referenceToken hlt:rebaseStream diff-size merge-build-hlt-stream
+    hlt:relativize_path hlt:referenceToken hlt:rebaseStream diff-size extract merge-build-hlt-stream
     merge-rendered-live merge-rendered-can-replace merge-confirm-raw-replace merge-confirm-abandon merge-confirm-exit
-    merge-rendered-refresh merge-refresh-hlt-text merge-write-file merge-select-version hlt:resetRenderedStyles hlt:materialTokens hlt:renderedSerialization hlt:nativeStyleSpec hlt:reconcileRenderedMetadata hlt:prepare_side_for_diff} {loadActual $name}
+    hlt:previewRecoveryStream merge-rendered-refresh merge-refresh-hlt-text merge-write-file merge-select-version hlt:resetRenderedStyles hlt:materialTokens hlt:renderedSerialization hlt:nativeStyleSpec hlt:reconcileRenderedMetadata hlt:prepare_side_for_diff} {loadActual $name}
 set checks 0
 proc check {cond label} {if {![uplevel 1 [list expr $cond]]} {error "FAIL: $label (last error: $::lastError)"};incr ::checks}
 proc put {p text} {set f [open $p wb];puts -nonewline $f [encoding convertto utf-8 $text];close $f}
@@ -151,20 +151,130 @@ try {
     set answer yes
     check {[merge-select-document-metadata raw] && ![hlt:metadataPending] && $g(hltMetadataChoice) eq "raw" && $raw eq [list BG purple DF {Courier 12} T code]} {explicit raw metadata acceptance leaves draft exact}
     check {[merge-write-file] && [get $dest] eq $raw} {manual raw conflict solution writes exact reviewed output}
-    # Used styles required by chunks: selected preamble conflicts
-    # rather than silently recoloring material from other document.
+    # Branch-local style variants preserve the material while keeping
+    # the selected global document settings unchanged.
     set left [list P {tag -foreground red} P {unused -underline 1} S tag T "left\n" /S tag]
     set right [list P {tag -foreground blue} S tag T "right\n" /S tag]
     review $left $right "" 0 {1c1 1 1 1 1 c}
-    check {[merge-select-version 1 1 2] && ![lindex [hlt:validate_style_consistency $raw] 0]} {selected material style conflicts visibly with chosen global tag}
-    set prior [get $dest]
-    check {![merge-write-file] && [get $dest] eq $prior} {style conflict prevents any global recoloring write}
+    check {[merge-select-version 1 1 2] && [lindex [hlt:validate_style_consistency $raw] 0]} {automatic selected material uses independent style alias}
+    set styles [dict get [hlt:documentMetadata $raw] styles]
+    check {[dict get $styles tag -foreground] eq "red" && [dict get $styles tag__merge_right -foreground] eq "blue" && [lsearch -exact $raw tag__merge_right]>=0} {original and branch-local color preserved}
+    check {[merge-write-file] && [get $dest] eq $raw} {exact style-separated automatic merge commits}
     check {[merge-select-document-metadata right] && [lindex [hlt:validate_style_consistency $raw] 0] && $raw eq $right && [merge-write-file]} {choose matching metadata resolves and deduplicates style definition}
     # Manual raw metadata used as preamble for subsequent choices.
     set raw [list BG purple P {tag -foreground blue} S tag T "right\n" /S tag]
     check {[merge-select-document-metadata raw]} {accept customized metadata}
     check {[merge-select-version 1 2 1] && [dict get [hlt:documentMetadata [list BG purple]] defaults BG] eq "purple" && [lindex $raw 0] eq "BG" && [lindex $raw 1] eq "purple"} {manual accepted preamble persists on material choice}
-    check {![lindex [hlt:validate_style_consistency $raw] 0] && ![merge-write-file]} {new conflicting used style still refuses}
+    check {[lindex [hlt:validate_style_consistency $raw] 0] && [dict get [hlt:documentMetadata $raw] styles tag__merge_left -foreground] eq "red" && [merge-write-file]} {manual chosen metadata remains and other material uses independent style}
+    # Priority is global in Tk, so aliasing only a changed background
+    # must not move it above an otherwise shared overlapping style.
+    set a [list P {a -foreground red} P {b -foreground blue}]
+    set b [list P {b -foreground green} P {a -foreground red} S b S a T BOTH /S b /S a]
+    set plan [hlt:mergeStyledMaterial $a [dict create left $a right $b] [list [list right $b]]]
+    set candidate [dict get $plan stream]
+    set variants [dict get $plan aliases]
+    check {[llength $variants]==2 && [lindex [lindex $variants 0] 1] eq "b" && [lindex [lindex $variants 1] 1] eq "a"} {fallback branch namespace preserves original relative tag priority}
+    check {[hlt:to_plain_for_diff $candidate] eq "BOTH" && [lindex [hlt:validate_style_consistency $candidate] 0]} {overlap proof and exact material}
+    set a [list P {todo -background red} P {todo__merge_right -background black}]
+    set b [list P {todo -background blue} S todo T B /S todo UNKNOWN {literal [do not execute]}]
+    set plan [hlt:mergeStyledMaterial $a [dict create left $a right $b] [list [list right $b] [list right $b]]]
+    set variant [lindex [dict get $plan aliases] 0 2]
+    check {$variant eq "todo__merge_right_2" && [llength [dict get $plan aliases]]==1} {unique deterministic collision-safe reused style alias}
+    check {[hlt:to_plain_for_diff [dict get $plan stream]] eq [hlt:to_plain_for_diff [concat $b $b]]} {opaque records and text unchanged}
+    set a [list P {hyperref_target -foreground blue}]
+    set b [list P {hyperref_target -foreground red} S hyperref_target T link /S hyperref_target]
+    set plan [hlt:mergeStyledMaterial $a [dict create left $a right $b] [list [list right $b]]]
+    check {![lindex [hlt:validate_style_consistency [dict get $plan stream]] 0] && [dict get $plan aliases] eq "" && [string first "hyperref_target" [dict get $plan stream]]>=0} {semantic link identity stays exact and unresolved raw remains review-only}
+    # Many distinct formatting regions: rank only active styles, retain
+    # every source text and branch definition, and avoid quadratic scans.
+    set largeMeta {};set largeBody {};set largeText ""
+    for {set i 0} {$i<1000} {incr i} {
+        set tag "custom_$i"
+        lappend largeMeta P [list $tag -foreground red]
+        lappend largeBody S $tag T "x" /S $tag
+        append largeText x
+    }
+    set began [clock milliseconds]
+    set large [hlt:mergeStyledMaterial $largeMeta [dict create left [concat $largeMeta $largeBody] right {}] [list [list left $largeBody]]]
+    check {[hlt:to_plain_for_diff [dict get $large stream]] eq $largeText && [dict size [dict get [hlt:documentMetadata [dict get $large stream]] styles]]==1000} {1000 independently styled material intervals exact}
+    puts "1000 distinct style intervals proof: [expr {[clock milliseconds]-$began}] ms (informational, no wall-clock assertion)."
+    # The user's exact inclosed Lunar Data Pipeline demo: actual GNU diff of
+    # original rich projections, captured snapshots, real automatic choices.
+    set demo [file join $here hltdiff_demo_3way]
+    set finfo(pth,1) [file join $demo yours.hlt];set finfo(pth,2) [file join $demo theirs.hlt]
+    set g(ancfileset) 1;set g(ancfile) [file join $demo ancestor.hlt]
+    set g(mergefileset) 0;set g(mergefile) $dest
+    hlt:beginReview;hlt:sealReview;hlt:bindMergeTarget $dest
+    set leftRaw [hlt:readReviewInput $finfo(pth,1)]
+    set rightRaw [hlt:readReviewInput $finfo(pth,2)]
+    set lp [file join $dir left.projection];set rp [file join $dir right.projection]
+    put $lp [hlt:to_review_projection $leftRaw $finfo(pth,1)]
+    put $rp [hlt:to_review_projection $rightRaw $finfo(pth,2)]
+    set g(count) 0
+    set nativeDiff [auto_execok diff]
+    if {$nativeDiff ne ""} {
+        if {[catch {exec {*}$nativeDiff -- $lp $rp} diffout diffOpts]} {
+            check {[lindex [dict get $diffOpts -errorcode] 0] eq "CHILDSTATUS" && [lindex [dict get $diffOpts -errorcode] end]==1} {real normal diff reports differences}
+        }
+    } else {
+        # HLTdiff allows configuring a non-PATH diff executable. The core
+        # headless regression remains available on such Windows systems:
+        # pinned fixture hunks were obtained from the same actual rich
+        # projections using GNU normal diff; no claim of native diff run.
+        foreach {path crc size} [list $finfo(pth,1) 1a1ca939 1427 $finfo(pth,2) c11c1956 1409] {
+            set channel [open $path rb];set bytes [read $channel];close $channel
+            check {[format %08x [zlib crc32 $bytes]] eq $crc && [string length $bytes]==$size} {recorded hunks bound to shipped exact demo}
+        }
+        set diffout [join {2c2 7,8c7,8 10,11c10,11 15,21c15,20 23c22 25,28c24,27 30,31c29,30} "\n"]
+        puts "GNU diff not on PATH; using recorded normal-diff hunks for the shipped original fixture."
+    }
+    foreach line [split $diffout "\n"] {
+        if {[regexp {^[0-9]+(,[0-9]+)?[acd][0-9]+(,[0-9]+)?$} $line]} {
+            incr g(count);set g(pdiff,$g(count)) [extract $line];set g(merge$g(count)) 2
+        }
+    }
+    check {$g(count)>0 && [hlt:metadataPending]} {actual three-way fixture has material and metadata differences}
+    set raw [merge-build-hlt-stream]
+    set styles [dict get [hlt:documentMetadata $raw] styles]
+    check {[dict get $styles todo -background] eq "#d9ead3" && [dict get $styles todo__merge_right -background] eq "#f4cccc" && [dict get $styles code -background] eq "#eef7ff" && [dict get $styles code__merge_right -background] eq "#fff2cc"} {exact reported todo/code conflicting colors preserved}
+    check {[lindex [hlt:validate_span_structure $raw] 0] && [lindex [hlt:validate_style_consistency $raw] 0]} {actual demo becomes structurally valid renderable automatic stream}
+    check {[hlt:to_plain_for_diff $raw $finfo(pth,1)] eq [hlt:to_plain_for_diff $rightRaw $finfo(pth,2)]} {all-right demo choice preserves exact source projection and media paths}
+    check {![merge-write-file]} {unresolved document metadata still prevents save}
+    # Rebuild compound selections and make sure both independent identities
+    # and all material tokens are retained; no duplicate reserved aliases.
+    for {set i 1} {$i<=$g(count)} {incr i} {set g(merge$i) 12}
+    set raw [merge-build-hlt-stream]
+    check {[lindex [hlt:validate_style_consistency $raw] 0] && [lindex [hlt:validate_span_structure $raw] 0]} {all compound demo selections remain style-valid}
+    check {[string first "hyperref_traceability" $raw]>=0 && [string first "spectral2.png" $raw]>=0 && [string first "spectral1.png" $raw]>=0} {original link and both images survive compound merge}
+    # Independent physical-line oracle for mixed choices across the exact
+    # demo and each selected metadata branch. No chunk extractor is used
+    # by the expected projection.
+    set leftLines [regexp -all -inline {[^\n]*\n|[^\n]+$} [hlt:to_plain_for_diff $leftRaw $finfo(pth,1)]]
+    set rightLines [regexp -all -inline {[^\n]*\n|[^\n]+$} [hlt:to_plain_for_diff $rightRaw $finfo(pth,2)]]
+    foreach metadataRole {left right} {
+        set g(hltMetadataChoice) $metadataRole
+        for {set pattern 0} {$pattern<32} {incr pattern} {
+            set expected "";set cursor 1
+            for {set i 1} {$i<=$g(count)} {incr i} {
+                lassign $g(pdiff,$i) header s1 e1 s2 e2 typ
+                set before [expr {$typ eq "a" ? $s1 : $s1-1}]
+                if {$cursor<=$before} {append expected [join [lrange $leftLines [expr {$cursor-1}] [expr {$before-1}]] ""];set cursor [expr {$before+1}]}
+                set n1 [expr {$typ eq "a" ? 0 : $e1-$s1+1}]
+                set n2 [expr {$typ eq "d" ? 0 : $e2-$s2+1}]
+                set lchunk [expr {$n1 ? [join [lrange $leftLines [expr {$s1-1}] [expr {$e1-1}]] ""] : ""}]
+                set rchunk [expr {$n2 ? [join [lrange $rightLines [expr {$s2-1}] [expr {$e2-1}]] ""] : ""}]
+                set choice [lindex {1 2 12 21} [expr {($pattern+($i*$i)+($pattern/4)*$i)%4}]]
+                set g(merge$i) $choice
+                switch -- $choice {1 {append expected $lchunk} 2 {append expected $rchunk} 12 {append expected $lchunk $rchunk} 21 {append expected $rchunk $lchunk}}
+                incr cursor $n1
+            }
+            append expected [join [lrange $leftLines [expr {$cursor-1}] end] ""]
+            set candidate [merge-build-hlt-stream]
+            check {[lindex [hlt:validate_style_consistency $candidate] 0] && [lindex [hlt:validate_span_structure $candidate] 0] && [hlt:to_plain_for_diff $candidate $finfo(pth,1)] eq $expected} "actual demo mixed choice $pattern $metadataRole matches independent physical-line oracle"
+        }
+    }
+    # Reestablish disposable input review for stale evidence checks below.
+    review [list P {tag -foreground red} S tag T "left\n" /S tag] [list P {tag -foreground blue} S tag T "right\n" /S tag] "" 0 {1c1 1 1 1 1 c}
     # Exact guard on input drift; raw acceptance never weakens it.
     put $finfo(pth,2) [list T outsider]
     set before $raw

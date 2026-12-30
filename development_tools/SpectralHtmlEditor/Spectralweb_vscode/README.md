@@ -263,3 +263,18 @@ SEMANTIC_DIFF.md; share reports containing source and notes intentionally.
 For a private offline visual snapshot from pinned Git history or saved worktree
 against a baseline, use `spectral-git-visual-diff-page.cjs` (output outside
 repository, no Git/source writes). See SEMANTIC_DIFF.md.
+
+### Explicit rich save and refresh shortcut
+Press **Ctrl+Alt+Shift+R** (macOS **Cmd+Alt+Shift+R**) while viewing a
+saved plain source to open/reveal its matching rich editor and request a
+safe refresh. The same shortcut refreshes an active rich editor.
+Save a dirty plain source first; refresh never silently saves it.
+Ordinary plain Ctrl+S still saves only the source. Press **Ctrl+S in the
+rich view** to commit both representations. If the plain source has
+competing changes, the native confirmation offers the rich version
+with exact saved-source, unsaved-buffer, old-companion and rich-draft
+recovery copies. Cancel leaves the originals untouched. A missing
+named source is exclusively created from verified rich content.
+The existing typed remote Save and legacy request/response save do not
+get this local human override. Review any partial-save warning and
+keep the recovery files.

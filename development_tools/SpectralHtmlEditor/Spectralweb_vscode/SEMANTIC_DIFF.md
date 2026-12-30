@@ -1486,3 +1486,23 @@ hashes. This is intentionally not cross-version identity proof or a
 merge authority. Use the full Visual Merge Review for actual selection
 and assembly, and raw Git diff for applicable patches. No automatic
 repository configuration.
+
+#### Mixed order and unrelated stable atomic conflicts
+A bounded mixed review can now compose the independently proved order
+groups with disjoint stable ancestor payload-change or deletion-versus-
+change conflicts. It deliberately uses two rich stages: first choose
+each distinct order group, then apply choices to reveal the ordinary
+stable payload/delete choices. The first stage normalizes only the
+ordered addition blocks, verifies other raw records and anchors, and
+the established ordinary review operates on the exact normalized
+triple. The ordinary group IDs bind that exact stage digest and its
+original prior input/order evidence. Changing any order clears all
+ordinary choices and invalidates the older preview; reapply and select
+fresh choices. Old stage IDs/forged choice manifests cannot assemble.
+Other ambiguous, overlapping, moved, non-atomic, mixed same-ID new
+conflicts remain refused. Original annotation donor ordinals and
+payloads are traced through normalization, and final exact source
+projection and selected order verified. The complete audit and separate
+approved new-only export receipt bind both stage hashes/choices and
+order/deletion evidence, including pinned renamed historical export.
+Neither review changes an input, live editor, or Git checkout.

@@ -12,7 +12,7 @@ const svg='<svg id="diagram" viewBox="0 0 40 20"><rect width="20" height="10"/><
 const layer=(s,f)=>'<!doctype html><html><head></head><body><div id="editor" data-source-file="example.js">\n'+f+'\n</div><script id="spectralweb-metadata" type="application/json">'+JSON.stringify({format:'spectralweb-vscode-html',version:1,sourceFileName:'program space.js',plainText:s}).replace(/</g,'\\u003c')+'</script></body></html>';
 const docs=src.map((s,i)=>layer(s,s+[old,L,R][i]+(i===2?changed:other)+svg));
 const disp=()=>({dispose(){}});
-async function fixture(fn,{mapped=false,nativeIdentity=false,orderedNew=false}={}){
+async function fixture(fn,{mapped=false,nativeIdentity=false,orderedNew=false,mixedNew=false}={}){
     const sandbox=await fsp.mkdtemp(path.join(os.tmpdir(),'spectral-historical-merge-ui-')),dir=path.join(sandbox,'repo'),exportParent=path.join(sandbox,'exports');fs.mkdirSync(dir);fs.mkdirSync(exportParent);
     const git=(...a)=>execFileSync('git',['-C',dir,...a],{encoding:'utf8',stdio:['ignore','pipe','pipe']});
     try{
@@ -23,8 +23,11 @@ async function fixture(fn,{mapped=false,nativeIdentity=false,orderedNew=false}={
         const write=i=>{
             const selected=mapped&&i?mappedPaths[i][0]:source,name=path.posix.basename(selected),uri='file:///fixture/repo/'+selected.split('/').map(encodeURIComponent).join('/');
             const payload=orderedNew?(i===0?'':note(i===1?'left-new':'right-new',i===1?'Left new':'Right new'))+[other,other,changed][i]+svg: [old,L,R][i]+(i===2?changed:other)+svg;
-            const native='<!doctype html>\n<html lang="en">\n<head>\n  <meta charset="utf-8">\n  <meta name="generator" content="Spectral Web Rich Editor for VS Code">\n  <title>'+name+' Spectral Web layer</title>\n</head>\n<body>\n<div id="editor" class="editor" contenteditable="true" data-source-file="'+name+'">\n'+src[i]+payload+'\n</div>\n<script id="spectralweb-metadata" type="application/json">'+JSON.stringify({format:'spectralweb-vscode-html',version:1,sourceFileName:name,sourceUri:uri,plainText:src[i]}).replace(/</g,'\\u003c')+'</script>\n</body>\n</html>\n';
-            fs.writeFileSync(S,src[i]);fs.writeFileSync(H,nativeIdentity?native:docs[i]);
+            const a='first_anchor_and_code_segment_far_enough;',b='second_separate_code_segment_abcdefgh;',c='third_stable_ordinary_annotation_abcdefgh;';
+            const chosenSource=mixedNew?a+b+c:src[i];
+            const fragment=mixedNew?a+(i?note(i===1?'left-one':'right-one','one'):'')+b+(i?note(i===1?'left-two':'right-two','two'):'')+c+[old,L,R][i]+svg:src[i]+payload;
+            const native='<!doctype html>\n<html lang="en">\n<head>\n  <meta charset="utf-8">\n  <meta name="generator" content="Spectral Web Rich Editor for VS Code">\n  <title>'+name+' Spectral Web layer</title>\n</head>\n<body>\n<div id="editor" class="editor" contenteditable="true" data-source-file="'+name+'">\n'+fragment+'\n</div>\n<script id="spectralweb-metadata" type="application/json">'+JSON.stringify({format:'spectralweb-vscode-html',version:1,sourceFileName:name,sourceUri:uri,plainText:chosenSource}).replace(/</g,'\\u003c')+'</script>\n</body>\n</html>\n';
+            fs.writeFileSync(S,chosenSource);fs.writeFileSync(H,nativeIdentity?native:docs[i]);
             if(mapped&&i){const [a,b]=mappedPaths[i];fs.mkdirSync(path.dirname(path.join(dir,a)),{recursive:true});git('mv','--',source,a);git('mv','--',companion,b);}
             git('add','.');git('commit','-qm','revision '+i);return git('rev-parse','HEAD').trim();
         };
@@ -72,6 +75,24 @@ async function complete(p){
     assert.equal(data(p).status,'verified-combined-preview');return data(p);
 }
 module.exports=test=>{
+    test('native relocated Git mixed order and ordinary payload stage binds isolated export receipt',()=>fixture(async f=>{
+        f.prompt.push('left folder/renamed.js','left folder/explanations.html','right folder/other.js','right folder/other.js.html');
+        const p=await f.openRelocatedExport();await p.webview.receive(msg(data(p),'chooseRelocationIdentity',{choose:'right'}));let d=data(p);
+        assert.equal(d.mixedStage,'order');assert.equal(d.richGroups.length,2);
+        let u=runPage(p.webview.html,{webview:true});u.radio('rich-0','left-then-right').change();u.radio('rich-1','left').change();u.find('button','Apply choices to preview').click();await p.webview.receive(u.messages.at(-1));
+        d=data(p);assert.equal(d.mixedStage,'atomic');assert.equal(d.richGroups.length,3);u=runPage(p.webview.html,{webview:true});
+        u.radio('rich-2','right').change();u.find('button','Apply choices to preview').click();await p.webview.receive(u.messages.at(-1));d=data(p);
+        assert.equal(d.status,'verified-combined-preview',d.reason);assert.equal(d.mixedStage,'verified');
+        assert.equal(d.complete.source,'first_anchor_and_code_segment_far_enough;second_separate_code_segment_abcdefgh;third_stable_ordinary_annotation_abcdefgh;');
+        assert.deepEqual(d.explicitOrderedAdditionDecisions.map(x=>x.selectedOrder),[['left-one','right-one'],['left-two']]);
+        f.exportParents.push([f.uri(f.exportParent)]);await p.webview.receive(msg(d,'prepareExport'));const pending=data(p);
+        assert.match(pending.approvalTemplate.explicitMixedOrderAtomicEvidenceSha256,/^[a-f0-9]{64}$/);
+        f.setApprove(true);await p.webview.receive(msg(pending,'confirmExport',{approved:true}));
+        const done=data(p).webview.exported,receipt=JSON.parse(fs.readFileSync(path.join(done.directory,done.receiptName),'utf8'));
+        assert.equal(receipt.explicitMixedOrderAtomicEvidence.evidenceSha256,pending.approvalTemplate.explicitMixedOrderAtomicEvidenceSha256);
+        assert.equal(receipt.explicitMixedOrderAtomicEvidence.evidence.atomicDecisions[0].chosenSide,'right');
+        assert.equal(receipt.relocationChoices.identity.choose,'right');f.untouched();
+    },{mapped:true,nativeIdentity:true,mixedNew:true}));
     test('native relocated Git merge preserves explicit distinct-note order through identity and source choices and guarded receipt',()=>fixture(async f=>{
         f.prompt.push('left folder/renamed.js','left folder/explanations.html','right folder/other.js','right folder/other.js.html');
         const p=await f.openRelocatedExport();await p.webview.receive(msg(data(p),'chooseRelocationIdentity',{choose:'right'}));let d=data(p),u=runPage(p.webview.html,{webview:true});

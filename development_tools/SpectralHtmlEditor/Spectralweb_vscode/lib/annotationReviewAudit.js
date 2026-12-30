@@ -92,6 +92,47 @@ function buildAnnotationReviewAudit(review){
         }
         additionEvidence={evidenceSha256:review.proof.explicitAdditionEvidenceSha256,decisions:ds};
     }
+    let mixedOrderAtomicEvidence=null;
+    const mixedGroups=(review.richReview?.groups??[]).filter(g=>g.mixedAtomic===true);
+    if(mixedGroups.length&&!review.proof?.explicitMixedOrderAtomicVerified)throw Error('Mixed ordinary groups lack a verified stage proof.');
+    if(review.proof?.explicitMixedOrderAtomicVerified){
+        const m=review.proof.explicitMixedOrderAtomicEvidence,ds=review.proof.explicitOrderedAdditionDecisions,
+            groups=review.richReview?.groups,choices=review.choicesTemplate?.rich?.choices,inputs=review.richReview?.inputs;
+        const keys=['mixedBindingSha256','stageBindingSha256','orderChoices','ordinaryReviewId','orderNormalizedHtmlHashes','ordinaryNormalizedHtmlHashes','ordinaryChoicesSha256','otherIds','atomicDecisions'];
+        const hashTriple=x=>exact(x,['base','left','right'])&&Object.values(x).every(sha);
+        if(!exact(m,keys)||!Array.isArray(ds)||!ds.length||!Array.isArray(choices)||!mixedGroups.length||
+            !hashTriple(m.orderNormalizedHtmlHashes)||!hashTriple(m.ordinaryNormalizedHtmlHashes)||!exact(inputs,['base','left','right'])||
+            !Object.values(inputs).every(i=>exact(i,['htmlSha256','sourceSha256'])&&sha(i.htmlSha256)&&i.sourceSha256===review.sourceSha256)||
+            ![m.mixedBindingSha256,m.stageBindingSha256,m.ordinaryReviewId,m.ordinaryChoicesSha256].every(sha)||
+            hash(JSON.stringify(m))!==review.proof.explicitMixedOrderAtomicEvidenceSha256||
+            m.ordinaryChoicesSha256!==review.proof.ordinaryChoiceBindingSha256||JSON.stringify(m.orderNormalizedHtmlHashes)!==JSON.stringify(review.proof.normalizedHtmlHashes)||
+            JSON.stringify(m.ordinaryNormalizedHtmlHashes)!==JSON.stringify(review.richReview.normalizedHtmlHashes)||
+            review.richReview.mixedStage!=='verified'||review.richReview.stageBindingSha256!==m.stageBindingSha256||
+            !Array.isArray(m.otherIds)||JSON.stringify(m.otherIds)!==JSON.stringify(mixedGroups.map(g=>g.recordId))||
+            new Set(m.otherIds).size!==m.otherIds.length||!Array.isArray(m.atomicDecisions)||m.atomicDecisions.length!==mixedGroups.length)
+            throw Error('Mixed rich choice stage evidence inconsistent.');
+        const orderMap={base:'omit-both',left:'left-only',right:'right-only','left-then-right':'left-then-right','right-then-left':'right-then-left'};
+        const expectedOrder=ds.map(d=>({id:d.groupId,choose:orderMap[d.chosenOrder]}));
+        const expectedMixed=hash(JSON.stringify({format:'spectral-mixed-order-atomic-choice-v1',inputs,groups:ds.map(d=>({id:d.groupId,...d.inputs})),otherIds:m.otherIds}));
+        const ordinaryInputs=Object.fromEntries(['base','left','right'].map(s=>[s,{htmlSha256:m.orderNormalizedHtmlHashes[s],sourceSha256:review.sourceSha256}]));
+        const expectedOrdinary=hash(JSON.stringify(['spectral-merge-review-v1',ordinaryInputs]));
+        const expectedStage=hash(JSON.stringify(['spectral-mixed-atomic-stage-v1',expectedMixed,expectedOrder,expectedOrdinary,m.orderNormalizedHtmlHashes]));
+        if(JSON.stringify(expectedOrder)!==JSON.stringify(m.orderChoices)||m.mixedBindingSha256!==expectedMixed||m.ordinaryReviewId!==expectedOrdinary||m.stageBindingSha256!==expectedStage)
+            throw Error('Mixed order-to-ordinary stage digest does not match exact captured inputs.');
+        const ordinaryChoices=[];
+        for(const [i,d] of m.atomicDecisions.entries()){
+            const g=mixedGroups[i],c=choices.find(x=>x.id===g.id);
+            if(!exact(d,['groupId','innerGroupId','recordId','chosenSide','alternatives'])||d.groupId!==g.id||d.innerGroupId!==g.innerGroupId||
+                !/^rich-[0-9a-f]{64}$/.test(d.innerGroupId)||d.groupId!=='mixed-atomic-'+hash(JSON.stringify([expectedStage,d.innerGroupId]))||d.recordId!==g.recordId||
+                !['base','left','right'].includes(d.chosenSide)||g.choose!==d.chosenSide||c?.choose!==d.chosenSide||
+                JSON.stringify(d.alternatives)!==JSON.stringify(['base','left','right'].map(s=>g.alternatives[s].subtreeHash??null)))
+                throw Error('Mixed ordinary choice not bound to the normalized stage and original alternative.');
+            ordinaryChoices.push({id:d.innerGroupId,choose:d.chosenSide});
+        }
+        if(hash(JSON.stringify({format:'spectral-rich-choices-v1',reviewId:expectedOrdinary,choices:ordinaryChoices}))!==m.ordinaryChoicesSha256)
+            throw Error('Mixed ordinary manifest digest mismatch.');
+        mixedOrderAtomicEvidence={evidenceSha256:review.proof.explicitMixedOrderAtomicEvidenceSha256,evidence:m};
+    }
     let orderedAdditionEvidence=null;
     if(review.proof?.explicitOrderedAdditionVerified){
         const single=review.proof.explicitOrderedAdditionDecision??null,multiple=review.proof.explicitOrderedAdditionDecisions??null,
@@ -100,7 +141,7 @@ function buildAnnotationReviewAudit(review){
            hash(JSON.stringify(single??multiple))!==review.proof.explicitOrderedAdditionEvidenceSha256)throw Error('Explicit ordered-addition evidence not bound to review.');
         const richInputs=review.richReview?.inputs;
         if(!exact(richInputs,['base','left','right'])||!Object.values(richInputs).every(x=>exact(x,['htmlSha256','sourceSha256'])&&sha(x.htmlSha256)&&sha(x.sourceSha256)))throw Error('Ordered-addition rebased input evidence unavailable.');
-        const multiBinding=single?null:hash(JSON.stringify({format:'spectral-multi-ordered-addition-choice-v1',inputs:richInputs,groups:ds.map(d=>({id:d.groupId,...d.inputs}))}));
+        const multiBinding=single?null:mixedOrderAtomicEvidence?mixedOrderAtomicEvidence.evidence.mixedBindingSha256:hash(JSON.stringify({format:'spectral-multi-ordered-addition-choice-v1',inputs:richInputs,groups:ds.map(d=>({id:d.groupId,...d.inputs}))}));
         const seen=new Set();
         for(const d of ds){
             const g=groups.find(x=>x.id===d?.groupId),c=choices?.find(x=>x.id===d?.groupId);
@@ -124,7 +165,7 @@ function buildAnnotationReviewAudit(review){
         decisions:entries.map(x=>({recordId:x.recordId,outputOrdinal:x.evidence.outputOrdinal,status:'unreviewed',comment:''}))};
     return {format:'spectral-annotation-audit-v1',binding,inputFingerprints:review.inputs,choicesManifest:review.choicesTemplate,
         branchEvidence:p.branchEvidence,summary:p.summary,noteContextSummary:summarizeNoteContexts(records),mediaContextSummary:summarizeMediaContexts(records),allMediaContextSummary:summarizeAllMediaContexts(records),allRecords:entries,reviewTemplate,
-        ...(deletionEvidence?{explicitDeletionEvidence:deletionEvidence}:{}),...(additionEvidence?{explicitAdditionEvidence:additionEvidence}:{}),...(orderedAdditionEvidence?{explicitOrderedAdditionEvidence:orderedAdditionEvidence}:{}),displayOmitted:p.omitted,notice:disclaimer+' All construction records are included; source/payload previews within evidence remain bounded hints, not the original full content.'};
+        ...(deletionEvidence?{explicitDeletionEvidence:deletionEvidence}:{}),...(additionEvidence?{explicitAdditionEvidence:additionEvidence}:{}),...(orderedAdditionEvidence?{explicitOrderedAdditionEvidence:orderedAdditionEvidence}:{}),...(mixedOrderAtomicEvidence?{explicitMixedOrderAtomicEvidence:mixedOrderAtomicEvidence}:{}),displayOmitted:p.omitted,notice:disclaimer+' All construction records are included; source/payload previews within evidence remain bounded hints, not the original full content.'};
 }
 
 // Shared validation for distinct, explicitly selected checklist

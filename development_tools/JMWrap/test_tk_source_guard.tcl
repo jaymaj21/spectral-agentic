@@ -203,6 +203,28 @@ x} f09f9a800d0a78
     check {![file exists $normalized]} {ambiguous normalization no write}
     ::spectral_tk_source_guard::saveAs $widget $normalized 1
     check {[hexRead $normalized] eq "580a590a5a0a570a51" && [hexRead $f] eq "610d0a620a630d0a64"} {explicit normalized new copy only}
+    # Real Text widget (when --native) embeds a button; source projection
+    # ignores that window and excludes only the Tk terminal sentinel.
+    set richSource [file join $dir standalone.js];set richFile "$richSource.hlt"
+    writeRaw $richFile {fixture HLT}
+    set richOpen [::spectral_tk_source_guard::richOpenSnapshot $richFile]
+    arrange "  rich\nlast  "
+    check {![::spectral_tk_source_guard::bindRichOpened $widget $richOpen]} {standalone HLT opens local-only pending source}
+    refuse {::spectral_tk_source_guard::requireBound $richSource} {*not verified*}
+    refuse {::spectral_tk_source_guard::saveAs $widget $richSource} {*same-name Save As*}
+    check {![file exists $richSource]} {pending standalone cannot bypass explicit human Save}
+    set plan [::spectral_tk_source_guard::localRichPlan $widget $richSource]
+    check {![dict get $plan conflict] && [dict get [::spectral_tk_source_guard::saveLocalRich $widget $plan 0] status] eq "saved"} {missing file created by local rich save only}
+    check {[hexRead $richSource] eq [binary encode hex [encoding convertto utf-8 "  rich\nlast  "]]} {exact native/headless source projection no note glyph or sentinel}
+    ::spectral_tk_source_guard::saveCompanion $widget $richSource {saved standalone HLT}
+    check {[::spectral_tk_source_guard::boundPath] eq $richSource && ![file exists "$richFile.hlt"]} {pair verified after explicit local save}
+    # External source replacement while verified rich remains open.
+    writeHex $richSource 636f6d706574696e670d0a
+    set plan [::spectral_tk_source_guard::localRichPlan $widget $richSource]
+    check {[dict get $plan conflict]} {external source detected as competing}
+    refuse {::spectral_tk_source_guard::saveLocalRich $widget $plan 0} {*not approved*}
+    set committed [::spectral_tk_source_guard::saveLocalRich $widget $plan 1]
+    check {[dict get $committed recovery] ne "" && [hexRead [dict get $committed recovery]] eq "636f6d706574696e670d0a"} {exact competing bytes recovered before explicit source precedence}
     # Invalid UTF-8/NUL, missing or nonregular source fail closed.
     foreach hBad {c0af eda080 f4908080 610062} {
         writeHex $f $hBad

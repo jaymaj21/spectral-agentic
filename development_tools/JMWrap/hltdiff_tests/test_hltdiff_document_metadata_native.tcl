@@ -55,6 +55,22 @@ try {
     merge-inspect-document-metadata
     checkNative {[winfo exists .mergeMetadata.text] && [.mergeMetadata.text cget -state] eq "disabled" &&
         [string first "Ancestor" [.mergeMetadata.text get 1.0 end-1c]]>=0} {native inspector shows captured read-only ancestor evidence}
+    # A genuine native Text dump splits T at temporary internal tags and
+    # marks. Verify exactly the same material before and after display-only
+    # highlights, but still reject a real source edit.
+    set w(LeftText) [text .nativeSideGuard]
+    $w(LeftText) insert 1.0 "  alpha\nbeta\n"
+    $w(LeftText) tag configure style -foreground blue
+    $w(LeftText) tag add style 2.0 2.end
+    set g(hltReviewSideRendered) [dict create left [hlt:renderedSerialization $w(LeftText) $finfo(pth,1)]]
+    $w(LeftText) tag configure hltdiff_currtag -background yellow
+    $w(LeftText) tag add hltdiff_currtag 1.2 2.2
+    $w(LeftText) tag configure hltdiff_lpt_1 -spacing3 5
+    $w(LeftText) tag add hltdiff_lpt_1 1.0 1.end
+    $w(LeftText) mark set insert 1.4
+    checkNative {[hlt:verifySideDrafts]} {native UI highlight, padding and mark segmentation do not fabricate an edit}
+    $w(LeftText) insert 1.0 X
+    checkNative {[catch {hlt:verifySideDrafts} sideError] && [string match {*left review side has unsaved edits*} $sideError]} {native actual side edit still blocked}
     puts "Native HLT document metadata: $checks assertions."
 } finally {
     foreach widget [winfo children .] {catch {destroy $widget}}

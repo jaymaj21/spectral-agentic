@@ -357,6 +357,8 @@ register('./semantic-merge-review-tests');
 register('./semantic-rich-review-tests');
 register('./semantic-ordered-additions-tests');
 register('./semantic-multi-ordered-additions-tests');
+register('./mixed-order-atomic-tests');
+register('./mixed-order-atomic-ui-tests');
 register('./legacy-note-identity-promotion-tests');
 register('./legacy-note-identity-cli-tests');
 register('./legacy-note-identity-export-tests');
