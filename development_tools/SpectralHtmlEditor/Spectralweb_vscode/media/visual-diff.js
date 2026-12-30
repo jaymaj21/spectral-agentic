@@ -171,6 +171,11 @@
             append(p,el('p','Verified canonical styled explanation (SVG-backed)','muted'),
                 el('pre',explanation.text),el('p','Style: '+JSON.stringify(explanation.style),'muted'));
         }
+        if(row.typedLink?.format==='spectral-passive-typed-link-v1'&&row.typedLink.passive===true){
+            const link=row.typedLink;
+            append(p,el('p','Passive reference link · review only, never opened','muted'),el('pre',link.label),
+                el('pre',link.target?.kind==='https'?link.target.url:'Editor ID: '+link.target?.id));
+        }
         if(row.noteContext){
             const c=row.noteContext,matched=c.sourceText==='matches-declaration'&&c.identityAndPayload==='matches-declaration';
             p.append(el('p',c.declared?'Captured note context (advisory): source text '+c.sourceText+'; identity/payload '+c.identityAndPayload+'. Not proof of correctness or authorship.':'Malformed note context declaration; inspect original.',''+(matched?'muted':'warn')));
@@ -334,7 +339,7 @@
                 const v=selector.value,media=c.category==='annotation'&&c.kind!=='formatting';
                 const show=(v==='all'||v==='media'&&media||v==='modified'&&c.type==='modified'||v==='addedremoved'&&['added','removed'].includes(c.type)||
                     v==='anchor'&&(c.anchorChanged||c.contextChanged||c.orderChanged)||v==='structure'&&!media||v==='serialization'&&c.type==='serialization-only')&&
-                    (!q||[c.type,c.kind,c.before?.id,c.after?.id,c.before?.notePreview,c.after?.notePreview,c.before?.styledExplanation?.text,c.after?.styledExplanation?.text,c.before?.styledExplanation?JSON.stringify(c.before.styledExplanation.style):'',c.after?.styledExplanation?JSON.stringify(c.after.styledExplanation.style):'',c.method].join(' ').toLowerCase().includes(q));
+                    (!q||[c.type,c.kind,c.before?.id,c.after?.id,c.before?.notePreview,c.after?.notePreview,c.before?.typedLink?.label,c.after?.typedLink?.label,c.before?.typedLink?.target?.url??c.before?.typedLink?.target?.id,c.after?.typedLink?.target?.url??c.after?.typedLink?.target?.id,c.before?.styledExplanation?.text,c.after?.styledExplanation?.text,c.before?.styledExplanation?JSON.stringify(c.before.styledExplanation.style):'',c.after?.styledExplanation?JSON.stringify(c.after.styledExplanation.style):'',c.method].join(' ').toLowerCase().includes(q));
                 row.hidden=!show;if(show)n++;
             }
             count.textContent=n+' of '+rows.length+' displayed changes match. '+data.rich.omitted+' lower-priority changes omitted; summary covers all classified records.';

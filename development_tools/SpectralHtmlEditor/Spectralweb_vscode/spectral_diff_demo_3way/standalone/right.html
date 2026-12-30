@@ -1,0 +1,12 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Standalone retry delay — right</title><style>body{font-family:Consolas,monospace;background:#fff}#editor{font-family:Consolas,monospace;white-space:pre-wrap;color:#18324d;background:#fff;font-size:15px;padding:12px}.note-button{background:#fff176;border:1px solid #9e8c43;color:#18324d;border-radius:4px;width:24px;height:23px;font-weight:bold;vertical-align:middle}.code-header{color:#173a73;font-weight:bold;background:#e8f0fe}.code-return{color:#00695c;font-weight:bold}</style></head><body><div id="editor" data-spectral-standalone="true"><span class="code-header">function retryDelay(attempt) {</span><button class="note-button" id="right-factor" style="background-color:#c9dafa" data-message="UklHSFQgb25seTogZ3Jvd3RoIGZhY3RvciBiZWNvbWVzIDMgZm9yIGFnZ3Jlc3NpdmUgZXhwb25lbnRpYWwgYmFja29mZi4=">N</button><br>  const baseMs = 100;<br>  const capMs = 800;<button class="note-button" id="cap-policy" style="background-color:#fff176" data-message="UklHSFQ6IGNhcCBhdCA4MDAgbXMgZm9yIGEgbG9uZ2VyIHNlcnZpY2UgcmVjb3Zlcnkgd2luZG93LiBSZXZpZXcgdGhlIGxhdGVuY3kgdHJhZGUtb2ZmLg==">N</button><br>  return Math.min(capMs, baseMs * 3 ** attempt);<br><svg id="retry_curve" xmlns="http://www.w3.org/2000/svg" width="420" height="138" viewBox="0 0 420 138" style="display:block;width:420px;max-width:100%;height:auto">
+<rect x="1" y="1" width="418" height="136" rx="8" fill="#f3f7fb" stroke="#8294aa"/>
+<text x="16" y="19" font-size="13" font-weight="bold" fill="#172c45">Retry delay — cap at 800 ms</text>
+<path d="M25 30 V111 H190" fill="none" stroke="#52667c" stroke-width="1.5"/>
+<line x1="25" y1="39" x2="190" y2="39" stroke="#d04a35" stroke-dasharray="5 4"/>
+<path d="M25 105 L70 88 L115 54 L160 35 L190 35" transform="translate(0 5)" fill="none" stroke="#8b31aa" stroke-width="3"/>
+<circle cx="25" cy="110" r="3.5" fill="#8b31aa"/><circle cx="70" cy="97" r="3.5" fill="#8b31aa"/><circle cx="115" cy="68" r="3.5" fill="#8b31aa"/>
+<text x="30" y="127" font-size="11" fill="#48617c">attempt →</text>
+<text x="210" y="51" font-size="12" fill="#172c45">Exponential growth</text>
+<text x="210" y="72" font-size="12" fill="#172c45">bounded by the cap.</text>
+<text x="210" y="94" font-size="12" fill="#a33428">Red dashed: cap policy</text>
+</svg>}<br><br>module.exports = { retryDelay };<br></div></body></html>

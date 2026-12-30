@@ -7,6 +7,7 @@ const {createHash}=require('node:crypto');
 const {extractEditorInnerHtml}=require('./spectralwebCore');
 const {recognizeStyledExplanation}=require('./styledExplanationReview');
 const {inspectMediaContext}=require('./mediaContextEvidence');
+const {recognizeTypedLink}=require('./sipLink');
 const {inspectNoteContext,VERSION:NOTE_CONTEXT_VERSION}=require('./noteContextEvidence');
 const {inspectNoteAnchorContext}=require('./noteAnchorContext');
 const {projectSource,projectionOrigins,editHunks}=require('./sourceProjection');
@@ -200,7 +201,7 @@ function classification(n){
     if(transient(n)||n.name==='br')return null;
     if(omitted(n)){
         let kind=c.includes('note-button')?'note':c.includes('spectral-attachment')?'attachment':
-            c.includes('image-button-reveal')?'image-control':n.name;
+            c.includes('image-button-reveal')?'image-control':c.includes('spectral-typed-link')&&n.name==='button'?'typed-link':n.name;
         return {kind,category:'annotation',atomic:true};
     }
     if(c.some(x=>['kd-src','spectral-source'].includes(x)))return {kind:'source-container',category:'structure',atomic:false};
@@ -260,8 +261,8 @@ function metadataFromHtml(html){
         return m.format==='spectralweb-vscode-html'&&m.version===1&&typeof m.plainText==='string'?m.plainText:null;
     }catch{return null;}
 }
-function inspectEditorHtml(html,{sourceText,sourceByteHash,sourceOrigin}={}){
-    const fragment=extractEditorInnerHtml(html);
+function inspectEditorHtml(html,{sourceText,sourceByteHash,sourceOrigin,reviewFragment}={}){
+    const fragment=reviewFragment??extractEditorInnerHtml(html);
     const metadata=metadataFromHtml(html),warnings=[];
     // A supplied source file is the authority; metadata can be stale. If no
     // source file was supplied, declared metadata is not byte-level evidence.
@@ -333,6 +334,7 @@ function inspectEditorHtml(html,{sourceText,sourceByteHash,sourceOrigin}={}){
                 const own=n.type==='comment'?n.raw:n.open+n.close;
                 const semantic=atomic?canonicalSubtree(n):[n.name,canonicalAttributes(n)];
                 const styledExplanation=type.kind==='svg'?recognizeStyledExplanation(rawHtml,id):null;
+                const typedLink=type.kind==='typed-link'?recognizeTypedLink(rawHtml,id):null;
                 const anchor=scoreAnchor(n,parentId);
                 const mediaContext=['svg','img','audio'].includes(type.kind)?inspectMediaContext(n.attrs,rawHtml,id,{currentSourceTextSha256,currentSourceTextWithoutLeadingBomSha256,
                     source:sourceText,starts:currentRawStarts,anchor,sourceProjectionVerified:base.projectionVerified&&currentSourceTextSha256!==null}):null;
@@ -348,7 +350,7 @@ function inspectEditorHtml(html,{sourceText,sourceByteHash,sourceOrigin}={}){
                     semanticHash:jsonHash(semantic),rawHash:hash(atomic?rawHtml:own),subtreeHash:hash(rawHtml),
                     bytes:Buffer.byteLength(rawHtml),notePreview:notePreview(n,type.kind),
                     rawHashScope:atomic?'subtree':'own-tags',editorRange:{start:n.start,end:n.end,unit:'utf16-code-unit'},
-                    attributeSummary:summarizeAttributes(n),...(styledExplanation?{styledExplanation}:{}),...(noteContext?{noteContext}:{}),...(mediaContext?{mediaContext}:{})});
+                    attributeSummary:summarizeAttributes(n),...(styledExplanation?{styledExplanation}:{}),...(typedLink?{typedLink:{format:typedLink.format,id:typedLink.id,label:typedLink.label,target:typedLink.target,passive:typedLink.passive}}:{}),...(noteContext?{noteContext}:{}),...(mediaContext?{mediaContext}:{})});
             }
             if(!type?.atomic)for(const ch of n.children||[])walk(ch,id||parentId);
         }
@@ -365,7 +367,7 @@ function inspectEditorHtml(html,{sourceText,sourceByteHash,sourceOrigin}={}){
 }
 function itemView(a){
     return {ordinal:a.ordinal,id:a.id,kind:a.kind,category:a.category,semanticHash:a.semanticHash,rawHash:a.rawHash,subtreeHash:a.subtreeHash,rawHashScope:a.rawHashScope,editorRange:a.editorRange,
-        attributeSummary:a.attributeSummary,bytes:a.bytes,notePreview:a.notePreview,...(a.styledExplanation?{styledExplanation:a.styledExplanation}:{}),...(a.noteContext?{noteContext:a.noteContext}:{}),...(a.mediaContext?{mediaContext:a.mediaContext}:{}),anchor:{line:a.anchor.line,column:a.anchor.column,endLine:a.anchor.endLine,
+        attributeSummary:a.attributeSummary,bytes:a.bytes,notePreview:a.notePreview,...(a.styledExplanation?{styledExplanation:a.styledExplanation}:{}),...(a.typedLink?{typedLink:a.typedLink}:{}),...(a.noteContext?{noteContext:a.noteContext}:{}),...(a.mediaContext?{mediaContext:a.mediaContext}:{}),anchor:{line:a.anchor.line,column:a.anchor.column,endLine:a.anchor.endLine,
         endColumn:a.anchor.endColumn,lineText:a.anchor.lineText,parentId:a.anchor.parentId,projectionUnit:a.anchor.projectionUnit,
         sourceStartRange:a.anchor.sourceStartRange,sourceEndRange:a.anchor.sourceEndRange,sourceMappingUnique:a.anchor.sourceMappingUnique,
         sourceUnit:a.anchor.sourceUnit,sourceStartLocation:a.anchor.sourceStartLocation,sourceEndLocation:a.anchor.sourceEndLocation,

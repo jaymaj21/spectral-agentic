@@ -576,6 +576,19 @@ async function run() {
                 const tabsCopy=copySelection(),tabTemplate=document.createElement('template');tabTemplate.innerHTML=tabsCopy.getData('text/html');
                 if(tabsCopy.getData('text/plain')!=='\tlet x=1;  \n\t\tend'||tabTemplate.content.firstChild.textContent!=='\tlet x=1;  '||
                     tabTemplate.content.lastChild.textContent!=='\t\tend'||!tabTemplate.content.firstChild.getAttribute('style')?.includes('white-space: pre-wrap'))throw Error('Standalone rich indentation changed in clipboard');
+                // Whole-document copy uses the same two flavors, restores the original backward selection.
+                {
+                    const execOriginal=document.execCommand;let wholeData;
+                    document.execCommand=function(command){if(command!=='copy')return execOriginal.call(document,command);wholeData=new DataTransfer();editor.dispatchEvent(new ClipboardEvent('copy',{clipboardData:wholeData,bubbles:true,cancelable:true}));return true;};
+                    try{
+                        const originalNode=editor.firstChild;selection.setBaseAndExtent(originalNode,3,originalNode,1);
+                        if(!copyEditorToClipboard()||wholeData.getData('text/plain')!=='\tlet x=1;  \n\t\tend'||!wholeData.getData('text/html').includes('white-space: pre-wrap')||
+                            selection.anchorNode!==originalNode||selection.anchorOffset!==3||selection.focusNode!==originalNode||selection.focusOffset!==1)throw Error('Whole Spectral copy lost exact source or selection');
+                    }finally{document.execCommand=execOriginal;}
+                    const note=document.createElement('button');note.className='note-button';note.setAttribute('data-message','bm90ZQ==');note.textContent='temporary';
+                    hydrateEditorControls(note,true);
+                    if(note.textContent!=='N'||note.getAttribute('data-message')!=='bm90ZQ=='||typeof note.onclick!=='function')throw Error('Self hydration of newly pasted note failed');
+                }
                 const tabOriginal=editor.innerHTML;
                 if(sanitizeHtml()!=='refused'||editor.innerHTML!==tabOriginal)throw Error('Standalone Normalize HTML rewrote literal source tabs');
                 editor.innerHTML='alpha\nbeta<svg xmlns="http://www.w3.org/2000/svg"><text>Safe diagram</text></svg>tail';
@@ -589,6 +602,86 @@ async function run() {
                     !attachedBefore.every((n,i)=>editor.querySelectorAll('.spectral-attachment')[i]===n&&n.outerHTML===attachedRaw[i]))
                     throw Error('Standalone automatic span cleanup changed protected attachment identity');
 
+
+                // Exercise standalone actual DOM selection and deferred native file-picking callbacks.
+                {
+                    const clickOriginal=HTMLInputElement.prototype.click,readerOriginal=window.FileReader;
+                    let mediaPicker,mediaReader;
+                    HTMLInputElement.prototype.click=function(){if(this.type==='file')mediaPicker=this;else clickOriginal.call(this);};
+                    window.FileReader=class{constructor(){mediaReader=this;}readAsText(){}readAsDataURL(){}};
+                    const pickMedia=file=>{Object.defineProperty(mediaPicker,'files',{configurable:true,value:[file]});mediaPicker.dispatchEvent(new Event('change'));};
+                    const completeMedia=value=>{mediaReader.result=value;mediaReader.onload();};
+                    try{
+                        editor.innerHTML='source text';selection.setBaseAndExtent(editor.firstChild,0,editor.firstChild,6);saveEditorRange();
+                        if(!insertDownloadLinkAtSavedRange())throw Error('Standalone attachment picker not opened');
+                        pickMedia({name:'proof.pdf',type:'application/pdf'});
+                        selection.collapse(editor.firstChild,1);saveEditorRange();
+                        completeMedia('data:application/pdf;base64,YQ==');
+                        const attached=editor.querySelector('a.spectral-attachment');
+                        if(!attached||attached.textContent!=='source'||attached.download!=='proof.pdf'||standaloneExactProjection(editor)!=='source text')throw Error('Standalone source-neutral attachment lost original selection or code');
+                        editor.innerHTML='same bytes';selection.collapse(editor.firstChild,4);saveEditorRange();
+                        if(!insertSvg())throw Error('Standalone SVG picker not opened');pickMedia({name:'stale.svg',type:'image/svg+xml'});
+                        editor.firstChild.data='different';editor.firstChild.data='same bytes';
+                        completeMedia('<svg xmlns="http://www.w3.org/2000/svg"><text>stale</text></svg>');
+                        if(editor.innerHTML!=='same bytes')throw Error('Standalone stale SVG after reverted DOM mutation changed source');
+                        selection.collapse(editor.firstChild,4);saveEditorRange();
+                        if(!insertSvg())throw Error('Standalone second SVG picker not opened');pickMedia({name:'safe.svg',type:'image/svg+xml'});
+                        completeMedia('<svg xmlns="http://www.w3.org/2000/svg"><text>safe</text></svg>');
+                        if(!editor.querySelector('svg')||standaloneExactProjection(editor)!=='same bytes')throw Error('Standalone exact SVG insertion failed source projection');
+                    }finally{HTMLInputElement.prototype.click=clickOriginal;window.FileReader=readerOriginal;}
+                }
+
+                // Actual DOM guarded recording with local permission/recorder stubs only (no hardware).
+                {
+                    const mediaDescriptor=Object.getOwnPropertyDescriptor(navigator,'mediaDevices'),recorderOriginal=window.MediaRecorder,readerOriginal=window.FileReader,confirmOriginal=window.confirm;
+                    let recorder,reader,stopped=0;
+                    const stream={getTracks:()=>[{stop(){stopped++;}}],getAudioTracks:()=>[{}]};
+                    Object.defineProperty(navigator,'mediaDevices',{configurable:true,value:{getUserMedia:()=>Promise.resolve(stream)}});
+                    window.MediaRecorder=class{constructor(){recorder=this;this.state='inactive';this.mimeType='audio/webm';}start(){this.state='recording';}stop(){this.state='inactive';this.onstop();}};
+                    window.FileReader=class{constructor(){reader=this;}readAsDataURL(){}};
+                    window.confirm=()=>true;
+                    try{
+                        editor.innerHTML='audio source';selection.collapse(editor.firstChild,5);saveEditorRange();
+                        if(!startRecording())throw Error('Standalone guarded audio could not start');await Promise.resolve();await Promise.resolve();
+                        selection.collapse(editor.firstChild,1);saveEditorRange();
+                        recorder.ondataavailable({data:new Blob(['local test'])});stopRecording();
+                        if(stopped!==1||!reader)throw Error('Standalone microphone tracks not stopped before read');
+                        reader.result='data:audio/webm;base64,YQ==';reader.onload();
+                        if(!editor.querySelector('audio')||standaloneExactProjection(editor)!=='audio source')throw Error('Standalone guarded audio changed source');
+                        editor.innerHTML='stale recording';selection.collapse(editor.firstChild,3);saveEditorRange();
+                        if(!startRecording())throw Error('Standalone second guarded audio could not start');await Promise.resolve();await Promise.resolve();
+                        recorder.ondataavailable({data:new Blob(['retained test'])});
+                        editor.firstChild.data='changed';editor.firstChild.data='stale recording';stopRecording();
+                        if(stopped!==2||editor.innerHTML!=='stale recording'||!standaloneRecordingRecovery?.blob.size)throw Error('Standalone stale audio not retained safely');
+                        if(!discardStandaloneRecordingRecovery())throw Error('Standalone recovery did not clear after explicit confirmation');
+                    }finally{
+                        if(mediaDescriptor)Object.defineProperty(navigator,'mediaDevices',mediaDescriptor);else delete navigator.mediaDevices;
+                        window.MediaRecorder=recorderOriginal;window.FileReader=readerOriginal;window.confirm=confirmOriginal;
+                    }
+                }
+
+                // Actual DOM multiple-cursor and line-wise clipboard guards, with local clipboard stubs.
+                {
+                    const desc=Object.getOwnPropertyDescriptor(navigator,'clipboard');let resolveText,readCount=0;
+                    const mock={read:async()=>{readCount++;return [];},readText:async()=>'<x>&\t \r\n'};
+                    Object.defineProperty(navigator,'clipboard',{configurable:true,value:mock});
+                    const makeCursor=(node,offset)=>{const r=document.createRange();r.setStart(node,offset);r.collapse(true);return {range:r,span:null};};
+                    try{
+                        editor.innerHTML='a<br>b';cursors=[makeCursor(editor.firstChild,1),makeCursor(editor.lastChild,1)];
+                        if(!await pasteHtmlAtCursors()||standaloneExactProjection(editor)!=='a<x>&\t \n\nb<x>&\t \n')throw Error('Standalone multi-cursor plain source corrupted');
+                        clearCursorSpans();cursors=[];editor.innerHTML='abcd';
+                        cursors=[makeCursor(editor.firstChild,1),makeCursor(editor.firstChild,3)];mock.readText=async()=>'<>';
+                        if(!await pasteHtmlAtCursors()||standaloneExactProjection(editor)!=='a<>bc<>d')throw Error('Standalone same-node multi-cursor positions changed');
+                        clearCursorSpans();cursors=[];editor.innerHTML='same source';cursors=[makeCursor(editor.firstChild,4)];
+                        mock.readText=()=>new Promise(resolve=>{resolveText=resolve;});const pending=pasteHtmlAtCursors();await Promise.resolve();await Promise.resolve();
+                        editor.firstChild.data='changed';editor.firstChild.data='same source';resolveText('bad');
+                        if(await pending||standaloneExactProjection(editor)!=='same source')throw Error('Standalone stale multi-cursor clipboard altered source');
+                        clearCursorSpans();cursors=[];editor.innerHTML='  a<br><br>b  ';selection.collapse(editor.firstChild,1);saveEditorRange();mock.readText=async()=>'<A>\n B&';
+                        if(!await pasteSegmentsAcrossLines()||standaloneExactProjection(editor)!=='  a <A>\n B&\nb  ')throw Error('Standalone logical line paste corrupted source/empty line');
+                        editor.innerHTML='x<svg xmlns="http://www.w3.org/2000/svg"><text>label</text></svg>';selection.collapse(editor.firstChild,1);saveEditorRange();
+                        const before=readCount,rich=editor.innerHTML;if(await pasteSegmentsAtLineStarts()||readCount!==before||editor.innerHTML!==rich)throw Error('Standalone line paste would flatten rich editor');
+                    }finally{if(desc)Object.defineProperty(navigator,'clipboard',desc);else delete navigator.clipboard;cursors=[];}
+                }
 
                 // Save through the actual local download path and reopen through the file chooser.
                 editor.setAttribute('style', 'width: 720px; font-family: Consolas; font-size: 20px; white-space: pre;');
@@ -681,6 +774,37 @@ async function run() {
                     File.prototype.text=originalText;
                     editor.innerHTML=metadataBeforeRace;
                     hydrateEditorControls(editor);
+                }
+                // Actual native browser exact UTF-8 source transaction,
+                // including BOM/CRLF and a source-neutral note.
+                const exactRaw='\ufeff  const owl = "🦉";  \r\nlast;',exactBytes=new TextEncoder().encode(exactRaw);
+                const originalConfirm=window.confirm,originalCreateUrl=URL.createObjectURL,originalClick=HTMLAnchorElement.prototype.click;
+                try{
+                    window.confirm=()=>true;
+                    const ok=await selectStandaloneExactSource(new File([exactBytes],'exact.js',{type:'text/plain'}),'open');
+                    if(!ok||standaloneExactProjection(editor)!==SpectralStandaloneSourceAuthority.normalizeEol(exactRaw))
+                        throw Error('Standalone exact source did not preserve logical source');
+                    const note=document.createElement('button');note.className='note-button';note.textContent='N';editor.appendChild(note);
+                    let blob=null;URL.createObjectURL=b=>{blob=b;return 'blob:test';};HTMLAnchorElement.prototype.click=function(){};
+                    verifiedStandaloneSourceDownload();
+                    if(!blob||new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await blob.arrayBuffer())!==exactRaw)
+                        throw Error('Standalone annotation-only source download did not preserve exact bytes');
+                    blob=null;verifiedStandaloneCompanionDownload();
+                    if(!blob)throw Error('Exact bound companion download unavailable');
+                    const companionText=await blob.text(),parsed=new DOMParser().parseFromString(companionText,'text/html');
+                    const metadata=JSON.parse(parsed.querySelector('#spectralweb-metadata').textContent);
+                    if(metadata.plainText!==exactRaw||metadata.sourceFileName!=='exact.js'||!parsed.querySelector('#editor .note-button')||editor.getAttribute('data-source-file')==='exact.js')
+                        throw Error('Standalone exact companion did not preserve source and rich metadata without changing live editor');
+                    editor.firstChild.data=editor.firstChild.data.replace('owl','hawk');blob=null;
+                    verifiedStandaloneSourceDownload();
+                    const dialog=Array.from(document.querySelectorAll('dialog')).find(n=>n.open&&n.textContent.includes('Review changed source'));
+                    const button=Array.from(dialog?.querySelectorAll('button')??[]).find(n=>n.textContent==='Download this verified source');
+                    if(!button||blob)throw Error('Changed source was not explicitly gated');
+                    button.click();
+                    if(!blob||new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await blob.arrayBuffer())!==exactRaw.replace('owl','hawk'))
+                        throw Error('Standalone confirmed source download did not preserve exact intended bytes');
+                }finally{
+                    window.confirm=originalConfirm;URL.createObjectURL=originalCreateUrl;HTMLAnchorElement.prototype.click=originalClick;
                 }
                 output.textContent = 'PASS: standalone companion, note, caret, escaped quote matching, outer-brace navigation, Gemini LaTeX, SVG hyperlinks, and '
                     + before.length + ' SVGs retain their sizes and positions across two saves and reopens';

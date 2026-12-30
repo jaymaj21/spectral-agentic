@@ -135,9 +135,10 @@ async function main(){
            name.startsWith('explicit inline WAV grant') ||
            name.startsWith('explicit staged media grant') ||
            name.startsWith('explicit larger staged WAV grant') ||
-           name.startsWith('actual provider separately granted Save'))selected.push([name,fn]);
+           name.startsWith('actual provider separately granted Save') ||
+           name.startsWith('separate locally granted passive-reference TCP session'))selected.push([name,fn]);
     });
-    assert.equal(selected.length,8);
+    assert.equal(selected.length,9);
     process.env.SPECTRAL_TEST_TCL_CLIENT='1';
     try{for(const [name,fn] of selected){await fn();console.log('Tcl CLI actual adapter: '+name);}}
     finally{delete process.env.SPECTRAL_TEST_TCL_CLIENT;}

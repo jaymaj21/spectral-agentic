@@ -51,6 +51,18 @@
     <div class="toolbar">
         <input type="file" id="fileLoader" multiple title="Open one or more files ...">
         <details class="toolbar-menu">
+            <summary title="Exact UTF-8 source file workflow">Source file</summary>
+            <div class="toolbar-menu-panel">
+                <button type="button" id="openExactSource">Open exact source</button>
+                <button type="button" id="bindExactSource">Bind source to current rich view</button>
+                <button type="button" id="downloadExactSource" disabled>Download verified source</button>
+                <button type="button" id="downloadExactCompanion" disabled>Download verified companion HTML</button>
+                <button type="button" id="downloadSourceRecovery">Download previous rich recovery</button>
+                <span id="exactSourceStatus" role="status">No exact source bound.</span>
+            </div>
+        </details>
+        <input type="file" id="exactSourceLoader" hidden>
+        <details class="toolbar-menu">
             <summary title="Search options">Options</summary>
             <div class="toolbar-menu-panel">
                 <label><input type="checkbox" id="showSearchResults" title="Show listing of search results"> Show search results</label>
@@ -1212,10 +1224,11 @@ function getLegacyNoteMessageFromOnclick(btn) {
     }
 }
 
-function hydrateEditorControls(root = document.getElementById('editor')) {
+function hydrateEditorControls(root = document.getElementById('editor'), includeSelf=false) {
     if (!root) return;
+    const select=selector=>[...(includeSelf&&root.matches?.(selector)?[root]:[]),...root.querySelectorAll(selector)];
 
-    root.querySelectorAll('button[onclick*="showText"]').forEach(btn => {
+    select('button[onclick*="showText"]').forEach(btn => {
         const encodedMessage = getLegacyNoteMessageFromOnclick(btn);
         if (encodedMessage == null) return;
 
@@ -1225,7 +1238,7 @@ function hydrateEditorControls(root = document.getElementById('editor')) {
         btn.onclick = noteButtonClickHandler;
     });
 
-    root.querySelectorAll('button.note-button, .note-button').forEach(btn => {
+    select('button.note-button, .note-button').forEach(btn => {
         btn.textContent = 'N';
         if (!btn.hasAttribute('data-message')) {
             btn.setAttribute('data-message', '');
@@ -1234,7 +1247,7 @@ function hydrateEditorControls(root = document.getElementById('editor')) {
         btn.onclick = noteButtonClickHandler;
     });
 
-    root.querySelectorAll('a[onclick]').forEach(anchor => {
+    select('a[onclick]').forEach(anchor => {
         const onclick = anchor.getAttribute('onclick') || '';
         const match = onclick.match(/selectText\(['"]([^'"]+)['"]\)/);
         if (match) {
@@ -1242,7 +1255,7 @@ function hydrateEditorControls(root = document.getElementById('editor')) {
         }
     });
 
-    root.querySelectorAll('a[data-select-id]').forEach(anchor => {
+    select('a[data-select-id]').forEach(anchor => {
         const id = anchor.getAttribute('data-select-id');
         if (id) {
             anchor.setAttribute('href', '#' + id);
@@ -1255,7 +1268,7 @@ function hydrateEditorControls(root = document.getElementById('editor')) {
         }
     });
 
-    root.querySelectorAll('.image-button-reveal[data-imghtml]').forEach(btn => {
+    select('.image-button-reveal[data-imghtml]').forEach(btn => {
         btn.setAttribute('onclick', 'showImageFromButton(this)');
         btn.onclick = function() {
             showImageFromButton(btn);
@@ -1263,7 +1276,7 @@ function hydrateEditorControls(root = document.getElementById('editor')) {
     });
 
     if (typeof hydrateEmbeddedVideoSources === 'function') {
-        hydrateEmbeddedVideoSources(root);
+        hydrateEmbeddedVideoSources(root,includeSelf);
     }
 }
 
@@ -3010,8 +3023,303 @@ function selectText(containerid) {
 <div id="editor" class="editor" contenteditable="true">
 
 </div>
-<script src="https://sdk.amazonaws.com/js/aws-sdk-2.1485.0.min.js"></script>
 <script>
+// BEGIN GENERATED STANDALONE SOURCE CORE
+(function(global){'use strict';
+const projection={exports:{}};
+(function(module){
+'use strict';
+
+// The rich renderer has a legacy lossy projection (invisible characters,
+// CRLF, trailing whitespace, blank runs, trim). Attach origins to every
+// projected UTF-16 code unit so an edit cannot silently normalize unrelated
+// source. Preserve existing disk/document text unless a verified edit changes
+// that projection. No compiler-visible text comes from arbitrary HTML here.
+function projectSource(text) {
+    return text.replace(/[\u200B-\u200D\uFEFF\u00A0]/g, ' ')
+        .replace(/\r\n|\r/g, '\n')
+        .replace(/[ \t]+\n/g, '\n')
+        .replace(/\n{3,}/g, '\n\n').trim();
+}
+function projectionOrigins(raw) {
+    const tokens=[];
+    for(let i=0;i<raw.length;){
+        const start=i,c=raw[i++];
+        if(c==='\r'){
+            if(raw[i]==='\n')i++;
+            tokens.push({ch:'\n',start,end:i});
+        } else {
+            tokens.push({ch:/[\u200B-\u200D\uFEFF\u00A0]/.test(c)?' ':c,start,end:i});
+        }
+    }
+    const noTrail=[];
+    for(const t of tokens){
+        if(t.ch==='\n'){
+            while(noTrail.length&&/[ \t]/.test(noTrail.at(-1).ch))noTrail.pop();
+        }
+        noTrail.push(t);
+    }
+    const collapsed=[];
+    for(let i=0;i<noTrail.length;){
+        if(noTrail[i].ch!=='\n'){collapsed.push(noTrail[i++]);continue;}
+        let j=i+1;
+        while(j<noTrail.length&&noTrail[j].ch==='\n')j++;
+        collapsed.push(noTrail[i]);
+        if(j-i>1)collapsed.push(noTrail[j-1]);
+        i=j;
+    }
+    let a=0,b=collapsed.length;
+    while(a<b&&/\s/.test(collapsed[a].ch))a++;
+    while(b>a&&/\s/.test(collapsed[b-1].ch))b--;
+    const result=collapsed.slice(a,b);
+    if(result.map(t=>t.ch).join('')!==projectSource(raw))throw Error('Source projection origin mismatch');
+    return result;
+}
+
+// Myers edit script, limited by edit distance and total trace work; match
+// unchanged characters rather than replacing the middle of the entire file.
+// Trim common ends first, which is important for very large documents.
+function editHunks(oldText,newText,maxDistance=512,maxWork=4000000) {
+    // Treat supplementary Unicode scalars as indivisible diff units.
+    // Otherwise independently edited high and low surrogates can
+    // appear disjoint and silently synthesize a third valid codepoint.
+    // Keep the external coordinate contract in UTF-16 units.
+    const scalar=/[\uD800-\uDBFF][\uDC00-\uDFFF]/.test(oldText)||/[\uD800-\uDBFF][\uDC00-\uDFFF]/.test(newText);
+    const A=scalar?Array.from(oldText):oldText,B=scalar?Array.from(newText):newText;
+    let offsets=null;
+    if(scalar){offsets=new Uint32Array(A.length+1);for(let i=0;i<A.length;i++)offsets[i+1]=offsets[i]+A[i].length;}
+    const finish=hunks=>{
+        if(scalar)hunks=hunks.map(h=>({start:offsets[h.start],end:offsets[h.end],text:h.text}));
+        let replay='',cursor=0;
+        for(const h of hunks){replay+=oldText.slice(cursor,h.start)+h.text;cursor=h.end;}
+        if(replay+oldText.slice(cursor)!==newText)throw Error('Source projection diff replay mismatch');
+        return hunks;
+    };
+    let first=0,tail=0;
+    while(first<A.length&&first<B.length&&A[first]===B[first])first++;
+    while(tail<A.length-first&&tail<B.length-first&&A[A.length-1-tail]===B[B.length-1-tail])tail++;
+    const a=A.slice(first,A.length-tail),b=B.slice(first,B.length-tail);
+    if(!a.length||!b.length)return finish(a.length||b.length?[{start:first,end:first+a.length,text:scalar?b.join(''):b}]:[]);
+    let v=new Map([[1,0]]),trace=[],work=0,found=false;
+    for(let d=0;d<=Math.min(a.length+b.length,maxDistance);d++){
+        trace.push(new Map(v));
+        for(let k=-d;k<=d;k+=2){
+            if(++work>maxWork)return null;
+            let x=k===-d||(k!==d&&(v.get(k-1)??-Infinity)<(v.get(k+1)??-Infinity))
+                ? v.get(k+1) : v.get(k-1)+1;
+            let y=x-k;
+            while(x<a.length&&y<b.length&&a[x]===b[y]){x++;y++;if(++work>maxWork)return null;}
+            v.set(k,x);
+            if(x>=a.length&&y>=b.length){found=true;break;}
+        }
+        if(found)break;
+    }
+    if(!found)return null;
+    let x=a.length,y=b.length;
+    const operations=[];
+    for(let d=trace.length-1;d>=0;d--){
+        const prev=trace[d],k=x-y;
+        const pk=k===-d||(k!==d&&(prev.get(k-1)??-Infinity)<(prev.get(k+1)??-Infinity))?k+1:k-1;
+        const px=prev.get(pk)??0,py=px-pk;
+        while(x>px&&y>py){operations.push(['=',a[--x]]);y--;}
+        if(d){
+            if(x===px)operations.push(['+',b[--y]]);
+            else operations.push(['-',a[--x]]);
+        }
+    }
+    operations.reverse();
+    const hunks=[];let pos=first,h=null;
+    for(const [op,ch] of operations){
+        if(op==='='){if(h){hunks.push(h);h=null;}pos++;}
+        else {
+            if(!h)h={start:pos,end:pos,text:''};
+            if(op==='-'){pos++;h.end++;}
+            else h.text+=ch;
+        }
+    }
+    if(h)hunks.push(h);
+    // Convert scalar ranges, then independently replay exact UTF-16.
+    return finish(hunks);
+}
+
+function reconcileSourceEdit(raw,edited,preferredEol) {
+    const old=projectSource(raw);
+    if(edited===raw||edited===old)return {text:raw,hunks:[]};
+    if(projectSource(edited)!==edited)throw Error('Rich edit is not a valid renderer source projection');
+    const eol=preferredEol || (raw.includes('\r\n')?'\r\n':raw.includes('\r')&&!raw.includes('\n')?'\r':'\n');
+    // Uniform ordinary LF/CRLF source is injective under this projection.
+    // Large replacements are safe here without allocating a diff trace.
+    if(raw===old.replace(/\n/g,eol))return {text:edited.replace(/\n/g,eol),hunks:null};
+    if(raw.length>2000000)throw Error('Source projection with hidden formatting is too large for safe rich editing; use the plain-text view');
+    const tokens=projectionOrigins(raw);
+    if(!tokens.length)throw Error('Source consists of hidden whitespace; edit it in the plain-text view');
+    const hunks=editHunks(old,edited);
+    if(hunks===null)throw Error('Rich edit too large to preserve hidden source formatting safely; use the plain-text view');
+    const patches=[];
+    for(const h of hunks){
+        const inserted=h.text.replace(/\n/g,eol);
+        if(h.start===h.end){
+            const left=h.start?tokens[h.start-1].end:0;
+            const right=h.start<tokens.length?tokens[h.start].start:raw.length;
+            // Keep outer hidden whitespace attached to its original line.
+            // When prepending/appending complete lines, previously hidden
+            // whitespace may become visible in the renderer. Account for
+            // that material without duplicating it or moving indentation.
+            if(h.start===0&&right>0&&h.text.includes('\n')){
+                const exposed=projectSource('x'+raw.slice(0,right)+'y').slice(1,-1);
+                const alternatives=[{start:0,end:0,text:inserted}];
+                if(exposed&&h.text.endsWith(exposed))alternatives.push({
+                    start:0,end:0,text:h.text.slice(0,-exposed.length).replace(/\n/g,eol)
+                });
+                patches.push(alternatives);
+            }else if(h.start===tokens.length&&right>left&&h.text.includes('\n')){
+                const exposed=projectSource('x'+raw.slice(left)+'y').slice(1,-1);
+                const alternatives=[{start:right,end:right,text:inserted}];
+                if(exposed&&h.text.startsWith(exposed))alternatives.push({
+                    start:right,end:right,text:h.text.slice(exposed.length).replace(/\n/g,eol)
+                });
+                patches.push(alternatives);
+            }else{
+                // For an interior invisible gap choose a side only if the
+                // resulting projected text proves it.
+                const candidates=h.start===0?[right]:h.start===tokens.length?[left]:left===right?[left]:[left,right];
+                patches.push(candidates.map(p=>({start:p,end:p,text:inserted})));
+            }
+        }else{
+            const first=tokens[h.start],last=tokens[h.end-1];
+            if((h.start===0&&first.start>0||h.end===tokens.length&&last.end<raw.length)&&
+                (old.slice(h.start,h.end).includes('\n')||h.text.includes('\n')))
+                throw Error('Rich edit crosses a trimmed source boundary; use the plain-text view');
+            // A deletion/replacement crossing data hidden by the legacy
+            // projection is ambiguous. Refuse rather than erase the hidden
+            // data (e.g. whitespace inside a string or a collapsed line).
+            for(let i=h.start;i<h.end;i++){
+                const t=tokens[i],actual=raw.slice(t.start,t.end);
+                if(actual!==t.ch&&!(t.ch==='\n'&&/^(?:\r\n|\r)$/.test(actual)))
+                    throw Error('Rich edit crosses a source character hidden by rendering; use the plain-text view');
+                if(i>h.start&&tokens[i-1].end!==t.start)
+                    throw Error('Rich edit crosses hidden source whitespace; use the plain-text view');
+            }
+            patches.push([{start:first.start,end:last.end,text:inserted}]);
+        }
+    }
+    // Bounded proof search over insertions adjacent to omitted whitespace.
+    // Reject ties, not arbitrary selections. Typical edits use one candidate.
+    let combinations=1;
+    for(const p of patches){combinations*=p.length;if(combinations>64)throw Error('Too many ambiguous whitespace boundaries; use the plain-text view');}
+    if(combinations*Math.max(raw.length,edited.length)>16000000)throw Error('Source projection verification exceeds safe work budget; use the plain-text view');
+    const valid=new Set();
+    function verify(i,at,text){
+        if(i===patches.length){
+            const candidate=text+raw.slice(at);
+            if(projectSource(candidate)===edited)valid.add(candidate);
+            return;
+        }
+        for(const p of patches[i])if(p.start>=at)verify(i+1,p.end,text+raw.slice(at,p.start)+p.text);
+    }
+    // Avoid deep recursion for large numbers of independent edits.
+    if(patches.length>512)throw Error('Too many independent source changes; use the plain-text view');
+    verify(0,0,'');
+    if(valid.size!==1)throw Error('Rich edit cannot be mapped uniquely without changing hidden source formatting; use the plain-text view');
+    return {text:valid.values().next().value,hunks};
+}
+module.exports={projectSource,projectionOrigins,editHunks,reconcileSourceEdit};
+
+})(projection);
+const authority={exports:{}};
+(function(module,require){
+'use strict';
+// Pure proof for a future standalone native/browser source mode. No file IO,
+// DOM mutation, download, metadata or runtime capability here. The caller
+// must certify exact raw DOM projection and bind this to its current epoch.
+const {editHunks}=require('./sourceProjection');
+const MAX_BYTES=2*1024*1024;
+const normalizeEol=s=>s.replace(/\r\n|\r/g,'\n');
+const scalar=s=>typeof s==='string'&&Array.from(s).every(c=>!(c.codePointAt(0)>=0xd800&&c.codePointAt(0)<=0xdfff));
+const bytesEqual=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
+function sourceModel(bytes,observedRaw){
+    if(!ArrayBuffer.isView(bytes)||bytes.BYTES_PER_ELEMENT!==1||bytes.byteLength>MAX_BYTES)
+        throw Error('Source proof requires bounded exact UTF-8 bytes.');
+    const baseline=new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength).slice(),
+        encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
+    const raw=decoder.decode(baseline);
+    if(!bytesEqual(encoder.encode(raw),baseline))throw Error('Source UTF-8 bytes do not round-trip.');
+    if(raw.includes('\0'))throw Error('NUL cannot be round-tripped through an HTML companion.');
+    const logical=normalizeEol(raw);
+    if(observedRaw!==logical)throw Error('Standalone renderer does not preserve exact logical source.');
+    // Raw UTF-16 offsets for all normalized code units; CRLF remains one
+    // indivisible logical newline and Unicode hunk boundaries are scalar.
+    const offsets=[0],eols=new Set();
+    for(let i=0;i<raw.length;){
+        const c=raw[i++];
+        if(c==='\r'){
+            if(raw[i]==='\n'){i++;eols.add('\r\n');}
+            else eols.add('\r');
+        }else if(c==='\n')eols.add('\n');
+        offsets.push(i);
+    }
+    if(offsets.length!==logical.length+1)throw Error('Invalid logical source origin map.');
+    function preview(next,{allowCodeEdit=false}={}){
+        if(!scalar(next)||next.includes('\0')||next.includes('\r')||next.length>MAX_BYTES)throw Error('Invalid logical editor source.');
+        if(next===logical)return {status:'original-bytes',bytes:baseline.slice(),logical};
+        if(allowCodeEdit!==true)throw Error('Compiler-visible source changed; require explicit local source review.');
+        const hunks=editHunks(logical,next);
+        if(hunks===null)throw Error('Source edit exceeds safe mapping budget.');
+        let at=0,candidate='';
+        const insertEol=eols.size===1?[...eols][0]:'\n';
+        for(const h of hunks){
+            if(eols.size>1&&(/\n/.test(logical.slice(h.start,h.end))||/\n/.test(h.text)))
+                throw Error('Mixed line endings with line changes require explicit plain-source review.');
+            if(h.start<at||h.end<h.start||h.end>logical.length)throw Error('Invalid source hunk.');
+            candidate+=raw.slice(offsets[at],offsets[h.start])+h.text.replace(/\n/g,insertEol);
+            at=h.end;
+        }
+        candidate+=raw.slice(offsets[at]);
+        if(normalizeEol(candidate)!==next)throw Error('Source mapping does not reproduce exact logical edit.');
+        const result=encoder.encode(candidate);
+        if(result.length>MAX_BYTES||decoder.decode(result)!==candidate)throw Error('Edited source does not round-trip as bounded UTF-8.');
+        return {status:'explicit-source-preview',bytes:result,logical:next};
+    }
+    return Object.freeze({logical,preview});
+}
+// Detached construction with explicit BRs and literal text nodes. No HTML
+// parse, active markup, implicit block wrapper or synthetic trailing LF.
+function makeSourceFragment(document,logical){
+    if(!scalar(logical)||logical.includes('\0')||logical.includes('\r')||logical.length>MAX_BYTES)
+        throw Error('Invalid exact logical source.');
+    const fragment=document.createDocumentFragment(),lines=logical.split('\n');
+    // Bound DOM allocation independently of text-byte size.
+    if(lines.length>50000)throw Error('Source exceeds standalone line budget.');
+    for(let i=0;i<lines.length;i++){
+        if(i)fragment.appendChild(document.createElement('br'));
+        if(lines[i])fragment.appendChild(document.createTextNode(lines[i]));
+    }
+    return fragment;
+}
+// An explicitly bound, unchanged exact source can accompany the rich tree
+// in a VS Code-compatible read-only envelope. One framing LF before and
+// after the fragment is delimiter, not material source whitespace.
+// No path authority, scripts or hidden source edits are introduced.
+function buildBoundCompanion({opening,fragment,raw,logicalProjection,name,styles=[]}){
+    if(typeof name!=='string'||name.length<1||name.length>255||name==='.'||name==='..'||/[\\/\u0000-\u001f]/.test(name))throw Error('Invalid bound companion source name.');
+    if(!scalar(raw)||raw.includes('\0')||new TextEncoder().encode(raw).length>MAX_BYTES||normalizeEol(raw)!==logicalProjection)throw Error('Companion requires unchanged exact bound source.');
+    if(typeof opening!=='string'||!/^<div\b[^>]*>$/i.test(opening)||! /\sid="editor"/.test(opening)||! /\sdata-source-file="/.test(opening)||typeof fragment!=='string'||new TextEncoder().encode(fragment).length>8*1024*1024)
+        throw Error('Invalid exact editor boundary.');
+    const editorMarkup=opening+fragment;
+    if([...editorMarkup.matchAll(/\sid\s*=\s*["']editor["']/gi)].length!==1||/\sid\s*=\s*["']spectralweb-metadata["']/i.test(editorMarkup)||/<(?:script|iframe|object|embed|form|base)\b/i.test(fragment))
+        throw Error('Unsupported active or ambiguous editor markup; use ordinary rich HTML export.');
+    if(!Array.isArray(styles)||styles.length>8||styles.some(x=>typeof x!=='string'||/<\/style/i.test(x)||/\sid\s*=\s*["'](?:editor|spectralweb-metadata)["']/i.test(x))||styles.reduce((n,x)=>n+x.length,0)>262144)
+        throw Error('Companion styles exceed the isolated preview budget.');
+    const data=JSON.stringify({format:'spectralweb-vscode-html',version:1,sourceFileName:name,plainText:raw}).replace(/[<>&\u2028\u2029]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
+    const csp="default-src 'none'; script-src 'none'; connect-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src data:; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'";
+    return '<!DOCTYPE html>\n<html><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="'+csp+'">'+styles.map(x=>'<style>'+x+'</style>').join('\n')+'</head><body>\n'+opening+'\n'+fragment+'\n</div>\n<script id="spectralweb-metadata" type="application/json">'+data+'</'+'script>\n</body></html>\n';
+}
+module.exports={sourceModel,normalizeEol,makeSourceFragment,buildBoundCompanion};
+
+})(authority,function(name){if(name==='./sourceProjection')return projection.exports;throw Error('Unknown fixed source dependency');});
+global.SpectralStandaloneSourceAuthority=Object.freeze(authority.exports);
+})(globalThis);
+// END GENERATED STANDALONE SOURCE CORE
         const isMac = /Mac/i.test(navigator.platform);
 		
 ///// Text input popup
@@ -3729,6 +4037,7 @@ function getEditorHTML() {
             const htmlContent = prompt("Paste HTML content here:");
             if (htmlContent !== null) {
                 document.getElementById('editor').innerHTML = htmlContent;
+                clearStandaloneSourceBinding();
             }
         }
         function applyHighlightAndFont(color, whiteIsTransparent=true, highlighterId = null)
@@ -4474,10 +4783,171 @@ function standaloneFileLoadCurrent(snapshot) {
             r.startOffset===snapshot.startOffset&&r.endOffset===snapshot.endOffset));
 }
 
+// Deliberate standalone exact-source mode. The rich HTML document and
+// exact source authority remain separate; no disk write or network call.
+let standaloneSourceBinding=null,standaloneSourceLoadBusy=false;
+function exactSourceStatus(message){
+    const label=document.getElementById('exactSourceStatus');
+    if(label)label.textContent=message;
+    const button=document.getElementById('downloadExactSource');
+    if(button)button.disabled=!standaloneSourceBinding;
+    const companion=document.getElementById('downloadExactCompanion');
+    if(companion)companion.disabled=!standaloneSourceBinding;
+    setStatus(message);
+}
+function clearStandaloneSourceBinding(){
+    standaloneSourceBinding=null;
+    const label=document.getElementById('exactSourceStatus');
+    const button=document.getElementById('downloadExactSource');
+    if(label)label.textContent='No exact source bound.';
+    if(button)button.disabled=true;
+    const companion=document.getElementById('downloadExactCompanion');
+    if(companion)companion.disabled=true;
+}
+function standaloneExactProjection(root){
+    const clone=root.cloneNode(true);
+    stripSourceExcludedNodes(clone);
+    return SpectralStandaloneSourceAuthority.normalizeEol(sourceClipboardTreeText(clone));
+}
+function exactSourceFileName(name){
+    return typeof name==='string'&&name.length>0&&name.length<=255&&name!=='.'&&name!=='..'&&!/[\\/\u0000-\u001f]/.test(name);
+}
+async function selectStandaloneExactSource(file,mode){
+    if(standaloneSourceLoadBusy||fileLoadInProgress){setStatus('Another local file read is in progress; retry.');return false;}
+    if(!file||!exactSourceFileName(file.name)||!Number.isSafeInteger(file.size)||file.size<0||file.size>2*1024*1024||
+        !['open','bind'].includes(mode))throw Error('Select one bounded local UTF-8 source file.');
+    const editor=document.getElementById('editor'),snapshot=captureStandaloneFileLoad(editor,null);
+    standaloneSourceLoadBusy=true;
+    try{
+        const bytes=new Uint8Array(await file.arrayBuffer());
+        if(bytes.length!==file.size)throw Error('Selected source byte count changed.');
+        const raw=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes),logical=SpectralStandaloneSourceAuthority.normalizeEol(raw);
+        const fragment=mode==='open'?SpectralStandaloneSourceAuthority.makeSourceFragment(document,logical):null;
+        const model=SpectralStandaloneSourceAuthority.sourceModel(bytes,standaloneExactProjection(fragment??editor));
+        if(!standaloneFileLoadCurrent(snapshot))throw Error('Editor changed during source read; nothing replaced or bound.');
+        if(mode==='open'){
+            // Keep the current editor untouched unless the local operator
+            // explicitly chooses replacement. Binding is nondestructive.
+            if(editor.innerHTML&&!window.confirm('Replace the current editor with the selected exact source? Export unsaved rich work first. One previous rich draft is retained in memory until the next replacement or page reload.'))return false;
+            if(!standaloneFileLoadCurrent(snapshot))throw Error('Editor changed before source open.');
+            // Preserve original live nodes for rollback before clearing
+            // style/history/binding. Certify the actual native result.
+            const priorNodes=Array.from(editor.childNodes),priorDraft=editor.cloneNode(true);
+            stripStandaloneTransientMarkers(priorDraft);
+            let priorSource=null;
+            if(standaloneSourceBinding?.editor===editor&&standaloneSourceBinding.documentName===currentFileName){
+                const old=standaloneSourceBinding,decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
+                priorSource={name:old.name,originalUtf8:decoder.decode(old.model.preview(old.model.logical).bytes),candidateVerified:false};
+                try{
+                    const candidate=old.model.preview(standaloneExactProjection(editor),{allowCodeEdit:true});
+                    priorSource.candidateUtf8=decoder.decode(candidate.bytes);priorSource.candidateVerified=true;
+                }catch{/* Keep previous rich and exact original separately; no invented candidate. */}
+            }
+            try{
+                editor.replaceChildren(fragment);
+                if(standaloneExactProjection(editor)!==model.logical)throw Error('Live source projection does not match selected bytes.');
+            }catch(error){editor.replaceChildren(...priorNodes);throw error;}
+            if(snapshot.html||priorSource)recoveryExactSourceDraft={html:priorDraft.innerHTML,name:currentFileName,style:snapshot.style,css:snapshot.css,...(priorSource?{source:priorSource}:{})};
+            removeImportedEditorCss();editor.removeAttribute('style');cursors=[];lineNumbersShown=false;
+            undoStack=[];redoStack=[];currentFileName=file.name;
+            const point=document.createRange();point.selectNodeContents(editor);point.collapse(true);
+            savedEditorRange=point.cloneRange();const sel=window.getSelection();sel.removeAllRanges();sel.addRange(point);
+        }
+        if(standaloneExactProjection(editor)!==model.logical)throw Error('Live source projection does not match selected bytes.');
+        standaloneSourceBinding={editor,model,name:file.name,documentName:currentFileName};
+        exactSourceStatus('Exact UTF-8 source bound: '+file.name+'. Annotation-only export preserves original bytes.');
+        return true;
+    } finally {standaloneSourceLoadBusy=false;}
+}
+let recoveryExactSourceDraft=null;
+function downloadPreviousExactSourceDraft(){
+    const draft=recoveryExactSourceDraft;
+    if(!draft){setStatus('No previous exact-source opening recovery is retained.');return;}
+    // Return a local inert text recovery archive, not a new editor binding
+    // or executable HTML page. The old HTML is preserved as string data.
+    requestExactSourceDownload(new Blob([JSON.stringify(draft,null,2)],{type:'application/json'}),'spectral-previous-rich-recovery.json');
+}
+function requestExactSourceDownload(blob,name){
+    const link=document.createElement('a'),url=URL.createObjectURL(blob);
+    link.href=url;link.download=name;
+    try{document.body.appendChild(link);link.click();}
+    finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+    setStatus('Download requested: '+name+'.');
+}
+function verifiedStandaloneSourceDownload(){
+    const binding=standaloneSourceBinding,editor=document.getElementById('editor');
+    if(!binding||binding.editor!==editor||binding.documentName!==currentFileName)throw Error('Exact source is not bound to this current document.');
+    const observed=standaloneExactProjection(editor),snapshot=captureStandaloneFileLoad(editor,null);
+    const candidate=binding.model.preview(observed,{allowCodeEdit:true});
+    function emit(){
+        if(standaloneSourceBinding!==binding||!standaloneFileLoadCurrent(snapshot)||standaloneExactProjection(editor)!==observed)
+            throw Error('Editor changed since source preview; retry without downloading.');
+        const rechecked=binding.model.preview(observed,{allowCodeEdit:true});
+        if(rechecked.bytes.length!==candidate.bytes.length||!rechecked.bytes.every((b,i)=>b===candidate.bytes[i]))
+            throw Error('Exact source bytes changed since preview.');
+        requestExactSourceDownload(new Blob([rechecked.bytes],{type:'application/octet-stream'}),binding.name);
+    }
+    if(candidate.status==='original-bytes'){emit();return;}
+    // Changed compiler-visible source is separate from annotation-only
+    // export; deliberate local inspection and confirmation required.
+    const d=document.createElement('dialog');
+    if(typeof d.showModal!=='function')throw Error('Changed source needs a browser with local source review dialog.');
+    const text=(tag,value)=>{const n=document.createElement(tag);n.textContent=value;return n;};
+    d.append(text('h2','Review changed source before download'),text('p','Exact computed UTF-8 bytes: '+candidate.bytes.length+'. The browser may normalise line endings in this displayed text; the downloaded bytes are independently verified.'));
+    const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
+    const original=binding.model.preview(binding.model.logical);
+    for(const [label,bytes] of [['Original source',original.bytes],['Proposed source download',candidate.bytes]]){
+        const preview=document.createElement('textarea');preview.readOnly=true;preview.rows=12;preview.cols=80;
+        preview.value=decoder.decode(bytes);preview.setAttribute('aria-label',label);
+        d.append(text('p',label),preview);
+    }
+    const done=text('button','Download this verified source'),cancel=text('button','Cancel');
+    done.type=cancel.type='button';d.append(done,cancel);
+    done.addEventListener('click',()=>{try{emit();}catch(error){exactSourceStatus(error.message);}finally{d.close();}});
+    cancel.addEventListener('click',()=>d.close());d.addEventListener('close',()=>d.remove());
+    document.body.appendChild(d);d.showModal();
+}
+function verifiedStandaloneCompanionDownload(){
+    const binding=standaloneSourceBinding,editor=document.getElementById('editor');
+    if(!binding||binding.editor!==editor||binding.documentName!==currentFileName)throw Error('Exact source is not bound to this current document.');
+    const snapshot=captureStandaloneFileLoad(editor,null),observed=standaloneExactProjection(editor);
+    // Deliberately do NOT authorize a code edit by exporting HTML. A
+    // changed source must first be reviewed, downloaded and rebound.
+    const original=binding.model.preview(observed);
+    if(original.status!=='original-bytes')throw Error('Download reviewed source and rebind before exporting the exact companion.');
+    const clone=editor.cloneNode(true);
+    stripStandaloneTransientMarkers(clone);
+    materializeEmbeddedVideoSources(clone);
+    clone.setAttribute('data-source-file',binding.name);
+    clone.setAttribute('data-spectral-standalone','true');
+    const logical=standaloneExactProjection(clone);
+    if(logical!==binding.model.logical)throw Error('Companion clone changes exact logical source.');
+    const fragment=clone.innerHTML,outer=clone.outerHTML;
+    const start=outer.length-fragment.length-6;
+    if(start<1||outer.slice(start,-6)!==fragment||!outer.endsWith('</div>'))throw Error('Cannot verify serialized editor boundary.');
+    const styles=[document.querySelector('#inline-style'),document.querySelector('#'+IMPORTED_EDITOR_CSS_STYLE_ID)].filter(Boolean).map(n=>n.textContent??'');
+    const raw=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(original.bytes);
+    const companion=SpectralStandaloneSourceAuthority.buildBoundCompanion({opening:outer.slice(0,start),fragment,raw,logicalProjection:logical,name:binding.name,styles});
+    if(standaloneSourceBinding!==binding||!standaloneFileLoadCurrent(snapshot)||standaloneExactProjection(editor)!==observed)throw Error('Editor changed before companion download; retry.');
+    requestExactSourceDownload(new Blob([companion],{type:'text/html;charset=utf-8'}),binding.name+'.html');
+}
+function setupStandaloneExactSource(){
+    const input=document.getElementById('exactSourceLoader');
+    let mode='open';
+    for(const [id,kind] of [['openExactSource','open'],['bindExactSource','bind']])
+        document.getElementById(id).addEventListener('click',()=>{if(!standaloneSourceLoadBusy){mode=kind;input.click();}});
+    input.addEventListener('change',async()=>{const file=input.files?.[0],selected=mode;input.value='';if(!file)return;
+        try{await selectStandaloneExactSource(file,selected);}catch(error){exactSourceStatus(error.message);}});
+    document.getElementById('downloadExactSource').addEventListener('click',()=>{try{verifiedStandaloneSourceDownload();}catch(error){exactSourceStatus(error.message);}});
+    document.getElementById('downloadExactCompanion').addEventListener('click',()=>{try{verifiedStandaloneCompanionDownload();}catch(error){exactSourceStatus(error.message);}});
+    document.getElementById('downloadSourceRecovery').addEventListener('click',()=>{try{downloadPreviousExactSourceDraft();}catch(error){exactSourceStatus(error.message);}});
+}
+setupStandaloneExactSource();
+
 document.getElementById('fileLoader').addEventListener('change', async function(event) {
     const input = event.target;
     const files = Array.from(input.files || []);
-    if (!files.length || fileLoadInProgress) return;
+    if (!files.length || fileLoadInProgress || standaloneSourceLoadBusy) return;
 
     const editor = document.getElementById('editor');
     const svgOnly = files.every(isSvgFile);
@@ -4558,6 +5028,7 @@ document.getElementById('fileLoader').addEventListener('change', async function(
         } else {
             // Opening documents replaces the editor, combining this batch in order.
             editor.replaceChildren(fragment);
+            clearStandaloneSourceBinding();
             if (loaded.length === 1 && loaded[0].doc) {
                 const source = loaded[0].doc.getElementById('editor');
                 if (source.hasAttribute('style')) editor.setAttribute('style', source.getAttribute('style'));
@@ -5993,8 +6464,9 @@ function dataUrlToBlob(dataURL) {
     return new Blob([bytes], { type: mimeType });
 }
 
-function hydrateEmbeddedVideoSources(root = document) {
-    root.querySelectorAll('video[src^="data:video/"]').forEach(video => {
+function hydrateEmbeddedVideoSources(root = document, includeSelf=false) {
+    const selector='video[src^="data:video/"]';
+    [...(includeSelf&&root.matches?.(selector)?[root]:[]),...root.querySelectorAll(selector)].forEach(video => {
         const dataURL = normalizeVideoDataUrl(video.getAttribute('src'));
         const blob = dataUrlToBlob(dataURL);
         if (!blob || blob.size === 0) return;
@@ -8026,230 +8498,152 @@ function closeCmdHelp() {
     showTools();
 }
 
-//// Audio recording ///
-
-let mediaRecorder;
-let audioChunks = [];
-
-function startRecording() {
-    navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
-        mediaRecorder = new MediaRecorder(stream);
-
-        mediaRecorder.ondataavailable = e => {
-            if (e.data.size > 0) {
-                audioChunks.push(e.data);
+//// Local guarded audio and video recording ////
+let standaloneRecordingOwner=null,standaloneRecordingRecovery=null;
+function showStopRecordingButton(stopFunctionName='stopRecording',label='⏹️ Stop'){
+    const popup=document.getElementById('stopRecordingPopup'),btn=document.getElementById('stopBtn'),recovery=document.getElementById('standaloneRecordingRecovery');
+    if(btn){btn.hidden=false;btn.textContent=label;btn.setAttribute('onclick',stopFunctionName==='stopVideoRecording'?'stopVideoRecording()':'stopRecording()');}
+    if(recovery)recovery.hidden=true;
+    if(popup)popup.style.display='block';
+}
+function hideStopRecordingButton(){
+    const popup=document.getElementById('stopRecordingPopup'),btn=document.getElementById('stopBtn'),recovery=document.getElementById('standaloneRecordingRecovery');
+    if(btn)btn.hidden=true;
+    if(recovery)recovery.hidden=!standaloneRecordingRecovery;
+    if(popup)popup.style.display=standaloneRecordingRecovery?'block':'none';
+}
+function stopStandaloneTracks(stream){
+    try{for(const track of stream?.getTracks()||[]){try{track.stop();}catch(_){}}}catch(_){}
+}
+function clearStandaloneRecordingOwner(owner){
+    if(owner.stopTimer)clearTimeout(owner.stopTimer);
+    stopStandaloneTracks(owner.stream);owner.stream=null;
+    standaloneDeferredActions.cancel(owner.context.token);
+    if(standaloneRecordingOwner===owner){standaloneRecordingOwner=null;hideStopRecordingButton();}
+}
+function retainStandaloneRecording(owner,blob,reason){
+    if(standaloneRecordingOwner!==owner)return;
+    if(blob?.size){
+        const type=(blob.type||'').split(';')[0],suffix=type==='audio/ogg'?'ogg':type==='audio/mp4'?'m4a':type==='video/mp4'?'mp4':type.endsWith('/webm')?'webm':'bin';
+        standaloneRecordingRecovery={blob,name:'spectral-recovered-'+owner.kind+'.'+suffix,reason};
+        const message=document.getElementById('standaloneRecordingRecoveryMessage');if(message)message.textContent=reason+' Recording retained in this window. Download before closing.';
+    }
+    clearStandaloneRecordingOwner(owner);
+    setStatus(blob?.size?reason+' Recording retained for local download.':'No recording data was produced.');
+}
+function downloadStandaloneRecordingRecovery(){
+    const recovery=standaloneRecordingRecovery;if(!recovery){setStatus('No recording recovery is retained.');return false;}
+    try{requestExactSourceDownload(recovery.blob,recovery.name);return true;}catch(error){setStatus('Download could not start; recording retained: '+error.message);return false;}
+}
+function discardStandaloneRecordingRecovery(){
+    if(!standaloneRecordingRecovery)return false;
+    if(!confirm('Discard the retained recording? Make sure you have downloaded it first.'))return false;
+    standaloneRecordingRecovery=null;hideStopRecordingButton();setStatus('Retained recording cleared.');return true;
+}
+function getSupportedVideoMimeType(preferredMimeType=''){
+    if(preferredMimeType)return preferredMimeType;
+    const types=['video/webm;codecs=vp8,opus','video/webm;codecs=vp9,opus','video/webm;codecs=opus','video/webm','video/mp4'];
+    if(typeof MediaRecorder==='undefined'||!MediaRecorder.isTypeSupported)return '';
+    return types.find(type=>MediaRecorder.isTypeSupported(type))||'';
+}
+function finishStandaloneRecording(owner){
+    if(standaloneRecordingOwner!==owner||owner.finished)return;
+    owner.finished=true;if(owner.stopTimer)clearTimeout(owner.stopTimer);
+    // Do not leave camera/microphone tracks live while local data is read.
+    stopStandaloneTracks(owner.stream);owner.stream=null;
+    const type=owner.recorder?.mimeType||owner.mime||(owner.kind==='video'?'video/webm':'audio/webm');
+    const blob=new Blob(owner.chunks,{type});owner.chunks=[];
+    if(!blob.size){clearStandaloneRecordingOwner(owner);setStatus('No recording data was produced.');return;}
+    if(owner.error){retainStandaloneRecording(owner,blob,'Recorder did not complete normally; partial data may be recoverable.');return;}
+    let current=false;try{current=standaloneDeferredActions.valid(owner.context.token)&&standaloneMediaCurrent(owner.context);}catch(_){}
+    if(!current){retainStandaloneRecording(owner,blob,'Original editor or insertion point changed; no recording inserted.');return;}
+    owner.phase='reading';
+    showStopRecordingButton(owner.kind==='video'?'stopVideoRecording':'stopRecording','Retain recording instead');
+    owner.blob=blob;
+    const reader=new FileReader();owner.reader=reader;
+    reader.onload=()=>{
+        if(standaloneRecordingOwner!==owner)return;
+        let range=null,objectURL=null;
+        try{
+            range=claimStandaloneMediaAction(owner.context);
+            if(!range){retainStandaloneRecording(owner,blob,'Original editor or insertion point changed; no recording inserted.');return;}
+            if(typeof reader.result!=='string'||!reader.result.startsWith('data:'))throw Error('Recording encoding unavailable.');
+            const node=document.createElement(owner.kind);
+            node.controls=true;
+            if(owner.kind==='video'){
+                const dataURL=normalizeVideoDataUrl(reader.result);objectURL=URL.createObjectURL(blob);
+                node.src=objectURL;node.preload='metadata';node.muted=false;node.volume=1;
+                node.setAttribute('data-spectral-video-src',dataURL);node.setAttribute('data-spectral-video-type',type);
+                node.setAttribute('data-spectral-audio-tracks',String(owner.audioTrackCount));
+                node.setAttribute('style','max-width: 100%; width: 360px; height: auto; display: inline-block; background: #000;');
+            }else{
+                node.src=reader.result;node.setAttribute('style','width: 24px; height: 15px; background: #aafba2;');
             }
-        };
-
-        mediaRecorder.onstop = () => {
-            const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
-
-            const reader = new FileReader();
-            reader.onloadend = () => {
-                const dataURL = reader.result;
-
-                const audio = document.createElement('audio');
-                audio.controls = true;
-                audio.src = dataURL;
-                audio.setAttribute("style", "width: 24px; height: 15px; background: #aafba2; background-color: #aafba2; foreground: #aafba2; ");
-
-                insertNodeAtCursor(audio); // Insert into editor
-
-                audioChunks = [];
-                hideStopRecordingButton();
-            };
-
-            reader.readAsDataURL(audioBlob); // Converts blob to base64 data URL
-        };
-
-        mediaRecorder.start();
-        showStopRecordingButton('stopRecording', '⏹️ Stop');
-        
-    }).catch(err => {
-        alert("Microphone access denied or unavailable.");
-        console.error(err);
-    });
-}
-
-function showStopRecordingButton(stopFunctionName = 'stopRecording', label = '⏹️ Stop') {
-    const popup = document.getElementById('stopRecordingPopup');
-    const stopBtn = document.getElementById('stopBtn');
-    if (stopBtn) {
-        stopBtn.textContent = label;
-        stopBtn.setAttribute('onclick', stopFunctionName + '()');
-    }
-    popup.style.display = 'block';
-}
-function hideStopRecordingButton() {
-    const popup = document.getElementById('stopRecordingPopup');
-    popup.style.display = 'none';
-}
-function stopRecording() {
-    if (mediaRecorder && mediaRecorder.state !== 'inactive') {
-        mediaRecorder.stop();
-    }
-}
-
-function insertNodeAtCursor(node) {
-    const editor = document.getElementById('editor');
-    const range = savedEditorRange;
-
-    if (!range || !editor.contains(range.commonAncestorContainer)) {
-        alert("No valid insertion point found. Please place the cursor inside the editor before opening the popup.");
-        return;
-    }
-
-    giveNewSpectralMediaId(node, editor);
-    range.collapse(false);
-    range.insertNode(node);
-}
-
-/// End of Audio recording
-
-//// Video recording ///
-
-let videoMediaRecorder;
-let videoChunks = [];
-let videoStream = null;
-let videoRecordingStartedAt = 0;
-
-function getSupportedVideoMimeType(preferredMimeType = '') {
-    if (preferredMimeType) return preferredMimeType;
-
-    const types = [
-        'video/webm;codecs=vp8,opus',
-        'video/webm;codecs=vp9,opus',
-        'video/webm;codecs=opus',
-        'video/webm',
-        'video/mp4'
-    ];
-
-    if (typeof MediaRecorder === 'undefined' || !MediaRecorder.isTypeSupported) {
-        return '';
-    }
-
-    return types.find(type => MediaRecorder.isTypeSupported(type)) || '';
-}
-
-function startVideoRecording(options = {}) {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        alert("Camera recording is not supported by this browser or page context.");
-        return;
-    }
-
-    const constraints = options.constraints || {
-        video: true,
-        audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true
-        }
+            giveNewSpectralMediaId(node,owner.context.snapshot.editor);insertStandaloneImportedMedia(node,range,owner.context);
+            clearStandaloneRecordingOwner(owner);
+            if(owner.kind==='video'){try{node.load();}catch(_){}}
+            setStatus(owner.kind+' recording inserted ('+Math.round(blob.size/1024)+' KB).');
+        }catch(error){if(objectURL)URL.revokeObjectURL(objectURL);retainStandaloneRecording(owner,blob,'Recording not inserted: '+error.message);}
     };
-
-    navigator.mediaDevices.getUserMedia(constraints).then(stream => {
-        videoStream = stream;
-        videoChunks = [];
-        videoRecordingStartedAt = Date.now();
-        const audioTrackCount = stream.getAudioTracks().length;
-        const videoTrackCount = stream.getVideoTracks().length;
-
-        const requestedMimeType = options.mimeType || '';
-        const selectedMimeType = requestedMimeType || getSupportedVideoMimeType();
-        const mimeType = selectedMimeType && MediaRecorder.isTypeSupported(selectedMimeType) ? selectedMimeType : '';
-        const recorderOptions = mimeType ? { mimeType } : undefined;
-        videoMediaRecorder = new MediaRecorder(stream, recorderOptions);
-
-        videoMediaRecorder.ondataavailable = e => {
-            if (e.data.size > 0) {
-                videoChunks.push(e.data);
-                setStatus(`Video chunk received: ${Math.round(e.data.size / 1024)} KB.`);
-            }
-        };
-
-        videoMediaRecorder.onerror = e => {
-            console.error('Video recorder error:', e.error || e);
-            setStatus("Video recorder error: " + ((e.error && e.error.message) || e.type || e));
-        };
-
-        videoMediaRecorder.onstop = () => {
-            const recordedType = videoMediaRecorder.mimeType || mimeType || 'video/webm';
-            const videoBlob = new Blob(videoChunks, { type: recordedType });
-            const persistedVideoBlob = new Blob(videoChunks, { type: getDataUrlSafeVideoMimeType(recordedType) });
-            const elapsedSeconds = Math.max(0, Math.round((Date.now() - videoRecordingStartedAt) / 1000));
-
-            if (videoBlob.size === 0) {
-                videoChunks = [];
-                stopVideoStreamTracks();
-                hideStopRecordingButton();
-                setStatus(`Video recording produced no data after ${elapsedSeconds}s. Recorder MIME was '${recordedType || 'browser default'}'.`);
-                return;
-            }
-
-            const reader = new FileReader();
-            reader.onloadend = () => {
-                const dataURL = normalizeVideoDataUrl(reader.result);
-                const objectURL = URL.createObjectURL(videoBlob);
-                const video = document.createElement('video');
-                video.controls = true;
-                video.preload = 'metadata';
-                video.muted = false;
-                video.volume = 1;
-                video.src = objectURL;
-                video.setAttribute('data-spectral-video-src', dataURL);
-                video.setAttribute('data-spectral-video-type', recordedType);
-                video.setAttribute('data-spectral-audio-tracks', String(audioTrackCount));
-                video.setAttribute('style', 'max-width: 100%; width: 360px; height: auto; display: inline-block; background: #000;');
-                video.addEventListener('loadedmetadata', () => {
-                    const duration = Number.isFinite(video.duration) ? `${Math.round(video.duration)}s` : 'unknown duration';
-                    setStatus(`Video metadata loaded (${duration}).`);
-                }, { once: true });
-                video.addEventListener('error', () => setStatus('Inserted video failed to load: ' + (video.error ? video.error.code : 'unknown error')), { once: true });
-
-                insertNodeAtCursor(video);
-                video.load();
-
-                videoChunks = [];
-                stopVideoStreamTracks();
-                hideStopRecordingButton();
-                setStatus(`Video recording inserted (${Math.round(videoBlob.size / 1024)} KB, ${elapsedSeconds}s).`);
-            };
-
-            reader.readAsDataURL(persistedVideoBlob);
-        };
-
-        // Timeslicing makes browsers flush data while recording instead of only at stop.
-        videoMediaRecorder.start(1000);
-        showStopRecordingButton('stopVideoRecording', '⏹️ Stop Video');
-        setStatus(`Video recording started. Tracks: ${videoTrackCount} video, ${audioTrackCount} audio. Recorder MIME: '${videoMediaRecorder.mimeType || 'browser default'}'.`);
-    }).catch(err => {
-        alert("Camera/microphone access denied or unavailable.");
-        console.error(err);
-        stopVideoStreamTracks();
-    });
+    reader.onerror=reader.onabort=()=>retainStandaloneRecording(owner,blob,'Recording encoding did not complete.');
+    try{reader.readAsDataURL(owner.kind==='video'?new Blob([blob],{type:getDataUrlSafeVideoMimeType(type)}):blob);}
+    catch(_){retainStandaloneRecording(owner,blob,'Recording encoding could not start.');}
 }
-
-function stopVideoStreamTracks() {
-    if (videoStream) {
-        videoStream.getTracks().forEach(track => track.stop());
-        videoStream = null;
-    }
-}
-
-function stopVideoRecording() {
-    if (videoMediaRecorder && videoMediaRecorder.state !== 'inactive') {
-        try {
-            videoMediaRecorder.requestData();
-        } catch (err) {
-            console.warn('Could not request final video data chunk:', err);
+function stopStandaloneRecording(kind){
+    const owner=standaloneRecordingOwner;if(!owner||owner.kind!==kind)return;
+    if(owner.phase==='permission'){clearStandaloneRecordingOwner(owner);setStatus('Recording cancelled.');return;}
+    if(owner.phase==='reading'){retainStandaloneRecording(owner,owner.blob,'Insertion cancelled by user.');try{owner.reader?.abort();}catch(_){}return;}
+    if(owner.phase!=='recording')return;
+    owner.phase='stopping';
+    // Bounded fallback if the browser never delivers the final stop
+    // callback: release every track and retain whatever data arrived.
+    owner.stopTimer=setTimeout(()=>{if(standaloneRecordingOwner===owner&&!owner.finished){owner.error=true;finishStandaloneRecording(owner);}},5000);
+    try{
+        if(owner.recorder.state!=='inactive'){
+            if(kind==='video'){try{owner.recorder.requestData();}catch(_){}}
+            owner.recorder.stop();
         }
-        videoMediaRecorder.stop();
-    } else {
-        stopVideoStreamTracks();
-        hideStopRecordingButton();
-    }
+        // An already inactive recorder may still have queued data/stop events.
+    }catch(_){owner.error=true;finishStandaloneRecording(owner);}
 }
-
-/// End of Video recording
+function startStandaloneRecording(kind,options={}){
+    if(standaloneRecordingRecovery){hideStopRecordingButton();setStatus('Download and clear the retained recording before starting another.');return false;}
+    if(standaloneRecordingOwner){setStatus('A recording or permission request is already in progress.');return false;}
+    if(!navigator.mediaDevices?.getUserMedia||typeof MediaRecorder==='undefined'){setStatus('Recording is not supported by this browser or page.');return false;}
+    let context;try{context=captureStandaloneMediaAction(kind+' recording',getCurrentEditorRangeOrSaved());}
+    catch(error){setStatus('Recording not started: '+error.message);return false;}
+    const owner={kind,context,phase:'permission',stream:null,recorder:null,chunks:[],finished:false,error:false,stopTimer:null,mime:'',audioTrackCount:0};
+    standaloneRecordingOwner=owner;
+    const stopName=kind==='video'?'stopVideoRecording':'stopRecording';
+    showStopRecordingButton(stopName,'Cancel permission request');
+    setStatus('Requesting permission for '+kind+' recording.');
+    const constraints=kind==='audio'?{audio:true}:(options.constraints||{video:true,audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+    let request;try{request=navigator.mediaDevices.getUserMedia(constraints);}catch(error){clearStandaloneRecordingOwner(owner);setStatus('Recording permission unavailable: '+error.message);return false;}
+    Promise.resolve(request).then(stream=>{
+        if(standaloneRecordingOwner!==owner){stopStandaloneTracks(stream);return;}
+        owner.stream=stream;
+        if(!standaloneDeferredActions.valid(context.token)||!standaloneMediaCurrent(context)){clearStandaloneRecordingOwner(owner);setStatus('Editor changed while recording permission was pending; no recording started.');return;}
+        const picked=kind==='video'?getSupportedVideoMimeType(options.mimeType||''):'';
+        owner.mime=picked&&MediaRecorder.isTypeSupported?.(picked)?picked:'';
+        owner.audioTrackCount=stream.getAudioTracks?.().length||0;
+        owner.recorder=new MediaRecorder(stream,owner.mime?{mimeType:owner.mime}:undefined);
+        owner.recorder.ondataavailable=e=>{if(standaloneRecordingOwner===owner&&!owner.finished&&e.data?.size)owner.chunks.push(e.data);};
+        owner.recorder.onstop=()=>finishStandaloneRecording(owner);
+        owner.recorder.onerror=()=>{if(standaloneRecordingOwner!==owner||owner.finished)return;owner.error=true;if(owner.phase==='recording')stopStandaloneRecording(kind);else if(owner.phase!=='stopping')finishStandaloneRecording(owner);};
+        owner.phase='recording';
+        if(kind==='video')owner.recorder.start(1000);else owner.recorder.start();
+        showStopRecordingButton(stopName,kind==='video'?'⏹️ Stop Video':'⏹️ Stop Audio');
+        setStatus(kind+' recording started.');
+    }).catch(error=>{
+        if(standaloneRecordingOwner===owner){clearStandaloneRecordingOwner(owner);setStatus('Recording not started: '+error.message);}
+    });
+    return true;
+}
+function startRecording(){return startStandaloneRecording('audio');}
+function stopRecording(){return stopStandaloneRecording('audio');}
+function startVideoRecording(options={}){return startStandaloneRecording('video',options);}
+function stopVideoRecording(){return stopStandaloneRecording('video');}
+/// End of guarded recording
 document.getElementById('editorBgColor').addEventListener('input', function(event) {
     const editor = document.getElementById('editor');
     editor.style.backgroundColor = event.target.value;
@@ -8649,18 +9043,46 @@ function extractTextWithNewlines(container) {
 
 
 
-document.getElementById('editor').addEventListener('paste', function (event) {
-    // Allow native paste; recognise new nodes without relabeling existing
-    // notes on ordinary edits, reopen, or history restoration.
-    const root = document.getElementById('editor');
-    const previousNotes = new Set(spectralNoteNodes(root));
-    const previousMedia = new Set(spectralMediaNodes(root));
-    setTimeout(() => {
-        refreshInsertedSpectralNotes(root, root, previousNotes);
-        identifyInsertedSpectralMedia(root, root, previousMedia);
-        hydrateEditorControls(root);
-    }, 0);
-});
+// Native browser paste already performs its own authorized insertion.
+// Only hydrate newly pasted controls in the matching trusted input
+// event, not in a delayed callback that could touch another document.
+function installStandaloneNativePasteHydration(root){
+    let pending=null;
+    const controls='button[onclick*="showText"], .note-button, a[onclick], a[data-select-id], .image-button-reveal[data-imghtml], video[src^="data:video/"]';
+    root.addEventListener('paste',event=>{
+        if(pending)pending();
+        if(!event.isTrusted||event.defaultPrevented||root.isConnected===false)return;
+        const editor=root,filename=currentFileName,binding=standaloneSourceBinding,
+            previousNotes=new Set(spectralNoteNodes(root)),previousMedia=new Set(spectralMediaNodes(root)),previousControls=new Set(root.querySelectorAll(controls));
+        let timer=null;
+        const cleanup=()=>{
+            root.removeEventListener('input',input);
+            if(timer!==null)clearTimeout(timer);
+            if(pending===cleanup)pending=null;
+        };
+        const input=e=>{
+            cleanup();
+            if(!e.isTrusted||!['insertFromPaste','insertFromPasteAsQuotation'].includes(e.inputType)||
+                document.getElementById('editor')!==editor||editor.isConnected===false||currentFileName!==filename||
+                standaloneSourceBinding!==binding||!editor.contains(e.target))return;
+            try{
+            refreshInsertedSpectralNotes(editor,editor,previousNotes);
+            identifyInsertedSpectralMedia(editor,editor,previousMedia);
+            const created=new Set([...editor.querySelectorAll(controls)].filter(node=>!previousControls.has(node)));
+            for(const node of created){
+                let nested=false;
+                for(let parent=node.parentElement;parent&&parent!==editor;parent=parent.parentElement)if(created.has(parent)){nested=true;break;}
+                if(!nested&&editor.contains(node))hydrateEditorControls(node,true);
+            }
+            }catch(error){setStatus('Pasted content retained; some rich controls could not be initialized: '+error.message);}
+        };
+        pending=cleanup;root.addEventListener('input',input);
+        // A canceled/default-prevented paste may produce no input.
+        // This timer only removes the listener; it never mutates DOM.
+        timer=setTimeout(cleanup,0);
+    });
+}
+installStandaloneNativePasteHydration(document.getElementById('editor'));
 
 function protectSvgBlocksForStringProcessing(html) {
   const holder = document.createElement('template');
@@ -8713,16 +9135,63 @@ function postProcessForEmail(html) {
   return restoreSvgBlocksAfterStringProcessing(output, protectedHtml.svgBlocks);
 }
 
-function copyEditorToClipboard() {
-    const editor = document.getElementById('editor');
-    const range = document.createRange();
-    range.selectNodeContents(editor);
-
-    const selection = window.getSelection();
-    selection.removeAllRanges();
-    selection.addRange(range);
-
-    document.execCommand('copy');
+function copyEditorToClipboard(){
+    const editor=document.getElementById('editor'),selection=window.getSelection();
+    if(!editor||!selection)return false;
+    const all=document.createRange();all.selectNodeContents(editor);
+    let copy;
+    try{copy=prepareSourceClipboardCopy(all,editor,{presentation:true});}
+    catch(error){setStatus('Whole editor copy refused: '+error.message);return false;}
+    if(!copy){setStatus('No complete source or explanation to copy.');return false;}
+    const original=editor.innerHTML,active=document.activeElement,scroll=[editor.scrollLeft,editor.scrollTop,window.scrollX,window.scrollY];
+    const ranges=[];
+    for(let i=0;i<selection.rangeCount;i++){
+        const r=selection.getRangeAt(i);
+        ranges.push({range:r.cloneRange(),start:r.startContainer,end:r.endContainer,startOffset:r.startOffset,endOffset:r.endOffset});
+    }
+    const anchor=selection.anchorNode,focusNode=selection.focusNode,anchorOffset=selection.anchorOffset,focusOffset=selection.focusOffset;
+    let written=false,confirmed=false,stayedCurrent=true;
+    const capture=event=>{
+        event.preventDefault();event.stopImmediatePropagation();
+        if(!event.clipboardData||document.getElementById('editor')!==editor||editor.innerHTML!==original)return;
+        try{event.clipboardData.setData('text/html',copy.html);event.clipboardData.setData('text/plain',copy.plainText);written=true;}catch(_){}
+    };
+    document.addEventListener('copy',capture,true);
+    try{
+        selection.removeAllRanges();selection.addRange(all);
+        confirmed=document.execCommand('copy')&&written;
+    }catch(_){}
+    finally{
+        document.removeEventListener('copy',capture,true);
+        // Undo temporary select-all even on failure. Restore only exact
+        // still-connected original ranges; never clamp a stale position.
+        stayedCurrent=document.getElementById('editor')===editor&&editor.innerHTML===original;
+        if(stayedCurrent&&active?.isConnected&&document.activeElement!==active){try{active.focus({preventScroll:true});}catch(_){}}
+        stayedCurrent=stayedCurrent&&document.getElementById('editor')===editor&&editor.innerHTML===original;
+        if(stayedCurrent){
+            selection.removeAllRanges();
+            const valid=r=>r.start.isConnected!==false&&r.end.isConnected!==false&&r.range.startContainer===r.start&&
+                r.range.endContainer===r.end&&r.range.startOffset===r.startOffset&&r.range.endOffset===r.endOffset;
+            if(ranges.every(valid)){
+                try{
+                    if(ranges.length===1&&anchor&&focusNode&&typeof selection.setBaseAndExtent==='function')
+                        selection.setBaseAndExtent(anchor,anchorOffset,focusNode,focusOffset);
+                    else for(const r of ranges)selection.addRange(r.range);
+                }catch(_){selection.removeAllRanges();}
+            }
+            editor.scrollLeft=scroll[0];editor.scrollTop=scroll[1];
+            try{if(typeof window.scrollTo==='function')window.scrollTo(scroll[2],scroll[3]);}catch(_){}
+        }else if(selection.rangeCount===1){
+            // Another synchronous handler may have opened/replaced the
+            // document. Clear only our temporary selection, not a newer
+            // caret or focus established by that handler.
+            const live=selection.getRangeAt(0);
+            if(live===all||(live.startContainer===all.startContainer&&live.endContainer===all.endContainer&&
+                live.startOffset===all.startOffset&&live.endOffset===all.endOffset))selection.removeAllRanges();
+        }
+    }
+    setStatus(confirmed?(stayedCurrent?'Copied whole Spectral document (rich HTML and exact plain source).':'Copied earlier editor snapshot; newer editor left unchanged.'):'Whole editor copy not confirmed; use ordinary Ctrl+C or retry.');
+    return confirmed;
 }
 function setDefaultFont() {
   const font = document.getElementById("fontChooser").value;
@@ -8857,84 +9326,79 @@ function saveAWSConfig() {
 }
 
 
-function saveToS3(filename) {
-    if (!awsAccessKey || !awsSecretAccessKey || !awsRegion || !awsBucketName || !awsFolderName) {
-        alert("AWS S3 configuration is incomplete.");
-        return;
-    }
-
-    AWS.config.update({
-        accessKeyId: awsAccessKey,
-        secretAccessKey: awsSecretAccessKey,
-        region: awsRegion
-    });
-
-    const s3 = new AWS.S3({
-    region: awsRegion,
-    endpoint: `https://s3.${awsRegion}.amazonaws.com`, // Explicit regional endpoint
-    s3ForcePathStyle: false // Ensure virtual-hosted style
-    });
-
-    const editorContent = document.getElementById("editor").innerHTML;
-    const key = awsFolderName.replace(/\/?$/, '/') + filename;
-
-    const params = {
-        Bucket: awsBucketName,
-        Key: key,
-        Body: editorContent,
-        ContentType: 'text/html'
-    };
-
-    console.log("Saving to:", params.Key);
-    s3.putObject(params, function(err, data) {
-        if (err) {
-            console.error("S3 Save Error:", err);
-            setStatus("❌ Save to S3 failed: " + err.message);
-        } else {
-            console.log("✅ Save successful:", data);
-            setStatus("✅ Editor content saved to S3.");
-        }
-    });
+// Local/offline editor startup never contacts an SDK host. Existing
+// optional S3 service remains a deliberate local operator action.
+let explicitAwsSdk=null,explicitAwsPending=null;
+function loadAwsSdkForExplicitS3(){
+    if(explicitAwsSdk)return Promise.resolve(explicitAwsSdk);
+    if(explicitAwsPending)return explicitAwsPending;
+    if(!window.confirm('S3 requires downloading the AWS SDK from sdk.amazonaws.com. It runs in this editor and can access its content. Continue only if you want to use S3.'))return Promise.reject(new Error('S3 cancelled before network request.'));
+    explicitAwsPending=new Promise((resolve,reject)=>{
+        const script=document.createElement('script');
+        script.src='https://sdk.amazonaws.com/js/aws-sdk-2.1485.0.min.js';
+        let settled=false,timer=null;
+        const finish=(error,sdk)=>{
+            if(settled)return;settled=true;
+            if(timer!==null)clearTimeout(timer);
+            script.remove();
+            if(error){explicitAwsPending=null;reject(error);}
+            else {explicitAwsSdk=sdk;resolve(sdk);}
+        };
+        script.onload=()=>{
+            const sdk=window.AWS;
+            if(!sdk||typeof sdk.S3!=='function'||typeof sdk.config?.update!=='function')finish(new Error('AWS SDK did not initialise.'));
+            else finish(null,sdk);
+        };
+        script.onerror=()=>finish(new Error('AWS SDK could not be loaded; local editing is still available.'));
+        timer=setTimeout(()=>finish(new Error('AWS SDK load timed out.')),15000);
+        try{document.head.appendChild(script);}catch(error){finish(error);}
+    }).catch(error=>{explicitAwsPending=null;throw error;});
+    return explicitAwsPending;
 }
-
-
-
-function loadFromS3(filename) {
-    if (!awsAccessKey || !awsSecretAccessKey || !awsRegion || !awsBucketName || !awsFolderName) {
-        alert("AWS S3 configuration is incomplete.");
-        return;
-    }
-
-    AWS.config.update({
-        accessKeyId: awsAccessKey,
-        secretAccessKey: awsSecretAccessKey,
-        region: awsRegion
-    });
-
-    const s3 = new AWS.S3({
-    region: awsRegion,
-    endpoint: `https://s3.${awsRegion}.amazonaws.com`, // Explicit regional endpoint
-    s3ForcePathStyle: false // Ensure virtual-hosted style
-   });
-
-    const key = awsFolderName.replace(/\/?$/, '/') + filename;
-
-    const params = {
-        Bucket: awsBucketName,
-        Key: key
-    };
-
-    console.log("Loading from:", params.Key);
-    s3.getObject(params, function(err, data) {
-        if (err) {
-            console.error("S3 Load Error:", err);
-            setStatus("❌ Load from S3 failed: " + err.message);
-        } else {
-            const htmlContent = data.Body.toString('utf-8');
-            document.getElementById("editor").innerHTML = htmlContent;
-            setStatus("✅ Editor content loaded from S3.");
-        }
-    });
+function captureS3Config(){
+    if (!awsAccessKey || !awsSecretAccessKey || !awsRegion || !awsBucketName || !awsFolderName)throw Error('AWS S3 configuration is incomplete.');
+    if(!/^[a-z]{2}(?:-[a-z0-9]+){1,3}-[0-9]+$/.test(awsRegion))throw Error('AWS region must be a literal region identifier.');
+    return {accessKeyId:awsAccessKey,secretAccessKey:awsSecretAccessKey,region:awsRegion,bucket:awsBucketName,folder:awsFolderName};
+}
+function s3ConfigCurrent(c){
+    return c.accessKeyId===awsAccessKey&&c.secretAccessKey===awsSecretAccessKey&&c.region===awsRegion&&c.bucket===awsBucketName&&c.folder===awsFolderName;
+}
+function explicitS3Client(sdk,c){
+    sdk.config.update({accessKeyId:c.accessKeyId,secretAccessKey:c.secretAccessKey,region:c.region});
+    return new sdk.S3({region:c.region,endpoint:`https://s3.${c.region}.amazonaws.com`,s3ForcePathStyle:false});
+}
+async function saveToS3(filename) {
+    try{
+        const c=captureS3Config(),editor=document.getElementById('editor'),snapshot=captureStandaloneFileLoad(editor,null);
+        const sdk=await loadAwsSdkForExplicitS3();
+        if(!s3ConfigCurrent(c)||!standaloneFileLoadCurrent(snapshot))throw Error('Editor or configuration changed before S3 save; nothing uploaded.');
+        const clone=editor.cloneNode(true);stripStandaloneTransientMarkers(clone);materializeEmbeddedVideoSources(clone);
+        const s3=explicitS3Client(sdk,c),key=c.folder.replace(/\/?$/, '/')+filename;
+        await new Promise((resolve,reject)=>s3.putObject({Bucket:c.bucket,Key:key,Body:clone.innerHTML,ContentType:'text/html'},(err,data)=>err?reject(err):resolve(data)));
+        setStatus(standaloneFileLoadCurrent(snapshot)?'Editor snapshot saved to S3.':'Earlier editor snapshot saved to S3; newer local edits were not uploaded.');
+    }catch(error){setStatus('S3 save not completed: '+error.message);}
+}
+async function loadFromS3(filename) {
+    try{
+        const c=captureS3Config(),editor=document.getElementById('editor'),snapshot=captureStandaloneFileLoad(editor,null);
+        const sdk=await loadAwsSdkForExplicitS3();
+        if(!s3ConfigCurrent(c)||!standaloneFileLoadCurrent(snapshot))throw Error('Editor or configuration changed before S3 load.');
+        const s3=explicitS3Client(sdk,c),key=c.folder.replace(/\/?$/, '/')+filename;
+        const data=await new Promise((resolve,reject)=>s3.getObject({Bucket:c.bucket,Key:key},(err,value)=>err?reject(err):resolve(value)));
+        if(!s3ConfigCurrent(c)||!standaloneFileLoadCurrent(snapshot))throw Error('Editor changed while S3 file was loading. Nothing replaced.');
+        // Existing S3 rich markup is a user-selected legacy document,
+        // not arbitrary remote command authority. Local confirmation is
+        // required before replacing current content with this markup.
+        if(!window.confirm('Replace the current editor with the selected S3 rich document? Only open trusted Spectral content.'))return;
+        if(!s3ConfigCurrent(c)||!standaloneFileLoadCurrent(snapshot))throw Error('Editor changed before S3 replacement.');
+        const body=data.Body;
+        const rich=typeof body==='string'?body:(body instanceof ArrayBuffer||ArrayBuffer.isView(body))?new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(body):null;
+        if(rich===null)throw Error('S3 rich document is not supported UTF-8 data.');
+        editor.innerHTML=rich;clearStandaloneSourceBinding();
+        stripStandaloneTransientMarkers(editor);cursors=[];lineNumbersShown=false;undoStack=[];redoStack=[];
+        currentFileName=filename.split(/[\\/]/).pop();hydrateEditorControls(editor);
+        setStatus('Selected S3 rich document loaded.');
+    }catch(error){setStatus('S3 load not completed: '+error.message);}
 }
 
 function promptAndSaveToS3() {
@@ -10575,343 +11039,179 @@ function normalizeEditorDom(root = document.getElementById('editor'), opts = {})
 }
 // END SHARED PROTECTED SPAN NORMALIZATION
 
-async function pasteSegmentsAcrossLines() {
-    const editor = document.getElementById('editor');
-    const selection = window.getSelection();
-    if (!selection || selection.rangeCount === 0) {
-        setStatus("No selection found.");
-        return;
-    }
-
-    const range = selection.getRangeAt(0);
-    if (!editor.contains(range.commonAncestorContainer)) {
-        setStatus("Cursor is not inside the editor.");
-        return;
-    }
-
-    try {
-        const clipboard = await navigator.clipboard.read();
-        let htmlContent = "", plainText = "";
-
-        for (const item of clipboard) {
-            if (item.types.includes("text/html")) {
-                const blob = await item.getType("text/html");
-                htmlContent = await blob.text();
-                break;
-            }
-        }
-
-        if (!htmlContent) {
-            // Fallback to plain text
-            plainText = await navigator.clipboard.readText();
-        }
-
-        const content = htmlContent || plainText;
-        const segments = content
-            .split(/\r?\n|\r|<br\s*\/?>|<\/p>|<\/div>/i)
-            .map(s => s.replace(/<[^>]+>/g, '').trim()) // remove HTML tags if any
-            .filter(s => s.length > 0);
-
-        if (segments.length === 0) {
-            setStatus("Clipboard content is empty after splitting.");
-            return;
-        }
-
-        // Flatten all visible text nodes in editor
-        const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT, null, false);
-        const textNodes = [];
-        while (walker.nextNode()) {
-            const node = walker.currentNode;
-            if (node.textContent.trim() !== '') {
-                textNodes.push(node);
-            }
-        }
-
-        // Find cursor offset into flattened text
-        let cursorOffset = 0, total = 0, found = false;
-        for (const node of textNodes) {
-            if (node === range.startContainer) {
-                cursorOffset = total + range.startOffset;
-                found = true;
-                break;
-            }
-            total += node.textContent.length;
-        }
-
-        if (!found) {
-            setStatus("Couldn't locate cursor in text flow.");
-            return;
-        }
-
-        // Map offsets to line positions (based on rendered lines)
-        const lines = [];
-        let currentLineTop = null;
-        let currentLine = [];
-
-        for (const node of textNodes) {
-            const range = document.createRange();
-            range.selectNodeContents(node);
-            const rects = Array.from(range.getClientRects());
-
-            for (const rect of rects) {
-                if (currentLineTop === null || Math.abs(rect.top - currentLineTop) > 2) {
-                    if (currentLine.length > 0) lines.push(currentLine);
-                    currentLine = [];
-                    currentLineTop = rect.top;
-                }
-                currentLine.push({ node, offset: node.textContent.length });
-            }
-        }
-        if (currentLine.length > 0) lines.push(currentLine);
-
-        // Find which line the cursor is on
-        let lineIndex = -1;
-        total = 0;
-        for (let i = 0; i < lines.length; ++i) {
-            const sum = lines[i].reduce((acc, part) => acc + part.offset, 0);
-            if (cursorOffset <= total + sum) {
-                lineIndex = i;
-                break;
-            }
-            total += sum;
-        }
-
-        if (lineIndex === -1) {
-            setStatus("Couldn't locate cursor line.");
-            return;
-        }
-
-        // Append each segment at the end of successive lines
-        for (let i = 0; i < segments.length; ++i) {
-            const targetLine = lines[lineIndex + i];
-            if (!targetLine) break;
-            const lastPart = targetLine[targetLine.length - 1];
-            const textNode = lastPart.node;
-            textNode.textContent += ' ' + segments[i];
-        }
-
-        setStatus(`Pasted ${segments.length} segment(s) line-wise.`);
-    } catch (err) {
-        console.error(err);
-        setStatus("Error accessing clipboard.");
-    }
+// Standalone clipboard editing uses the same local deferred lease as
+// guarded media. Capture actual DOM/filename/source binding and cursors
+// before permission/clipboard reads. Never follow a newer caret or doc.
+function captureStandaloneClipboardAction(kind,range=null,multi=false){
+    const root=document.getElementById('editor');
+    if(!root||root.isContentEditable===false)throw Error('Editable document unavailable.');
+    const captured=range?SpectralDeferredActions.captureRange(root,range):null;
+    if(range&&!captured)throw Error('Cursor is outside the editor.');
+    const targets=multi?cursors.map(cursor=>{
+        const anchor=SpectralDeferredActions.captureRange(root,cursor.range);
+        if(!anchor||!anchor.collapsed||sourceExcludedAncestor(anchor.start,root))throw Error('A multi-cursor is not an exact collapsed source point.');
+        return {cursor,range:cursor.range,anchor,span:cursor.span};
+    }):null;
+    const stamp=standaloneDeferredState();
+    return {kind,root,captured,targets,snapshot:captureStandaloneFileLoad(root,captured?.range),binding:standaloneSourceBinding,stamp,token:standaloneDeferredActions.begin(kind)};
 }
-
-async function pasteSegmentsAtLineStarts() {
-    const editor = document.getElementById('editor');
-    const selection = window.getSelection();
-    if (!selection || selection.rangeCount === 0) {
-        setStatus("No selection found.");
-        return;
-    }
-
-    const range = selection.getRangeAt(0);
-    if (!editor.contains(range.commonAncestorContainer)) {
-        setStatus("Cursor is not inside the editor.");
-        return;
-    }
-
-    try {
-        const clipboard = await navigator.clipboard.read();
-        let htmlContent = "", plainText = "";
-
-        for (const item of clipboard) {
-            if (item.types.includes("text/html")) {
-                const blob = await item.getType("text/html");
-                htmlContent = await blob.text();
-                break;
-            }
-        }
-
-        if (!htmlContent) {
-            // Fallback to plain text
-            plainText = await navigator.clipboard.readText();
-        }
-
-        const content = htmlContent || plainText;
-        const segments = content
-            .split(/\r?\n|\r|<br\s*\/?>|<\/p>|<\/div>/i)
-            .map(s => s.replace(/<[^>]+>/g, '').trim()) // remove HTML tags if any
-            .filter(s => s.length > 0);
-
-        if (segments.length === 0) {
-            setStatus("Clipboard content is empty after splitting.");
-            return;
-        }
-
-        // Flatten all visible text nodes in editor
-        const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT, null, false);
-        const textNodes = [];
-        while (walker.nextNode()) {
-            const node = walker.currentNode;
-            if (node.textContent.trim() !== '') {
-                textNodes.push(node);
-            }
-        }
-
-        // Find cursor offset into flattened text
-        let cursorOffset = 0, total = 0, found = false;
-        for (const node of textNodes) {
-            if (node === range.startContainer) {
-                cursorOffset = total + range.startOffset;
-                found = true;
-                break;
-            }
-            total += node.textContent.length;
-        }
-
-        if (!found) {
-            setStatus("Couldn't locate cursor in text flow.");
-            return;
-        }
-
-        // Map offsets to line positions (based on rendered lines)
-        const lines = [];
-        let currentLineTop = null;
-        let currentLine = [];
-
-        for (const node of textNodes) {
-            const range = document.createRange();
-            range.selectNodeContents(node);
-            const rects = Array.from(range.getClientRects());
-
-            for (const rect of rects) {
-                if (currentLineTop === null || Math.abs(rect.top - currentLineTop) > 2) {
-                    if (currentLine.length > 0) lines.push(currentLine);
-                    currentLine = [];
-                    currentLineTop = rect.top;
-                }
-                currentLine.push({ node, offset: node.textContent.length });
-            }
-        }
-        if (currentLine.length > 0) lines.push(currentLine);
-
-        // Find which line the cursor is on
-        let lineIndex = -1;
-        total = 0;
-        for (let i = 0; i < lines.length; ++i) {
-            const sum = lines[i].reduce((acc, part) => acc + part.offset, 0);
-            if (cursorOffset <= total + sum) {
-                lineIndex = i;
-                break;
-            }
-            total += sum;
-        }
-
-        if (lineIndex === -1) {
-            setStatus("Couldn't locate cursor line.");
-            return;
-        }
-
-        // Prepend each segment at the beginning of successive lines
-        for (let i = 0; i < segments.length; ++i) {
-            const targetLine = lines[lineIndex + i];
-            if (!targetLine) break;
-            const firstPart = targetLine[0];
-            const textNode = firstPart.node;
-            textNode.textContent = segments[i] + ' ' + textNode.textContent;
-        }
-
-        setStatus(`Prepended ${segments.length} segment(s) at line starts.`);
-    } catch (err) {
-        console.error(err);
-        setStatus("Error accessing clipboard.");
-    }
+function standaloneClipboardActionCurrent(context){
+    const current=standaloneDeferredState();
+    if(current.generation!==context.stamp.generation||current.epoch!==context.stamp.epoch||
+        !standaloneFileLoadCurrent(context.snapshot)||standaloneSourceBinding!==context.binding)return false;
+    if(context.captured&&!SpectralDeferredActions.rangeCurrent(context.root,context.captured))return false;
+    if(context.targets&&(context.targets.length!==cursors.length||context.targets.some((t,i)=>
+        cursors[i]!==t.cursor||t.cursor.range!==t.range||t.cursor.span!==t.span||
+        !SpectralDeferredActions.rangeCurrent(context.root,t.anchor)||!t.range.collapsed||
+        t.range.startContainer!==t.anchor.start||t.range.endContainer!==t.anchor.end||
+        t.range.startOffset!==t.anchor.startOffset||t.range.endOffset!==t.anchor.endOffset||
+        sourceExcludedAncestor(t.anchor.start,context.root))))return false;
+    return true;
 }
-
-async function pasteHtmlAtCursors() {
-    if (!cursors || cursors.length === 0) {
-        setStatus("No multi-cursors present.");
-        return;
-    }
-
-    try {
-        const clipboardItems = await navigator.clipboard.read();
-        let pasteContent = null;
-
-        // 1. Try HTML
-        for (const item of clipboardItems) {
-            if (item.types.includes("text/html")) {
-                const blob = await item.getType("text/html");
-                pasteContent = await blob.text();
-                break;
-            }
-        }
-
-        // 2. Try image (as fallback before plain text)
-        if (!pasteContent) {
-            for (const item of clipboardItems) {
-                for (const type of item.types) {
-                    if (type.startsWith("image/")) {
-                        const blob = await item.getType(type);
-                        const base64 = await blobToBase64(blob);
-                        pasteContent = `<img src="${base64}" />`;
-                        break;
-                    }
-                }
-                if (pasteContent) break;
-            }
-        }
-
-        // 3. Fallback to plain text
-        if (!pasteContent) {
-            pasteContent = await navigator.clipboard.readText();
-            if (pasteContent) {
-                pasteContent = pasteContent
-                    .split(/\r?\n/)
-                    .map(line => `<div>${line}</div>`)
-                    .join('');
-            }
-        }
-
-        if (!pasteContent || pasteContent.trim().length === 0) {
-            setStatus("Clipboard is empty.");
-            return;
-        }
-
-        // Remove old cursor visuals
-        clearCursorSpans();
-
-        // Insert and restore new cursors
-        const newCursors = [];
-
-        const sortedCursors = [...cursors].sort((a, b) =>
-            b.range.compareBoundaryPoints(Range.START_TO_START, a.range)
-        );
-
-        for (const cursor of sortedCursors) {
-            const range = cursor.range;
-            const frag = document.createRange().createContextualFragment(pasteContent);
-            refreshInsertedSpectralNotes(frag, document.getElementById('editor'));
-            identifyInsertedSpectralMedia(frag, document.getElementById('editor'));
-
-            // Capture last node of inserted fragment
-            const lastNode = frag.lastChild;
-            range.deleteContents();
-            range.insertNode(frag);
-
-            const newRange = document.createRange();
-
-            if (lastNode?.nodeType === Node.TEXT_NODE) {
-                newRange.setStart(lastNode, lastNode.length);
-            } else {
-                newRange.setStartAfter(lastNode);
-            }
-
-            newRange.collapse(true);
-            newCursors.push({ range: newRange, span: null });
-        }
-
-        cursors = newCursors;
-        updateCursorVisualPositions();
-
-        setStatus(`Pasted into ${cursors.length} cursor(s).`);
-
-    } catch (err) {
-        console.error(err);
-        setStatus("Clipboard paste failed.");
-    }
+function claimStandaloneClipboardAction(context){
+    if(standaloneDeferredActions.claim(context.token,()=>standaloneClipboardActionCurrent(context)))return true;
+    setStatus(context.kind+' refused: editor/cursor changed or request expired. Retry at the intended location.');
+    return false;
 }
+async function readStandaloneClipboard(allowImage=false){
+    const clipboard=navigator.clipboard;
+    if(!clipboard)throw Error('Clipboard unavailable.');
+    if(clipboard.read){
+        let items;
+        try{items=await clipboard.read();}catch(error){if(!clipboard.readText)throw error;}
+        if(items){
+            for(const item of items)if(item.types.includes('text/html')){
+                const html=await (await item.getType('text/html')).text();
+                if(html)return {kind:'html',value:html};
+            }
+            if(allowImage)for(const item of items){
+                const type=item.types.find(t=>t.startsWith('image/'));
+                if(type){const data=await blobToBase64(await item.getType(type));if(typeof data==='string'&&data.startsWith('data:image/'))return {kind:'image',value:data};}
+            }
+        }
+    }
+    if(clipboard.readText){const text=await clipboard.readText();return {kind:'text',value:String(text??'').replace(/\r\n|\r/g,'\n')};}
+    return {kind:'text',value:''};
+}
+function standalonePlainFragment(text){
+    const result=document.createDocumentFragment(),lines=text.split('\n');
+    lines.forEach((line,i)=>{if(i)result.appendChild(document.createElement('br'));if(line)result.appendChild(document.createTextNode(line));});
+    return result;
+}
+// Prove literal multi-cursor insertion against original logical source
+// and a detached execution of the exact structural positions. This
+// rejects ambiguous synthetic block/newline boundaries instead of
+// silently inserting at a different compiler-visible offset.
+function proveStandalonePlainMultiPaste(editor,entries,text){
+    const original=standaloneExactProjection(editor),clone=editor.cloneNode(true),planned=[];
+    for(const entry of entries){
+        const range=entry.range,prefix=document.createRange();prefix.selectNodeContents(editor);prefix.setEnd(range.startContainer,range.startOffset);
+        const before=standaloneExactProjection(prefix.cloneContents());
+        if(!original.startsWith(before))throw Error('Cannot prove a cursor source offset.');
+        const path=[];
+        for(let n=range.startContainer;n!==editor;){const parent=n.parentNode;if(!parent)throw Error('Cursor detached.');const index=Array.prototype.indexOf.call(parent.childNodes,n);if(index<0)throw Error('Cursor position ambiguous.');path.unshift(index);n=parent;}
+        let target=clone;for(const index of path){target=target.childNodes[index];if(!target)throw Error('Detached cursor path unavailable.');}
+        const trial=document.createRange();trial.setStart(target,range.startOffset);trial.collapse(true);
+        planned.push({offset:before.length,range:trial,fragment:entry.fragment.cloneNode(true)});
+    }
+    let expected=original;
+    for(const offset of planned.map(p=>p.offset).sort((a,b)=>b-a))expected=expected.slice(0,offset)+text+expected.slice(offset);
+    // Ranges were all mapped before any mutation and the entries are
+    // already in descending document order, exactly as actual placement.
+    for(const p of planned)p.range.insertNode(p.fragment);
+    if(standaloneExactProjection(clone)!==expected)throw Error('Literal clipboard placement would alter source unexpectedly; no paste.');
+    return expected;
+}
+async function pasteHtmlAtCursors(){
+    if(!cursors.length){setStatus('No multi-cursors present.');return false;}
+    let context,began=false;
+    try{
+        context=captureStandaloneClipboardAction('Multi-cursor clipboard paste',null,true);
+        const content=await readStandaloneClipboard(true);
+        if(!content.value.length){setStatus('Clipboard is empty.');return false;}
+        if(!claimStandaloneClipboardAction(context))return false;
+        const editor=context.root,entries=context.targets.map(t=>{
+            const range=t.anchor.range;let fragment;
+            if(content.kind==='text'){
+                // Literal source, not HTML interpolation; spaces and
+                // angle brackets cannot be interpreted as markup.
+                fragment=standalonePlainFragment(content.value);
+                if(standaloneExactProjection(fragment)!==content.value)throw Error('Literal clipboard projection changed.');
+            }else if(content.kind==='image'){
+                fragment=document.createDocumentFragment();const img=document.createElement('img');img.src=content.value;fragment.appendChild(img);
+            }else{
+                fragment=range.createContextualFragment(content.value);
+            }
+            if(!fragment.lastChild)throw Error('Clipboard has no insertable content at this cursor.');
+            return {range,fragment,last:fragment.lastChild};
+        });
+        // Parsing is detached. Recheck exact earlier snapshot before
+        // the first live mutation, then make one local undo snapshot.
+        if(!standaloneClipboardActionCurrent(context))throw Error('Editor changed while preparing the clipboard.');
+        entries.sort((a,b)=>b.range.compareBoundaryPoints(Range.START_TO_START,a.range));
+        const expected=content.kind==='text'?proveStandalonePlainMultiPaste(editor,entries,content.value):null;
+        if(!standaloneClipboardActionCurrent(context))throw Error('Editor changed before placement.');
+        save();began=true;const newCursors=[];
+        for(const entry of entries){
+            if(!entry.range.collapsed||!editor.contains(entry.range.startContainer))throw Error('Captured cursor became unavailable. Undo restores the previous draft.');
+            refreshInsertedSpectralNotes(entry.fragment,editor);identifyInsertedSpectralMedia(entry.fragment,editor);
+            hydrateEditorControls(entry.fragment);
+            entry.range.insertNode(entry.fragment);
+            const next=document.createRange();if(entry.last.nodeType===Node.TEXT_NODE)next.setStart(entry.last,entry.last.length);else next.setStartAfter(entry.last);
+            next.collapse(true);newCursors.push({range:next,span:null});
+        }
+        // Remove only the original captured editor cursor visuals after
+        // placement. Never clear unrelated document/application nodes.
+        for(const t of context.targets)if(t.span&&editor.contains(t.span)&&t.span.classList.contains('cursor'))t.span.remove();
+        cursors=newCursors;updateCursorVisualPositions();
+        if(expected!==null&&standaloneExactProjection(editor)!==expected)throw Error('Exact clipboard source result could not be verified.');
+        setStatus('Pasted into '+cursors.length+' cursor(s).');return true;
+    }catch(error){setStatus(began?'Clipboard paste interrupted. Undo restores the previous draft: '+error.message:'Clipboard paste refused: '+error.message);return false;}
+    finally{if(context)standaloneDeferredActions.cancel(context.token);}
+}
+async function pasteStandaloneLineSegments(position){
+    const editor=document.getElementById('editor'),range=getCurrentEditorRangeOrSaved();
+    if(!range||!editor?.contains(range.startContainer)){setStatus('Click in the editor first.');return false;}
+    // The line-wise command is intentionally a logical source operation.
+    // Never flatten rich wrappers, annotations or structured HTML.
+    if(cursors.length||editor.querySelector('*:not(br)')){setStatus('Line-wise paste refused: use ordinary rich paste to preserve formatted or structured content.');return false;}
+    let context;
+    try{
+        context=captureStandaloneClipboardAction('Line-wise clipboard paste',range);
+        const content=await readStandaloneClipboard(false);
+        let plain=content.value;
+        if(content.kind==='html'){const template=document.createElement('template');template.innerHTML=plain;plain=standaloneExactProjection(template.content);}
+        const segments=plain.replace(/\r\n|\r/g,'\n').split('\n').map(s=>s.trim()).filter(s=>s.length);
+        if(!segments.length){setStatus('Clipboard content is empty after splitting.');return false;}
+        if(!claimStandaloneClipboardAction(context))return false;
+        const original=standaloneExactProjection(editor),prefix=document.createRange();
+        prefix.selectNodeContents(editor);prefix.setEnd(context.captured.start,context.captured.startOffset);
+        const before=standaloneExactProjection(prefix.cloneContents());
+        if(!original.startsWith(before))throw Error('Could not prove cursor source line.');
+        const lines=original.split('\n'),first=before.split('\n').length-1;
+        let count=0;
+        for(let i=0;i<segments.length&&first+i<lines.length;i++){
+            lines[first+i]=position==='start'?segments[i]+' '+lines[first+i]:lines[first+i]+' '+segments[i];count++;
+        }
+        if(!count)return false;
+        const expected=lines.join('\n'),fragment=SpectralStandaloneSourceAuthority.makeSourceFragment(document,expected);
+        if(standaloneExactProjection(fragment)!==expected||!standaloneClipboardActionCurrent(context))throw Error('Line paste projection could not be verified.');
+        save();editor.replaceChildren(fragment);
+        if(standaloneExactProjection(editor)!==expected)throw Error('Line paste not verified. Undo restores the previous draft.');
+        // Place caret at the end of the first affected logical line.
+        let offset=lines.slice(0,first+1).join('\n').length,placed=false;const caret=document.createRange();
+        for(const node of editor.childNodes){
+            if(node.nodeType===Node.TEXT_NODE){if(offset<=node.length){caret.setStart(node,offset);placed=true;break;}offset-=node.length;}
+            else if(node.nodeType===Node.ELEMENT_NODE&&node.tagName==='BR'){if(offset===0){caret.setStartBefore(node);placed=true;break;}offset--;}
+        }
+        if(!placed){caret.selectNodeContents(editor);caret.collapse(false);}else caret.collapse(true);
+        savedEditorRange=caret.cloneRange();const selection=window.getSelection();if(selection){selection.removeAllRanges();selection.addRange(caret);}
+        setStatus((position==='start'?'Prepended ':'Appended ')+count+' clipboard segment(s) on logical source lines.');return true;
+    }catch(error){setStatus('Line-wise paste refused or interrupted: '+error.message);return false;}
+    finally{if(context)standaloneDeferredActions.cancel(context.token);}
+}
+function pasteSegmentsAcrossLines(){return pasteStandaloneLineSegments('end');}
+function pasteSegmentsAtLineStarts(){return pasteStandaloneLineSegments('start');}
 
 // Helper: convert blob to base64
 function blobToBase64(blob) {
@@ -11161,6 +11461,7 @@ function insertAbbrevAroundSelection() {
 
 function setCurrentFileNameInteractive() {
     promptForFields(["File Name"], function(result) {
+       if(currentFileName!==result["File Name"])clearStandaloneSourceBinding();
        currentFileName = result["File Name"]; 
     });
 }
@@ -11324,52 +11625,175 @@ function dellinesWithHighlights() {
     setStatus("Deleted lines containing highlights.");
 }
 
-function insertDownloadLinkAtSavedRange() {
-    const fileInput = document.createElement('input');
-    fileInput.type = 'file';
-    fileInput.style.display = 'none';
-
-    fileInput.addEventListener('change', function () {
-        const file = fileInput.files[0];
-        if (!file) return;
-
-        const reader = new FileReader();
-        reader.onload = function (e) {
-            const dataURL = e.target.result;
-            const fileName = file.name;
-
-            const link = document.createElement('a');
-            link.href = dataURL;
-            link.download = fileName;
-            link.textContent = `📎${fileName}`;
-            link.style.color = 'blue';
-            link.style.textDecoration = 'underline';
-            link.style.cursor = 'pointer';
-
-            if (!savedEditorRange) {
-                setStatus("No saved editor range. Click in the editor first.");
-                return;
-            }
-
-            const range = savedEditorRange.cloneRange();
-            const selectedText = range.toString().trim();
-            link.textContent = selectedText || `📎${fileName}`;
-
-            const fragment = document.createDocumentFragment();
-            fragment.appendChild(link);
-            fragment.appendChild(document.createTextNode(' ')); // optional spacing
-
-            range.deleteContents();
-            range.insertNode(fragment);
-            setStatus(`Inserted download link for ${fileName}`);
+// BEGIN SHARED DEFERRED EDITOR ACTIONS
+/* Local one-shot leases for asynchronous rich-editor insertions.
+ * No file operations, evaluator, general command dispatch or SIP entrypoint. */
+(function(root,factory){
+    const api=factory();
+    if(typeof module==='object'&&module.exports)module.exports=api;else root.SpectralDeferredActions=api;
+})(typeof globalThis!=='undefined'?globalThis:this,function(){
+    'use strict';
+    function create({generation,epoch,now=Date.now,maxPending=32,maxMs=300000}){
+        const pending=new Map();
+        const state=()=>({generation:generation(),epoch:epoch()});
+        const live=(r,current,t)=>!!r&&t<=r.deadline&&current.generation===r.generation&&current.epoch===r.epoch;
+        const sweep=()=>{
+            const current=state(),t=now();
+            for(const [token,r] of pending)if(!live(r,current,t))pending.delete(token);
+            return {current,t};
         };
+        return Object.freeze({
+            begin(kind,ms=maxMs){
+                if(typeof kind!=='string'||!kind||!Number.isSafeInteger(ms)||ms<=0||ms>maxMs)throw Error('Invalid deferred editor action.');
+                const {current,t}=sweep();
+                if(pending.size>=maxPending||!Number.isSafeInteger(current.epoch))throw Error('Editor has too many pending actions.');
+                const token=Object.freeze(Object.create(null));
+                pending.set(token,{...current,kind,deadline:t+ms});return token;
+            },
+            valid(token){const {current,t}=sweep();return live(pending.get(token),current,t);},
+            claim(token,checkTarget=()=>true){
+                const {current,t}=sweep(),r=pending.get(token);
+                if(!live(r,current,t))return false;
+                pending.delete(token);
+                // The caller must mutate synchronously after this one-shot
+                // claim. Recheck state even after its target check.
+                try{return checkTarget()===true&&live(r,state(),now());}catch(_){return false;}
+            },
+            cancel(token){return pending.delete(token);},
+            busy(){sweep();return pending.size!==0;},
+            get count(){sweep();return pending.size;}
+        });
+    }
+    function captureRange(root,range,{collapseEnd=false}={}){
+        if(!range||!root.contains(range.startContainer)||!root.contains(range.endContainer))return null;
+        const captured=range.cloneRange();
+        if(collapseEnd)captured.collapse(false);
+        return Object.freeze({range:captured,start:captured.startContainer,end:captured.endContainer,
+            startOffset:captured.startOffset,endOffset:captured.endOffset,collapsed:captured.collapsed});
+    }
+    function rangeCurrent(root,c){
+        const r=c?.range;
+        return !!r&&root.contains(c.start)&&root.contains(c.end)&&
+            r.startContainer===c.start&&r.endContainer===c.end&&r.startOffset===c.startOffset&&r.endOffset===c.endOffset&&r.collapsed===c.collapsed;
+    }
+    return Object.freeze({create,captureRange,rangeCurrent});
+});
+// END SHARED DEFERRED EDITOR ACTIONS
 
-        reader.readAsDataURL(file); // base64 encode
+// Standalone editor: no server, no evaluator. A single observer tracks
+// actual DOM mutation history even if an edit is undone byte-for-byte.
+let standaloneDeferredObservation=null,standaloneDeferredGeneration=0,standaloneDeferredEpoch=0;
+const standaloneDeferredPickers=new Map();
+function standaloneDeferredState(){
+    const root=document.getElementById('editor');
+    if(!root||root.isConnected===false)throw Error('Rich editor unavailable.');
+    if(standaloneDeferredObservation?.root!==root){
+        standaloneDeferredObservation?.observer.disconnect();
+        standaloneDeferredGeneration++;standaloneDeferredEpoch++;
+        const observer=new MutationObserver(records=>{
+            if(records.length&&standaloneDeferredObservation?.observer===observer)standaloneDeferredEpoch++;
+        });
+        observer.observe(root,{subtree:true,childList:true,characterData:true,attributes:true});
+        standaloneDeferredObservation={root,observer};
+    }
+    if(standaloneDeferredObservation.observer.takeRecords().length)standaloneDeferredEpoch++;
+    return {generation:standaloneDeferredGeneration,epoch:standaloneDeferredEpoch};
+}
+const standaloneDeferredActions=SpectralDeferredActions.create({
+    generation:()=>standaloneDeferredState().generation,epoch:()=>standaloneDeferredState().epoch
+});
+function captureStandaloneMediaAction(kind,range){
+    const root=document.getElementById('editor');
+    if(!root||root.isContentEditable===false||!range)throw Error('Click in the editor at the intended insertion point.');
+    const captured=SpectralDeferredActions.captureRange(root,range,{collapseEnd:true});
+    const element=captured?.start?.nodeType===Node.ELEMENT_NODE?captured.start:captured?.start?.parentElement;
+    if(!captured||sourceExcludedAncestor(captured.start,root)||element?.closest('a'))throw Error('Insertion point is inside an existing rich atom or link.');
+    const snapshot=captureStandaloneFileLoad(root,captured.range),binding=standaloneSourceBinding;
+    const stamp=standaloneDeferredState();
+    return {kind,captured,snapshot,binding,stamp,token:standaloneDeferredActions.begin(kind)};
+}
+function standaloneMediaCurrent(context){
+    const current=standaloneDeferredState();
+    return current.generation===context.stamp.generation&&current.epoch===context.stamp.epoch&&
+        standaloneFileLoadCurrent(context.snapshot)&&standaloneSourceBinding===context.binding&&
+        SpectralDeferredActions.rangeCurrent(context.snapshot.editor,context.captured)&&
+        !sourceExcludedAncestor(context.captured.start,context.snapshot.editor);
+}
+function claimStandaloneMediaAction(context){
+    if(standaloneDeferredActions.claim(context.token,()=>standaloneMediaCurrent(context)))return context.captured.range;
+    setStatus(context.kind+' not inserted: editor or insertion point changed, or request expired. Retry at the intended location.');
+    return null;
+}
+function openStandaloneMediaPicker(kind,range,accept,mode,insert){
+    const prior=standaloneDeferredPickers.get(kind);
+    if(prior&&standaloneDeferredActions.valid(prior.context.token)){setStatus(kind+' already pending. Finish or cancel it first.');return false;}
+    prior?.cancel();
+    let context;
+    try{context=captureStandaloneMediaAction(kind,range);}catch(error){setStatus(kind+' not started: '+error.message);return false;}
+    const input=document.createElement('input');input.type='file';input.hidden=true;if(accept)input.accept=accept;
+    let settled=false;
+    const detach=()=>{if(standaloneDeferredPickers.get(kind)?.input===input)standaloneDeferredPickers.delete(kind);input.remove();};
+    const cancel=()=>{if(settled)return;settled=true;detach();standaloneDeferredActions.cancel(context.token);};
+    standaloneDeferredPickers.set(kind,{input,context,cancel});
+    input.addEventListener('cancel',()=>{if(!settled){cancel();setStatus(kind+' cancelled.');}},{once:true});
+    input.addEventListener('change',()=>{
+        if(settled)return;
+        settled=true;const file=input.files?.[0];detach();
+        if(!file){standaloneDeferredActions.cancel(context.token);return;}
+        if(!standaloneDeferredActions.valid(context.token)||!standaloneMediaCurrent(context)){claimStandaloneMediaAction(context);return;}
+        const reader=new FileReader();
+        reader.onload=()=>{
+            const target=claimStandaloneMediaAction(context);if(!target)return;
+            try{if(typeof reader.result!=='string')throw Error('File read did not return text data.');insert(reader.result,target,file,context);}
+            catch(error){setStatus(kind+' not inserted: '+error.message);}
+        };
+        const failed=()=>{standaloneDeferredActions.cancel(context.token);setStatus(kind+' could not read the selected file. Retry if needed.');};
+        reader.onerror=failed;reader.onabort=failed;
+        try{if(mode==='text')reader.readAsText(file);else reader.readAsDataURL(file);}catch(_){failed();}
+    },{once:true});
+    document.body.appendChild(input);
+    try{input.click();return true;}catch(error){cancel();setStatus(kind+' could not open file picker: '+error.message);return false;}
+}
+// A source-neutral import is preflighted in a detached exact-position
+// clone. It never deletes a selection. Check the source projection again
+// after insertion; on unexpected divergence remove only our new node.
+function insertStandaloneImportedMedia(node,target,context){
+    const root=context.snapshot.editor;
+    if(!standaloneMediaCurrent(context)||!target.collapsed||!node||node.isConnected||
+        !node.matches(sourceExcludedSelector())||sourceExcludedAncestor(target.startContainer,root))throw Error('Verified source-neutral insertion point unavailable.');
+    const before=standaloneExactProjection(root),original=root.innerHTML,path=[];
+    for(let n=target.startContainer;n!==root;){
+        const parent=n.parentNode;if(!parent)throw Error('Insertion point detached.');
+        const index=Array.prototype.indexOf.call(parent.childNodes,n);if(index<0)throw Error('Insertion point ambiguous.');
+        path.unshift(index);n=parent;
+    }
+    const candidate=root.cloneNode(true);let container=candidate;
+    for(const i of path){container=container.childNodes[i];if(!container)throw Error('Detached insertion point unavailable.');}
+    const trial=document.createRange();trial.setStart(container,target.startOffset);trial.collapse(true);trial.insertNode(node.cloneNode(true));
+    const reparsed=document.createElement('template');reparsed.innerHTML=candidate.innerHTML;
+    if(standaloneExactProjection(candidate)!==before||standaloneExactProjection(reparsed.content)!==before||
+        reparsed.innerHTML!==candidate.innerHTML||!standaloneMediaCurrent(context))throw Error('Import would alter source, change the rich structure on reload, or editor changed.');
+    save();
+    const inserted=insertNodeAtEditorRange(node,target);
+    if(!inserted||standaloneExactProjection(root)!==before){
+        if(root.contains(node))node.remove();
+        if(root.innerHTML!==original||standaloneExactProjection(root)!==before)throw Error('Import could not verify rollback. Keep the editor open and inspect the draft.');
+        throw Error('Import would change source; original content preserved.');
+    }
+    return inserted;
+}
+
+function insertDownloadLinkAtSavedRange() {
+    const range=getCurrentEditorRangeOrSaved();
+    const label=range?.toString().trim()||'';
+    return openStandaloneMediaPicker('Attachment import',range,'','data',(dataURL,target,file,context)=>{
+        if(!dataURL.startsWith('data:'))throw Error('Unexpected attachment data.');
+        const link=document.createElement('a');
+        link.href=dataURL;link.download=file.name;link.className='spectral-attachment';
+        link.textContent=label||'📎'+file.name;link.style.color='blue';link.style.textDecoration='underline';link.style.cursor='pointer';
+        giveNewSpectralMediaId(link,context.snapshot.editor);insertStandaloneImportedMedia(link,target,context);
+        setStatus('Inserted source-neutral download link for '+file.name);
     });
-
-    document.body.appendChild(fileInput);
-    fileInput.click();
-    document.body.removeChild(fileInput);
 }
 
 function getCurrentEditorRangeOrSaved() {
@@ -11472,48 +11896,15 @@ function insertNodeAtEditorRange(node, range) {
 }
 
 function insertSvg() {
-    const range = getCurrentEditorRangeOrSaved();
-    if (!range) {
-        setStatus('Click in the editor before inserting an SVG.');
-        return null;
-    }
-
-    const fileInput = document.createElement('input');
-    fileInput.type = 'file';
-    fileInput.accept = '.svg,image/svg+xml';
-    fileInput.style.display = 'none';
-
-    fileInput.addEventListener('change', function () {
-        const file = fileInput.files && fileInput.files[0];
-        fileInput.remove();
-        if (!file) return;
-
-        const reader = new FileReader();
-        reader.onload = function (e) {
-            try {
-                const editor = document.getElementById('editor');
-                const fitToEditor = editorHasTextOutsideInlineSvg(editor);
-                const svg = parseSvgText(e.target.result || '', { fitToEditor });
-                giveNewSpectralMediaId(svg, editor);
-                range.collapse(false);
-                insertNodeAtEditorRange(svg, range);
-                hydrateEditorControls();
-                setStatus(fitToEditor
-                    ? `Inserted inline SVG: ${file.name}`
-                    : `Inserted inline SVG at its authored size: ${file.name}`);
-            } catch (err) {
-                setStatus('Could not insert SVG: ' + err.message);
-            }
-        };
-        reader.onerror = function () {
-            setStatus('Could not read SVG file: ' + file.name);
-        };
-        reader.readAsText(file);
+    const range=getCurrentEditorRangeOrSaved();
+    const opened=openStandaloneMediaPicker('SVG import',range,'.svg,image/svg+xml','text',(text,target,file,context)=>{
+        const fitToEditor=editorHasTextOutsideInlineSvg(context.snapshot.editor);
+        const svg=parseSvgText(text,{fitToEditor});
+        giveNewSpectralMediaId(svg,context.snapshot.editor);hydrateEditorControls(svg);
+        insertStandaloneImportedMedia(svg,target,context);
+        setStatus(fitToEditor?'Inserted inline SVG: '+file.name:'Inserted inline SVG at its authored size: '+file.name);
     });
-
-    document.body.appendChild(fileInput);
-    fileInput.click();
-    return 'Select an SVG file to insert.';
+    return opened?'Select an SVG file to insert.':null;
 }
 
 function getEditorCaretRangeForMove() {
@@ -12314,54 +12705,6 @@ function dellinesWithHighlights() {
     const remaining = lines.filter((_, idx) => !highlightedLines.has(idx));
     editor.innerHTML = remaining.join('<br>');
     setStatus("Deleted lines containing highlights.");
-}
-
-function insertDownloadLinkAtSavedRange() {
-    const fileInput = document.createElement('input');
-    fileInput.type = 'file';
-    fileInput.style.display = 'none';
-
-    fileInput.addEventListener('change', function () {
-        const file = fileInput.files[0];
-        if (!file) return;
-
-        const reader = new FileReader();
-        reader.onload = function (e) {
-            const dataURL = e.target.result;
-            const fileName = file.name;
-
-            const link = document.createElement('a');
-            link.href = dataURL;
-            link.download = fileName;
-            link.textContent = `📎${fileName}`;
-            link.style.color = 'blue';
-            link.style.textDecoration = 'underline';
-            link.style.cursor = 'pointer';
-
-            if (!savedEditorRange) {
-                setStatus("No saved editor range. Click in the editor first.");
-                return;
-            }
-
-            const range = savedEditorRange.cloneRange();
-            const selectedText = range.toString().trim();
-            link.textContent = selectedText || `📎${fileName}`;
-
-            const fragment = document.createDocumentFragment();
-            fragment.appendChild(link);
-            fragment.appendChild(document.createTextNode(' ')); // optional spacing
-
-            range.deleteContents();
-            range.insertNode(fragment);
-            setStatus(`Inserted download link for ${fileName}`);
-        };
-
-        reader.readAsDataURL(file); // base64 encode
-    });
-
-    document.body.appendChild(fileInput);
-    fileInput.click();
-    document.body.removeChild(fileInput);
 }
 
 //////////////////////////////////////////////////
@@ -15072,6 +15415,11 @@ text = text.replace(/§§CODESPAN\d+§§/g, '<code></code>');
 <div id="stopRecordingPopup" style="display:none; position:fixed; top:20%; left:50%; transform:translateX(-50%);
      background:var(--spectral-background); padding:20px; border:1px solid #ccc; box-shadow: 0 4px 8px rgba(0,0,0,0.2); z-index:9999;">
 <button onclick="stopRecording()" id="stopBtn">⏹️ Stop</button>
+<div id="standaloneRecordingRecovery" hidden>
+  <p id="standaloneRecordingRecoveryMessage" role="status"></p>
+  <button onclick="downloadStandaloneRecordingRecovery()">Download retained recording</button>
+  <button onclick="discardStandaloneRecordingRecovery()">Clear recovery</button>
+</div>
 </div>
 
 <div id="jsEvalPopup" class="cmd-dock" style="display:none;">

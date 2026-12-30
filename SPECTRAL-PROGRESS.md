@@ -1627,3 +1627,272 @@ and current revision guard; unresolved or stale merged layouts never shown as
 current. Existing technical source-aligned views and guards remain unchanged.
 Native display verification is pending in an environment with Chromium and VS
 Code; headless host and typed DOM tests do not certify native pixel fidelity.
+
+### Standalone browser exact-source authority (experimental candidate)
+A new Source file menu explicitly opens exact single UTF-8 source or nondestructively binds existing rich view to a chosen source only when the raw logical EOL-normalised projection is exact. Local File.arrayBuffer and fatal/reversible UTF8 preserve BOM and original bytes; source-neutral edits download original bytes, deliberate source changes require exact candidate proof and a separate local before/after review then rechecked confirmation. User-chosen current source name only; browser download request, not physical disk save. Mixed line ending changes involving added/removed lines refused. New source opening explicit replacement consent, prior rich recovery JSON plus prior original/candidate source if verified, one-slot in-memory recovery until next opening/page reload. Bound authority cleared on document replacement/rename. Rich HTML export still independently saved without source authority metadata; after reopening rebind to exact source. No remote commands, no new external communications, no implicit file overwrite. Shared Node source projection reused via reproducible generated embedded browser script (self-contained; no external module download). Focused model and actual callback tests; actual optional browser regression added, native browser/Windows not yet verified. Do not describe as integrated release until full root and browser checks.
+
+### Standalone offline startup and optional existing S3 workflow (isolated candidate)
+No automatic AWS SDK fetch on local editor launch. Only explicitly invoked S3 Save/Load after literal configuration and local operator consent may fetch the pre-existing fixed vendor SDK; network/load errors are explicit and retryable, local editor still usable. Validate literal region, exact editor/config snapshot before transmission, S3 upload exact selected rich snapshot and truthful later-edits status. Delayed S3 reads cannot overwrite newer local draft and local confirmation required before replacement, clear source binding and transient/old undo state on actual replacement. User-selected S3 rich documents remain a trusted legacy HTML workflow, not an untrusted sanitizer; separate script isolation/HTML sandbox would be future hardening. Three actual callback tests with mocked SDK (no external requests), including optional startup, refusal, retry, configuration drift, stale edit and exact upload/load behavior. No real S3/credentials/browser call executed.
+
+### Standalone exact-source companion interoperability (experimental)
+A separate Download verified companion HTML action on an unchanged exact
+bound source constructs a version-1 source-bound Spectral HTML envelope
+with an exact framed editor div and escaped literal metadata, no path
+authority and static no-script/no-network policy. One delimiter newline
+each side preserves leading/trailing source material for the existing
+VS Code lexical envelope parser. Actual standalone callback and independent
+VS Code inspection verify exact BOM/CRLF/leading/trailing whitespace,
+literal script-like source and note identity. Code changes deliberately
+refuse companion download until reviewed source is downloaded and the
+matching file rebound. Ordinary rich HTML export unchanged; original code,
+rich DOM and files never written by this action.
+### Native passive reference capability (experimental candidate)
+Literal HTTPS or editor-ID targets with exact canonical inert markup and
+stable identities, local indexed insertion with source-preserving
+transaction/rollback, explicit local save/reopen and plain-source
+reconciliation, semantic diff/merge and original-layout reference target
+shown only as trusted literal text. Human local native link click resolves a
+unique current ID and needs separate native exact URL confirmation for external
+HTTPS. An explicitly granted separate link-only typed loopback session admits
+only inert indexed link insertions, no Save/source/other payload grant, no
+remote navigation. Exact idempotent receipts, Node/Tcl clients verified. Tk
+listener remains note-only; no automatic external navigation.
+
+### Native Tcl/Tk passive reference proof (not a live grant)
+Local bounded Node canonical reference helper and independent Tcl
+verification use existing typed canonical HTTPS/editor-ID semantics and
+an inert versioned literal text carrier in the existing N sidecar format.
+Legacy HLT can read this as an ordinary note; no incompatible token,
+remote link grant, link activation or legacy followTarget/eval. Existing
+exclusive N stage and protected native placement verify exact carrier,
+source/index/affinity/ownership, rollback and changed-file recovery. Actual
+application HLT N/EN save/restore retains exact carrier bytes and source
+offsets; legacy button still showFile only. 155 local assertions cover
+fixed Node/Tcl preflight, stage, scalar/UTF16 transaction and actual HLT
+roundtrip. Native user-facing reference inspection, click confirmation and
+separately granted Tk link session remain future work.
+
+### HLTdiff passive reference semantic review (candidate)
+Verified existing N/EN reference carriers are shown as inert Ref buttons in
+the actual original and lower merged rich panes, with captured literal
+label/target/identity digest popup, exact raw token preservation, no
+navigation or execution. Review projection and document inspector expose
+semantic target differences and raw identity; only direct locally generated
+.spectral N sidecars and embedded EN recognized, other paths remain
+ordinary raw N evidence. Bound scan, malformed carrier marked unverified,
+raw N/EN material always retained. Captured sidecar bytes and missing
+existence guard the review/merge/side commit; late change/appearance and
+output alias refuse, exact selected original source and HLT stay intact.
+No new HLT token, no Tk listener link grant. Native Ref visual test added,
+Windows GUI remains pending.
+
+### Native local passive reference inspector (candidate)
+A native barebones N/EN note click now recognizes exact versioned typed
+reference carriers under the current named document's configured direct
+sidecar folder. The existing N button/HLT bytes and ordinary note workflow
+are unchanged. A bounded sniff distinguishes ordinary notes (including
+large notes); a canonical carrier is verified against exact file bytes
+before and after parsing; malformed, drifting or unsafe local candidate
+paths fail closed. The fixed read-only Tk text popup shows the label,
+literal target, ID and digest, with explicit Copy exact target only.
+No sibling HLT override, external launch, editor-ID navigation, new wire
+grant, file mutation or target evaluation. Headless actual native N/EN
+restore/click/save proof; optional physical Tk check registered.
+
+**Local experimental typed reference insertion.** Insert > Insert Passive
+Reference (experimental) opens a local dialog with label, HTTPS/editor-ID,
+strict source line.column (default from source-only caret), and explicit
+before/after enrichment affinity. It binds one verified current named
+document and exact revision; an active/new legacy or SIP transport,
+independent document edits, invalid/non-link payload, wrong target/index or
+stable ID conflict refuses, preserving all old data. Canonical typed carrier
+is passed solely as literal zero-source N bytes through existing protected
+native note transaction, full exact source/attachment inventory and actual
+ordinary Save/reopen. Existing references and generated IDs remain distinct;
+latest local undo preserves sidecar recovery and is stale after ordinary
+Save or edits. Insert > Undo Latest Passive Reference (local). No remote
+listener grant, target launch, automatic Save or arbitrary file access.
+Headless actual controller and menu callbacks tested; native physical dialog
+is optional and remains unverified where no Tk display is available.
+
+### HLTdiff: captured portable passive reference evidence (candidate)
+Direct generated .spectral text note names now include native restored
+EN-to-N carriers, with bounded strict typed proof. A rebased N in merge can
+reuse only an exact, lexically matched already captured comparison-side
+path (never a new outside target or symlink alias). Literal output
+references and original raw tokens remain unchanged, with side and merge
+precommit guards. Best-effort style recovery retains verified Ref buttons;
+a stale captured sidecar is localized to inert Ref? with target hidden,
+later rich styles and source text retained and raw output not writable.
+Even unchanged raw merge text rechecks observed reference dependencies
+before reusing a clean preview. Independently opened rebased paths outside
+the direct sidecar folder remain legacy N unless captured in that review.
+
+### Experimental native Tk passive-reference-only command session
+The default native SIP note-only and separate notes + established companion
+Save grants are unchanged. A distinct experimental local consent menu now
+offers a link-only capability; it cannot combine with Save, note or media
+insertion, source mutation, arbitrary paths or navigation. Exact hello
+advertises only link and rich.insert; no listener unless explicit local
+approval, verified current named source/revision, and no existing command
+transport or pending local reference dialog. Separate grant transition
+retires the old adapter/undo only after consent; committed sidecars remain.
+Actual protected canonical N carrier via local ReferenceController, strict
+receipt, no-pump dirty marking, exact idempotent Node/Tcl CLI replay, stale
+revision/source drift revocation, ordinary human Save and local one-batch
+undo. Actual local menu confirmation/mode exclusion and both external
+clients tested in headless model, not a native Windows display certification.
+Full scope and examples in the updated AI Command Client Guide.
+
+### Rich-layout review navigation (candidate)
+The separate faithful two-pane and four-pane VS Code webviews now
+navigate code and rich changes together in source reading order, rather
+than all rich records followed by code hunks. The host computes exact
+source-line labels from raw coordinates and left anchors; right-only
+changed spans use monotone source-replay order (only navigation, never
+an inferred match), with estimated/unanchored ordering clearly identified.
+Each row has a bounded searchable-by-native-select Jump to change list,
+All/Code/Enrichments/Formatting/Unpaired filter with explicit complete
+counts, accessible Alt+Up/Down and focus states, and stale note preview
+cleared on selection. A one-sided change scrolls the other pane for
+nearby context if linked scrolling is enabled, with no fabricated second
+marker/connector. Filtering is presentation-only, no source, author markup,
+CSP, merge choice or input authority change. Headless actual renderer
+entrypoint and source-order tests cover real k-d tree note changes and
+all 483 identities/24 notes/21 SVGs. Optional physical browser/VS Code
+driver extended for direct jump and keyboard navigation.
+The current faithful four-pane merge also shows exact host-derived counts
+of unresolved source/rich choices and mixed-stage guidance, without
+exposing choice IDs or adding a write/choice dispatcher. A context-changed
+explanation is clearly flagged for human review, not claimed incorrect.
+
+### Faithful visual merge: preview-only conflict choice controls (candidate)
+The original-layout parent webview can now show a bounded catalogue of
+the actual current source/rich conflict IDs, labels, exact/abbreviated
+literal alternatives, and current selections. No two-way visual stop is
+guessed to be a three-way conflict. A single explicit alternative choice
+rebuilds the complete authoritative checkedChoices manifest, verifies the
+same six saved snapshots and live-dirty state, uses the original review
+compute/revision/retirement path, then opens the refreshed faithful layout
+and synchronizes the original technical panel. Source choice changes
+discard old rich selections; mixed order changes retire unrelated atomic
+choices. Stale/forged/unknown/out-of-catalogue actions refuse. Technical
+unsent choices retire even an automatically refreshed visual pane.
+No path/Save/export or arbitrary manifest authority is granted. Only
+explicit original-review export may write a new folder, under unchanged
+guards. Offline demos remain read-only. Actual host model proof includes
+both source-first and mixed-order visual workflows, stale/dirty refusal,
+automatic refresh and original bytes unchanged; optional physical native
+choice button test registered, Windows/VS Code actual display pending.
+
+### Exact conflict-to-branch visual navigation (candidate)
+- A current host conflict can reveal its corresponding original branch layout stop only after an independent exact evidence match. Source groups are recreated from the same three source snapshots, group IDs/ranges and alternative hashes checked, exact base-to-branch edit replays account for earlier changes, and the complete difference of both alternatives must be a scalar-safe single local hunk with identical raw ranges and hashes in the actual two-way diff. Both typed source cues must have verified geometry anchors. Multi-hunk, boundary-crossing, omitted or unresolved geometry remains unlinked.
+- Ordinary named atomic rich conflicts require the unique exact ID, kind and original raw hash on both original branches, a strong pair, and one exact review stop. Aggregated order, anonymous, deleted, ambiguous or rebased raw payloads without exact originals remain unlinked.
+- "Locate conflict in branch panes" navigates only; it never posts a host message or changes a choice. It resets a filter if necessary, highlights the existing selected stop, and scrolls the branch row into view. Detached, disposed or asynchronously superseded controls cannot navigate. The original merge authority and separate explicit export are unchanged.
+- New exact group tests cover shifted/repeated source, common alternative prefix/suffix, multi-hunk refusal, tampering, ambiguous/deleted/aggregate records; current host model provides exact source and rich location. Optional actual VS Code native driver now locates before submitting the preview choice. Physical native verification still pending.
+- Real original k-d tree walkthrough has all 24 legacy notes without stable editor IDs. Two separated competing note edits are conservatively blocked by current rich merge despite unique anchors, not falsely linked. A future narrow anonymous-note exact-slot proof (all non-payload bytes/structural context and source invariant) or explicit stable-ID migration is required before offering those choices.
+
+### Legacy anonymous note exact payload-slot merge (isolated candidate)
+The original k-d tree walkthrough contains 24 old note buttons without stable IDs. Existing review refused competing edits even when unique source anchors existed. New note creation already assigns IDs; explicit identity promotion remains useful before general structural edits. This narrow alternative does not change IDs or use nearest anchors: the exact common source, outer shell, complete editor skeleton after removing only the canonical UTF-8 base64 data-message payloads, and every inventory ordinal/type/anchor must agree. Only strict native anonymous note buttons at distinct unique zero-width source offsets are eligible. Repeated anchors, untracked markup or named payload changes, moves, source divergence at the slot proof layer, invalid UTF-8, duplicate attributes and other unsupported states refuse.
+Five focused tests plus actual headless host preview test verify independent source-neutral selections, partial manifests, exact same-source preservation, 483 real k-d tree identities/24 notes/21 SVGs, output annotation origins, and a new-only explicit export receipt with all six originals unchanged. Complete anonymous-slot evidence is checked by the existing audit and bound into new-only normal/historical/relocated export approval and receipt. No remote/grant expansion. Native physical tests and exact entire suite remain pending. Mixed structural cases remain outside this exception.
+
+### Exact legacy note conflict location in the original branch layout (isolated)
+- Recompute the bounded anonymous payload-slot proof directly from all six verified original snapshots, not from a two-way unique-anchor guess. Require identical authoritative source on all three, exact original/normalised companion hashes and zero source rebase, same group IDs/ordinal/offset and original raw note hashes.
+- Each existing weak note's two visible candidate stops must be unique, unpaired, same exact ordinal, exact branch raw hash and source anchor, with unchanged anchored provenance. Only then join the two original branch stops and provide the local Locate action; preserve all other visual evidence and refuse incomplete/truncated/conflicting tables. No stable ID promotion, no generic two-way inference, no file/write/export authority.
+- Four focused pure cases and the actual headless host partial/final workflow pass; Locate controls tested for all exact bases and stale callbacks. Actual older k-d tree test now also asserts the two paired original rich note slots without changing 483 identities. That added fixture check and the entire combined matrix still await execution after the parent verification gate.
+- Combined focused verification on exact isolated candidate after clean parent 1017 web/89 supported core rerun: 28 focused location, proof, controls, navigation cases (including actual k-d tree two paired original note slots and 483 identities) plus 71 actual registered host/semantic cases all passed. Full independent complete matrix pending before release certification.
+
+### Ancestor versus verified merged legacy note payloads (isolated prototype)
+- The lower faithful visual row can join the exact selected anonymous note slots with their ancestor only after all six original saved hashes, unchanged source/zero rebase, exact original group identities and current complete choice manifest are independently checked. Recompute the narrow slot proof for these choices, require literal selected companion bytes/hash to equal the actual verified merged candidate, verify exact note-slot audit evidence, and require unique matching existing weak stops on both typed views. A retained ancestor choice creates no changed marker. Unrelated automatic changes and all ordinary two-way candidate identities remain unchanged.
+- Six pure focused visual cases and the actual headless host final-output model pass. Real k-d tree output-pair assertions added but not yet executed; whole exact matrix pending. Never modifies either file, inserts no ID, and does not broaden publication or remote authority.
+- Actual additional real k-d tree lower-row test passes (two exact selected anonymous note correspondences and unchanged source/483 identities/24 notes/21 SVG), alongside six pure visual and two actual headless host cases plus five slot proof cases. Private offline actual authored renderer demonstration contains unresolved branch and final selected output pages, read-only; not native screenshots or physical Windows certification.
+
+### Navigate selected verified legacy note results directly (isolated prototype)
+- In the genuine current merge layout, a proven exact selected anonymous note conflict has a separate **Locate selected result in merged pane** action when its selected note has a verified changed marker in the lower row. The branch Locate action remains separate. A verified ancestor-retained note shows an explicit no-changed-marker status instead of a fabricated output stop. Both actions are fixed-row local scrolling/navigation; no choice changes, host post, Save or export. A pending/unavailable output or stale callback has no output action.
+- Six pure visual proof tests, five actual choice control tests including disjoint branch/output routing, retained state and stale callback refusal, and the actual headless host alternative-to-ancestor retained transition pass. Complete independent matrix pending.
+- Combined focused rerun after exact parent gate: 6 anonymous visual proof + 5 actual choice controls + 5 slot proof including real k-d tree + 4 actual headless host tests passed (20). Actual retained ancestor transition and row-specific selected-output location verified. Native optional driver syntax passed; whole independent matrix pending.
+
+### HLTdiff: selected merged rich line location (isolated)
+- Fixed a concrete accuracy problem: selected merged preview highlight previously counted physical newlines inside serialized HLT tokens (including embedded reference payloads), and failed to advance the ancestor cursor over preceding unchanged material before later hunks. Adjacent chunks with no terminating newline could also shift an approximate range.
+- Replays actual selected HLT material slices and preserved intervening ancestor material, counting only literal text newlines and native embedded cells for logical rows. The computed line-shape must equal both the exact current automatic raw merge and the verified clean rendered material, with captured original and side-draft guards. Dirty/provisional/recovery, stale capture, empty selection or geometry mismatch clears/withholds the marker, never clips a wrong marker into view. Only the existing rendered choice flash changes; merge computation, raw preservation, current main-pane orange outline, and save/undo authority unchanged.
+- 21 deterministic headless assertions with actual HLT slice and merge builder procedures: separated replacements/insertions, both orders, multiline reference payload, no-newline boundary, whole-left path, actual highlight and refusal. Native GUI not tested; full matrix pending.
+- Replaced previously inert HLT-mode ReCenter control with explicit **Locate HLT**; uses exact current selected material in the lower rendered pane and explains when no proven marker is available without changing edits. Navigation to another upper diff clears old lower flash (no stale cue). Plain-mode ReCenter unchanged. 25 geometry/guard/Locate assertions and 21 actual dock lifecycle/control assertions passed headlessly.
+
+### Native passive-reference insertion bounded digest performance
+- Initial merged-output Locate release candidate web1037 passed and 87/89 native core groups passed; two unchanged CLI reference insertion tests failed both initially and on an exact fresh isolated retry under resource slowdown. Test-only timing diagnostics (no payload or secret logs) showed a single protected insert made 34 fixed SHA helper calls taking 13.591s plus three canonical helper calls taking 1.288s, overall 16.598s exceeded the existing 15s client deadline.
+- Exact-byte memoization is strictly scoped to one trusted synchronous reference adapter/controller operation, cleared in finally. Actual live source and protected captures still read and check original bytes/identities on every verification; only an identical binary byte-key digest can reuse a previous verified result. Every cache miss uses the original fixed Node SHA helper, and even cache hits check fixed helper availability/observed identity and Node command; missing/change/error invalidates scope. Bounded small entries, no persistent/revision/path cache, no new remote or Save grant, no timeout relaxed.
+- Both formerly failing actual Node/Tcl link-only CLI suites passed in isolated optimization tests with unchanged deadlines (68 and 59 assertions), scoped SHA known-answer/binary/cache/invalid helper proof 13 and existing fixed canonical preflight24 passed. Combine with HLTdiff exact selection location after independent focused regression verification and then complete exact release audit.
+- Combined focused exact isolated root: all 12 selected native/headless groups passed (including both previously failed actual link-only Node/Tcl CLI suites with unchanged deadlines, scope/preflight, local controller, current-name Save, HLT scroll/canonical/dock/orange/exact selected material and reference review). Whole exact independent matrix now required before certification.
+
+
+### Exact verified parent and direct visual pick
+- Parent f8bc866: full independent cloud actual 1,037 web across 13 exact registered shards, 91/91 supported core groups, zero failures/blocks; 16 separate optional prerequisites blocked. Both prior link-only tests passed with unchanged deadlines, full package/receipt and extracted AI kit audit complete.
+- Explicit one-shot **Pick change** in the faithful rich-layout review: freshly painted trusted clipped geometry only, exact current visible filtered markers, explicit overlap choice with no guessed counterpart. Clicking outside a marker does not select; Escape/navigation/filter cancel. Normal note/ref clicks and read-only source/companion behavior unchanged. Focused geometry and actual pair DOM model passed; native browser smoke extended, not claimed passed. New exact full gate pending.
+
+
+### Coherent next release: literal notes, raw merge history and standalone imports
+- Rich layout: 240-character inherited semantic summary no longer masquerades as full note detail. Strict canonical base64 and exact UTF-8, bounded literal display (8192 per note, 256 KiB per tree), explicit complete/excerpt/unavailable/label status, separate exact paired old/new text. All real 24 k-d tree note bodies exactly preserved, no guessed counterpart, no script or file operations.
+- Native HLTdiff: bounded raw Text Undo/Redo local to current review generation, resets on actual automatic replacement, rich-to-raw sync and new review; no-op retains history. Failed reset disables Undo, failed disable invalidates review readiness. Clear Rich->Raw and Raw->Rich controls preserve existing draft confirmations, projection and commit guards. Physical native Tk smoke added.
+- Portable standalone editor: one active attachment import (removed duplicate stale implementation); exact shared deferred leases, mutation observer epoch and original range/source-binding snapshot, same-byte edit/undo and stale file reads refuse. SVG and attachment insert source-neutral after original selected code, never delete it or follow newer caret; detached clone, reparse and postprojection proofs. Audio/video recording now guards permission/start/read by original document action, stops stream tracks before encoding and retains stale/failed recordings locally with deliberate download/discard. No automatic recovery download or remote grant; other delayed operations remain separate. Existing local command palette and deliberate source imports unchanged. Native parity smoke added.
+- Combined full gate required; all focused prototypes passed, native desktop results pending.
+- Exact verified parent ced3908 now passed 1,041 web across 13 exact sequential registration shards and 91/91 supported core groups, no failures; 16 separate optional prerequisite blocks. Complete exact source package and actual client kit verified. The new combined candidate has 1,055 registered web cases across 14 shards; focused 71 web and 366 HLT assertions passed, including subsequent late-recording-event owner fence regression. Full exact test gate required.
+
+- Candidate 4d05120 full actual registered web execution reported 1,053/1,055 passes and two obsolete assertion failures: the older literal note renderer test expected the old unlabeled short preview, and the older standalone media test asserted the previous unsafe inline insertion spelling. Native matrix was intentionally stopped after 16 passing supported non-web groups (web group failed), no release certification. Revised tests require explicit short-preview status and verified captured-target, collapsed, detached/reparse projection and source-neutral insertion; existing actual behavioral guards remain. Fresh exact full verification required.
+
+### Native local image proof performance
+- Actual prior scalar local-only v2 image undo diagnostic: 330 fixed SHA calls, only three distinct exact <=84-byte inputs in this fixture, SHA time 243864ms of 322837ms. Scoped candidate same 330 calls and three exact identities, SHA25618ms of 121749ms (89.5% SHA-time reduction and 62.3% overall in this cloud run; not physical Windows certification or universal benchmark).
+- Use existing bounded exact-byte SHA scope within actual trusted synchronous local image transaction, one-shot undo binding/operation, and outer fixed application controller operation. All live source/identity/ownership/overview/pixel/sidecar checks remain, same fixed Node helper and observed helper binding, no grant/deadline/cache over persistent revision or file path. Scope finally clears on success, early/clean refusal, uncertainty, stale/consumed undo and local controller fault. No native remote activation; actual no-event-pump controller proof retained.
+- Focused actual digest13, native transaction13, undo18 (profile), controller13 passed, no remote grant. Exact user-delivered parent 5f91c7c full 1055 web/91 core passed. New full exact gate pending.
+
+
+### Visual overview and exact standalone clipboard
+- Faithful rich comparison now has narrow outer change overview rails (including four-pane output comparison). Actual measured document geometry only, viewport band, current orange, exact marker selection or explicit overlapping-bucket choice. No invented matching, no host action or writes. Actual focused model and navigation tests preserve existing correspondence geometry. Physical browser pending.
+- Standalone multi-cursor clipboard binds captured original cursor objects/ranges/source binding to exact mutation epoch, including byte-identical edit/undo and expired read. Plain text is literal text nodes and logical breaks, including angle brackets, whitespace-only and tabs; detached additive source proof before mutation and exact postprojection after. Read denied fallback to permitted plain clipboard. Existing rich paste behavior retained, hydrate pasted fragment only. Line-wise commands now operate on logical source lines, not wrapped visual lines; structured/enriched/cursor editors refuse before clipboard read rather than flatten content or mutate labels. Special segment trim preserved; ordinary rich copy/paste unaffected. New model and optional physical browser probes; no native browser result yet.
+- Exact parent 35ab06f fully verified 1,055 web /91 supported core, zero failures/blocks; 16 optional native prerequisites blocked. Actual four native local image transaction/undo/controller groups measured 740.057s down to247.061s under these cloud gates. Current combined 1063 web registration and111 focused actual tests passed, full exact gate required.
+
+
+### Ordinary clipboard safety and concise AI handoff
+- Standalone whole-editor Copy now uses same dual exact source/rich HTML proof, confirmed synchronous copy event and restores exact prior selection/direction/focus/scroll; no accidental select-all replacement. Changed editor keeps newer selection; truthful failure if copy not confirmed. Ordinary Ctrl+C unchanged.
+- Native standalone paste hydration now only after matching trusted insertFromPaste input on same document/source binding, previous IDs/content protected and only new controls initialized; cleanup timer cannot mutate later docs. Actual native browser paste remains a Windows smoke rather than a cloud-headless claim.
+- Concise Spectral AI Quickstart supplements full guide: local opt-in, token only in local environment, exact hello/capabilities/indexed note/current-name Save, source neutrality check and safe uncertain response handling, separate local source proposal. Protocol wire version unchanged (additive revision 3 docs reconciled). Three new JSON requests schema validated; protocol manifest and independently assembled/extracted 68-file typed client kit actual Node/Tcl interoperability/replay/no grant audited.
+
+### Faithful rich review linked-scroll stability
+- Capture scroll events still repaint exact overlays/overview; nested overflow/diagram scrolling invalidates geometry anchors but does not move the other pane, and unchanged vertical root coordinates (e.g. horizontal-only scroll) do not trigger linked scroll. Subsequent true vertical document motion uses measured current anchors.
+- Programmatic peer scroll fence now binds actual post-assignment position, including browser snapping/rounding/refusal, and does not recreate a consumed expectation. An independent user's later motion still links. Link checkbox resynchronizes position bookkeeping without forcing a jump; the orange selected outline, exact markers and source/review authority remain unchanged.
+- Actual model regression originally reproduced wrong peer movement on inherited capture events. New tests cover horizontal/nested events, actual root scroll, post-assignment snapping/no-op, initial selection, relink and nested geometry change. Native physical browser/Windows validation pending.
+
+### Find changes in the visually faithful review
+- The read-only visual diff and merge panes now have a literal case-insensitive **Find** field, composing with Code/Enrichments/Formatting/Unpaired filters and source-ordered change navigation. It searches bounded displayed change labels, validated note/reference preview text and bounded code hunk text/context, never hidden markup or omitted content. Counts describe the actual matching displayed stops; empty results clear navigation, not source or merge choices. Escape clears the query, and a deliberate exact Locate action reveals hidden verified stops by resetting filters/search.
+- No regex, author HTML execution, guessed correspondence, source edits, or grant. Search fields are bounded and passive, status explicitly reports preview-only scope/omitted stops. Actual model tests and native optional driver included.
+
+### HLTdiff native Find match-span correctness
+- Find now uses the actual Tk Text `search -count` span with the same case, exact/regexp and direction settings. No second regexp on a single-line substring; this prevents incorrect or failed case-insensitive/multiline selection, including valid zero-length matches. Empty query and malformed regexp do not modify selection or source. History binds the exact query/options/pane, starts at the correct document end, respects a changed cursor and reverses direction in place.
+- Actual headless Text model verifies match length, wrap/repeat starting position, pane change, literal dash, zero-length, malformed/no-result preservation; new native optional Tk fixture verifies actual native selection and source bytes, not physically run in this cloud environment.
+
+### Native Spectral rich search formatting uses exact Text spans
+- The native editor's search-to-format action no longer re-runs regexp against a single-line substring after Tk reports a match. It uses the actual `search -count` extent, with the original case/exact/regexp settings, for both context checks and rich tag updates. Multiline matches therefore paint their actual span; zero-width matches advance without painting or erasing unrelated existing rich tags. A clamped index terminates cleanly.
+- Invalid regular expressions are rejected before tag configuration or Remove Previous, and numeric-looking search strings are compared as literal strings. The formatting pass no longer services arbitrary UI events mid-loop; it returns to the event loop after formatting completes. This does not change the separate annotate-with-note, replace, or popup search commands.
+- An actual shipped-procedure headless Text model and optional physical Tk Text test cover the span, leading dash, context rejection, zero-width progression, invalid regex preservation, link tags and source text. Native GUI validation is still separate.
+
+### Native search arrow navigation follows current text, not stale cached rows
+- The native highlighter's Up/Ctrl+Up and Ctrl+Down navigation now searches the current Text document using the exact current literal/regexp, case and context settings. It uses native index comparison across lines (not decimal comparisons of line.column strings), advances past zero-width matches and wraps across actual valid matches, with selected-range matches fully contained.
+- Arrow navigation moves the insertion caret and viewport, with a status location; it does not call the formatting action, create results windows, modify rich tags or selection, make undo entries, or reinterpret old cached positions after a document edit/open. Enter/Down remain the explicit rich-formatting operation. Existing separate annotation/search/replace actions are unchanged.
+- Actual shipped-procedure headless model and an optional actual Tk Text fixture cover changed documents/options, wrap, numeric line ordering, multiline contexts, zero-width, selected ranges and no-match/malformed-pattern preservation. Native GUI is not certified on cloud.
+
+### Native highlighter search-result source binding
+- Highlighter and multi-search result windows retain local proof of the original editor instance/open generation, filename, exact text and indexed embedded image/window inventory, plus every actual emitted row and span. A changed source or glyph position, a different/same-file reopened document, or an altered/ambiguous row cannot select or insert notes at stale coordinates. The old results remain readable/copyable/filterable; filtered windows inherit rather than renew the original proof. Unrelated external-tool result windows keep their existing workflow.
+- Select Locations uses exact matched spans, Select Lines uses the covered source lines. Bound note insertion prevalidates every row, then inserts from descending native positions without dispatching nested UI events or guessing offsets. It reports partial failure and old result locations become stale after note insertion. Multi-search rechecks the binding after color dialogs, before sorting/creating targets and following symbolic links. Sorting uses recorded positions/query; extra symbolic-summary text or malformed rows must be filtered to intact result rows before bulk actions.
+- Proof memory is bounded; oversized results remain readable rather than authorizing unknown coordinates. Genuine local note insertion and the plain compiler-visible source remain separate. Actual shipped callbacks are covered by a headless model, with optional real Tk Text fixture; full desktop verification remains pending.
+
+### Visual review Find explains its matches
+- The selected matching change shows a small evidence panel naming the exact displayed field (code preview, side-specific note/reference or label) and up to three bounded literal excerpts. Text is inert and original, not author HTML; lowercase expansion maps to whole Unicode code points, and any unprovable excerpt falls back to the truthful field label. No hidden or omitted payloads searched and no new correspondence, source changes, or merge authority.
+- Enter and Shift+Enter in the Find input cycle only the currently filtered matching changes with wrap, retaining query, category and focus; IME composition and modified shortcuts are not intercepted. Escape clears as before. No-match and empty-query hide stale evidence. Exact Locate still reveals a verified hidden stop.
+- Actual rendered-pair model includes side-specific evidence, long Unicode note excerpts, literal angle brackets, filter wrapping, repeated and empty/invalid-result navigation. Physical browser/Windows smoke remains separate.
+
+### VS Code executable rich diff / three-way merge showcase
+- The active extension now bundles a deterministic real three-branch retry-delay project with exact ordinary JavaScript plus rich HTML companions, source-neutral SVG diagrams and competing/independent explanatory notes. The actual source + note merge has one conflict in each layer and nine checked resolution combinations, with independent code and rich changes retained and faithful lower merged preview verified.
+- Launch `launch_spectral_vscode_diff.bat` or `launch_spectral_vscode_3way.bat` in the extension folder: fixed bundled workspace, isolated VS Code profile, exact saved inputs, existing source-aligned and rich review panels, no pickers and no automatic writes. The contributed Showcase palette command supplies a manual fallback; launch only auto-opens on explicit local mode + exact demo workspace + trust. Normal external workspaces are unaffected. Windows launch physical smoke remains outstanding.
+
+### Direct standalone HTML diff and third showcase launcher
+- **Spectral Web: Compare Two Standalone HTML Files** selects two local saved Spectral HTML documents, without requiring any independent source files. The read-only faithful view derives each logical source projection from its verified editor div, labels that limited authority and embedded metadata agreement/disagreement, rejects malformed/ambiguous boundaries, and never executes original shell scripts or writes a source file. Metadata disagreement is visible for legacy walkthroughs; invalid metadata is refused. Exact selected HTML snapshots and dirty/open state guard review freshness.
+- The bundled showcase now includes two metadata-free standalone HTML exports and `launch_spectral_vscode_html_diff.bat` in addition to the two-way source/HTML-pair and three-way merge launches. All three open exact bundled files with no picker, through actual host review code, verified nine source/note choices and no original writes.

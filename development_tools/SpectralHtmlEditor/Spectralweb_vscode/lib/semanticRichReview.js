@@ -12,6 +12,7 @@ const {replaceVerified,uniqueGap}=require('./semanticMergePreview');
 const {orderedAdditionReview}=require('./semanticOrderedAdditions');
 const {reviewMultiOrderedAdditions}=require('./semanticMultiOrderedAdditions');
 const {reviewMixedOrderAtomic}=require('./semanticMixedOrderAtomic');
+const {proveAnonymousNoteSlots}=require('./anonymousNoteSlotProof');
 const hash=s=>createHash('sha256').update(s,'utf8').digest('hex');
 const sides=['base','left','right'];
 const keys=(x,k)=>x&&typeof x==='object'&&!Array.isArray(x)&&JSON.stringify(Object.keys(x).sort())===JSON.stringify([...k].sort());
@@ -130,6 +131,37 @@ function reviewMixedGroups(base,left,right,options,manifest,common){
             explicitMixedOrderAtomicEvidence:evidence,explicitMixedOrderAtomicEvidenceSha256:hash(JSON.stringify(evidence))},
         notice:'Explicit disjoint order and stable atomic choices verified in two bound stages against original input hashes; inert companion only, no files written.'};
 }
+// Exact legacy note payload-slot exception, strictly separate from
+// ordinary stable-ID, moved, order, deletion or mixed record handling.
+function reviewAnonymousSlots(base,left,right,options,manifest,common,conflicts){
+    const p=proveAnonymousNoteSlots(base,left,right,options);
+    if(p.status!=='needs-slot-choices'||p.groups.length!==conflicts.length)return null;
+    const groups=[];
+    for(const g of p.groups){
+        const d=conflicts.find(x=>x.base?.ordinal===g.ordinal);
+        if(!d)return null;
+        const alternatives={base:d.base,left:d.left.item,right:d.right.item};
+        if(!sides.every(k=>alternatives[k]?.id===null&&alternatives[k]?.kind==='note'&&alternatives[k].ordinal===g.ordinal&&alternatives[k].rawHash===g.alternatives[k].rawHash))return null;
+        groups.push({id:g.id,recordId:'Legacy anonymous note · source offset '+g.sourceOffset,type:'anonymous-exact-payload-slot',
+            anonymousExactSlot:true,sourceOffset:g.sourceOffset,slotOrdinal:g.ordinal,alternatives});
+    }
+    const chosen=choicesFor(manifest,common.reviewId,groups);
+    const choicesTemplate={format:'spectral-rich-choices-v1',reviewId:common.reviewId,choices:groups.map(g=>({id:g.id,choose:chosen.get(g.id)??null}))};
+    const report={...common,groups:groups.map(g=>({...g,choose:chosen.get(g.id)??null})),choicesTemplate,unsupported:[],ambiguities:[]};
+    if(groups.some(g=>!chosen.get(g.id)))return {...report,status:'needs-rich-choices'};
+    const q=proveAnonymousNoteSlots(base,left,right,options,{...p.choicesTemplate,choices:choicesTemplate.choices});
+    if(q.status!=='verified-slot-preview')return {...report,status:'blocked',code:'anonymous-slot-verification-failed',reason:q.reason};
+    const decisions=groups.map(g=>({groupId:g.id,ordinal:g.slotOrdinal,sourceOffset:g.sourceOffset,choice:chosen.get(g.id),
+        rawHash:g.alternatives[chosen.get(g.id)].rawHash,alternatives:sides.map(k=>g.alternatives[k].rawHash)}));
+    const evidence={slotProofReviewId:q.reviewId,maskedSha256:q.maskedSha256,slotCount:q.slotCount,decisions};
+    return {...report,status:'verified-rich-choice-preview',sourceCandidate:q.sourceCandidate,sourceSha256:q.sourceSha256,sourceBytes:Buffer.byteLength(q.sourceCandidate),
+        companionHtml:q.companionHtml,companionSha256:q.companionSha256,companionBytes:Buffer.byteLength(q.companionHtml),
+        selections:q.selected,normalizedHtmlHashes:{base:hash(base),left:hash(left),right:hash(right)},
+        ...(options.traceAnnotationOrigins===true?{annotationOrigins:q.annotationOrigins}:{}),
+        proof:{explicitRichChoicesVerified:true,originalSourceUnchanged:true,outerBytesPreserved:true,commonShellVerified:true,metadataExact:true,companionRoundTrip:true,
+            explicitAnonymousNoteSlotsVerified:true,anonymousNoteSlotEvidence:evidence,anonymousNoteSlotEvidenceSha256:hash(JSON.stringify(evidence))},
+        notice:'Legacy anonymous note payload choices verified by complete exact source-neutral slot skeleton. Original note IDs remain absent; no file writes.'};
+}
 function reviewRich(baseHtml,leftHtml,rightHtml,options={},manifest){
     const original=reviewMerge(baseHtml,leftHtml,rightHtml,options);
     const common={format:'spectral-rich-review-v1',reviewId:original.reviewId,inputs:original.inputs,requiresReview:true,mergeReady:false};
@@ -138,6 +170,10 @@ function reviewRich(baseHtml,leftHtml,rightHtml,options={},manifest){
     if(src!==options.leftSource||src!==options.rightSource)
         return blocked('source-differs','this review operates only on three identical authoritative source files; resolve source separately');
     const primitiveConflicts=original.rich.decisions.filter(d=>d.status==='conflict');
+    if(primitiveConflicts.length&&!original.rich.ambiguities.length&&primitiveConflicts.every(d=>d.type==='competing-rich-changes'&&d.base?.id===null&&d.base.kind==='note'&&d.left.item?.id===null&&d.right.item?.id===null)){
+        const anonymous=reviewAnonymousSlots(baseHtml,leftHtml,rightHtml,options,manifest,common,primitiveConflicts);
+        if(anonymous)return anonymous;
+    }
     if(primitiveConflicts.length&&primitiveConflicts.every(d=>d.type==='competing-addition')){
         const ordered=reviewOrderedGroup(baseHtml,leftHtml,rightHtml,options,manifest,common);
         if(ordered)return ordered;

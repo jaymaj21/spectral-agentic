@@ -81,7 +81,7 @@ function mergeNavigationOffset(overview,sourceDiffs,review,side,target){
     }
     throw err('Invalid original source navigation target.');
 }
-function openMergeReviewPanel(vscode,context,files,preparedInput=null,provenance=null){
+function openMergeReviewPanel(vscode,context,files,preparedInput=null,provenance=null,openFidelityInitially=false){
     const input=preparedInput??snapshotInputs(vscode,files);
     if(preparedInput)verifySnapshots(vscode,input.snapshots);
     const overview=branchOverview(input),sourceDiffs=sourceDifferences(input);
@@ -91,9 +91,9 @@ function openMergeReviewPanel(vscode,context,files,preparedInput=null,provenance
     review=compute();
     verifySnapshots(vscode,input.snapshots);
     const exportFiles=Object.fromEntries(sides.map((side,i)=>[side,{source:input.snapshots[2*i].filename,html:input.snapshots[2*i+1].filename}]));
-    const render=(value=review,rev=revision,pending=pendingExport,completed=exported)=>renderReviewHtml(
+    const render=(value=review,rev=revision,pending=pendingExport,completed=exported,fidelityOpen=false)=>renderReviewHtml(
         pending?{status:'approval-required',review:value,approvalTemplate:pending.approval}:value,
-        {webview:{session,revision:rev,branches:overview,sourceDiffs,output:outputOverview(value),exported:completed,renderedLanePaging:true,fidelityMergeAvailable:overview.left.projectionVerified&&overview.right.projectionVerified}});
+        {webview:{session,revision:rev,branches:overview,sourceDiffs,output:outputOverview(value),exported:completed,renderedLanePaging:true,fidelityOpenForRevision:fidelityOpen===true,fidelityMergeAvailable:overview.left.projectionVerified&&overview.right.projectionVerified}});
     const ensurePage=page=>{if(Buffer.byteLength(page,'utf8')>MAX_HTML)throw err('Review exceeds webview display budget.');return page;};
     const first=render();
     if(Buffer.byteLength(first,'utf8')>MAX_HTML)throw err('Review exceeds webview display budget.');
@@ -116,6 +116,43 @@ function openMergeReviewPanel(vscode,context,files,preparedInput=null,provenance
     };
     const reply=(type,message)=>{if(!disposed&&!stale)void Promise.resolve(panel.webview.postMessage({type,session,revision,message})).catch(()=>{});};
     const check=()=>{if(disposed||stale)return false;try{verifySnapshots(vscode,input.snapshots);return true;}catch{invalidate();return false;}};
+    // Both the original technical review and the faithful preview-only
+    // choice controls use this exact same manifest validator, compute,
+    // live snapshot recheck, revision retirement and no-write update.
+    const applyPreviewChoices=(choices,expectedReview,expectedRevision,reopenFidelity=false)=>{
+        if(review!==expectedReview||revision!==expectedRevision||!check())return false;
+        const validated=checkedChoices(choices,review.choicesTemplate);
+        const next=compute(validated);
+        if(!check())return false;
+        const page=ensurePage(render(next,revision+1,null,null,reopenFidelity));
+        if(disposed||stale||review!==expectedReview||revision!==expectedRevision||!check())return false;
+        review=next;pendingExport=null;exported=null;revision++;retireFidelity();panel.webview.html=page;
+        return true;
+    };
+    const openCurrentFidelity=()=>{
+        const rev=revision,current=review;
+        if(!overview.left.projectionVerified||!overview.right.projectionVerified||!check())return;
+        closeFidelity();
+        fidelityPanel=openFidelityMergePanel(vscode,context,input,current,rev,
+            ()=>!disposed&&!stale&&revision===rev&&review===current,{
+                validate:checkedChoices,
+                apply:(choices,authority)=>{
+                    if(busy||disposed||stale||review!==current||revision!==rev||authority.revision!==rev||authority.reviewId!==current.reviewId)return false;
+                    busy=true;
+                    try{
+                        if(!applyPreviewChoices(choices,current,rev,true))return false;
+                        // Recreate the faithful layout from the new exact
+                        // verified host revision, not old companion data.
+                        // The original review already advanced, even if
+                        // rendering the new rich panel fails; no files saved.
+                        try{openCurrentFidelity();}
+                        catch(e){reply('mergeReviewError','Choice applied to preview, but refreshed rich layout unavailable: '+(e?.message??'verification failed')+'. Return to the original review.');}
+                        return true;
+                    }catch{reply('mergeReviewError','Choice could not be verified. No files changed.');return false;}
+                    finally{busy=false;}
+                }
+            });
+    };
     // Full trace is recomputed only in the host on an explicit
     // native audit action. Ordinary panel never receives allRecords.
     const currentAudit=()=>{
@@ -205,10 +242,7 @@ function openMergeReviewPanel(vscode,context,files,preparedInput=null,provenance
                 if(!overview.left.projectionVerified||!overview.right.projectionVerified||!check())return;
                 busy=true;
                 try{
-                    const rev=revision,current=review;
-                    closeFidelity();
-                    fidelityPanel=openFidelityMergePanel(vscode,context,input,current,rev,
-                        ()=>!disposed&&!stale&&revision===rev&&review===current);
+                    openCurrentFidelity();
                 }catch(e){reply('mergeReviewError','Rich layout preview unavailable: '+(e?.message??'verification failed')+'. Source-aligned review remains available.');}
                 finally{busy=false;}
                 return;
@@ -243,14 +277,7 @@ function openMergeReviewPanel(vscode,context,files,preparedInput=null,provenance
             if(m.type!=='applyChoices'||!exact(m,['type','session','revision','choices']))return;
             busy=true;
             try{
-                const choices=checkedChoices(m.choices,review.choicesTemplate);
-                if(!check())return;
-                const next=compute(choices);
-                if(!check())return;
-                const page=render(next,revision+1,null,null);
-                if(Buffer.byteLength(page,'utf8')>MAX_HTML)throw err('Review exceeds display budget.');
-                if(disposed||stale||!check())return;
-                review=next;pendingExport=null;exported=null;revision++;retireFidelity();panel.webview.html=page;
+                applyPreviewChoices(m.choices,review,revision);
             }catch{reply('mergeReviewError','Choice could not be verified. No files changed. Check the current review and try again.');}
             finally{busy=false;}
         });
@@ -262,7 +289,13 @@ function openMergeReviewPanel(vscode,context,files,preparedInput=null,provenance
         showSub=panel.onDidChangeViewState?.(e=>{if(e.webviewPanel.visible&&!busy&&!stale)check();});
         disposeSub=panel.onDidDispose(close);
         context.subscriptions.push(panel);
-        if(!stale)panel.webview.html=first;
+        if(!stale){
+            panel.webview.html=first;
+            if(openFidelityInitially===true){
+                try{openCurrentFidelity();}
+                catch(e){reply('mergeReviewError','Rich layout preview unavailable: '+(e?.message??'verification failed')+'. Source-aligned review remains available.');}
+            }
+        }
         return panel;
     }catch(e){close();panel.dispose();throw e;}
 }

@@ -81,6 +81,7 @@ if(!optionalOnly){
     }
     run('Loopback TCP clients and server',jm,process.execPath,['test_cmd_server.cjs'],{TCLSH:tcl});
     run('Strict SIP/1 Tcl protocol conformance',jm,process.execPath,['test_sip_protocol.cjs'],{TCLSH:tcl});
+    run('Tcl scoped exact-byte digest proof (fixed local helper)',jm,tcl,['test_sip_digest_scope.tcl']);
     run('Tk local typed PNG preflight (fixed helper, no grant)',jm,tcl,['test_sip_tk_png_preflight.tcl']);
     run('Exact decoded PNG RGBA sample identity (independent fixtures)',web,process.execPath,['test/test-semantic-png-pixels.cjs']);
     run('Fixed local PNG pixel proof (strict typed Node CLI)',jm,process.execPath,['test-sip-preflight-png-pixels.cjs']);
@@ -101,6 +102,14 @@ if(!optionalOnly){
     run('Tcl unsafe prototype explicit local consent/expiry',jm,tcl,['test_legacy_consent.tcl']);
     run('Tk SIP source-anchor proof (headless model)',jm,tcl,['test_sip_tk_anchors.tcl']);
     run('Tk SIP note sidecar staging',jm,tcl,['test_sip_tk_sidecars.tcl']);
+    run('Fixed local Node passive reference carrier preflight (no grant)',jm,process.execPath,['test_sip_preflight_reference.cjs']);
+    run('Tk fixed passive reference canonical proof (no grant)',jm,tcl,['test_sip_tk_reference_preflight.tcl']);
+    run('Tk passive reference N sidecar staging (no grant)',jm,tcl,['test_sip_tk_reference_stage.tcl']);
+    run('Tk passive reference protected transaction (headless model, no activation)',jm,tcl,['test_sip_tk_reference_transaction.tcl'],{},180000);
+    run('Tk passive reference existing HLT N/EN roundtrip (headless model)',jm,tcl,['test_sip_tk_reference_hlt.tcl']);
+    run('Tk local passive reference N/EN click inspection (headless model)',jm,tcl,['test_tk_passive_reference_inspector.tcl']);
+    run('Tk local passive reference controller and persistence (headless model)',jm,tcl,['test_tk_reference_local_controller.tcl'],{},180000);
+    run('Tk actual local passive reference menu/controller (headless model)',jm,tcl,['test_tk_reference_local_ui.tcl'],{},180000);
     run('Tk SIP recoverable note transaction (headless model)',jm,tcl,['test_sip_tk_transaction.tcl']);
     run('Tk SIP protected-rich state (headless model)',jm,tcl,['test_sip_tk_protected_state.tcl']);
     run('Tk semantic image ownership (scalar headless model)',jm,tcl,['test_tk_image_ownership.tcl'],{SPECTRAL_TEST_HLT_COORDINATES:'scalar'},180000);
@@ -126,11 +135,16 @@ if(!optionalOnly){
     run('Tk SIP actual HLT Save plan and local persistence bridge (headless model)',jm,tcl,['test_sip_tk_persistence_bridge.tcl'],{},180000);
     run('Experimental Tk SIP local controller and granted Save (headless model + real loopback)',jm,tcl,['test_sip_tk_local_control.tcl'],{},240000);
     run('Actual Node/Tcl CLI current-name Tk Save interoperability',jm,tcl,['test_sip_tk_cli_save.tcl'],{},150000);
+    run('Tk isolated passive-reference-only Session actual Node/Tcl CLI (headless editor)',jm,tcl,['test_sip_tk_reference_link_session.tcl'],{},180000);
+    run('Tk explicit passive-reference-only local menu grant actual Node/Tcl CLI (headless editor)',jm,tcl,['test_sip_tk_reference_local_grant.tcl'],{},180000);
     run('Tk SIP guarded passive mixed-media HLT Save and restore (headless model)',jm,tcl,['test_sip_tk_passive_save.tcl'],{},180000);
     run('Tk HLT visible-style Save and exact strict restore (BMP headless model)',jm,tcl,['test_sip_tk_style_save.tcl'],{},180000);
     run('Tk HLT visible-style Save and Unicode scalar-coordinate restore',jm,tcl,['test_sip_tk_style_save.tcl'],{SPECTRAL_TEST_HLT_COORDINATES:'scalar'},180000);
     run('Tk HLT visible-style Save and UTF-16-coordinate restore',jm,tcl,['test_sip_tk_style_save.tcl'],{SPECTRAL_TEST_HLT_COORDINATES:'utf16'},180000);
     run('Tk literal attachment UI callbacks (headless model)',jm,tcl,['test_tk_literal_callbacks.tcl']);
+    run('Tk exact rich search formatting span (headless Text model)',jm,tcl,['test_tk_search_format_span.tcl']);
+    run('Tk current document search arrow navigation (headless Text model)',jm,tcl,['test_tk_search_navigation.tcl']);
+    run('Tk original document search result action guard (headless Text model)',jm,tcl,['test_tk_search_result_binding.tcl']);
     run('Tk actual local note revision guard (headless model)',jm,tcl,['test_tk_local_note_guard.tcl']);
     run('Tk literal STXT archive and restore (headless model)',jm,tcl,['test_tk_stxt_literal.tcl']);
     run('Tk literal HTML source and styles (actual exporter)',jm,tcl,['test_tk_html_literal_export.tcl']);
@@ -149,6 +163,9 @@ if(!optionalOnly){
     run('HLT rendered-side canonical material guard (headless Tk dump model)',jm,tcl,['test_hltdiff_side_canonical.tcl']);
     run('HLT embedded merge preview lifecycle (headless Tk geometry model)',jm,tcl,['test_hltdiff_merge_dock.tcl']);
     run('HLT current diff orange outline (headless Tk geometry model)',jm,tcl,['test_hltdiff_current_outline.tcl']);
+    run('HLT exact Find span and pane search history (headless Text model)',jm,tcl,['test_hltdiff_find.tcl']);
+    run('HLT exact rendered merge choice material location (headless model)',jm,tcl,['test_hltdiff_rendered_choice_location.tcl']);
+    run('HLT passive reference semantic evidence and guarded review (headless model)',jm,tcl,['test_hltdiff_passive_reference_review.tcl']);
 } else skipMessages.push('SKIPPED core (explicit --optional-only)');
 if (flags.includes('--browser')) {
     category='browser';
@@ -161,6 +178,10 @@ if (flags.includes('--tk')) {
     const virtual = process.platform === 'linux' && !process.env.DISPLAY;
     run('HLT diff and merge with Tk',jm,virtual?'xvfb-run':tcl,
         virtual?['-a',tcl,'run_hltdiff_tests.tcl']:['run_hltdiff_tests.tcl']);
+    run('Native Tk local passive reference inspector',jm,virtual?'xvfb-run':tcl,
+        virtual?['-a',tcl,'test_tk_passive_reference_inspector_native.tcl']:['test_tk_passive_reference_inspector_native.tcl']);
+    run('Native Tk local passive reference dialog',jm,virtual?'xvfb-run':tcl,
+        virtual?['-a',tcl,'test_tk_reference_local_ui_native.tcl']:['test_tk_reference_local_ui_native.tcl']);
     run('Native Tk SIP source and sidecar parity',jm,virtual?'xvfb-run':tcl,
         virtual?['-a',tcl,'test_sip_tk_native_anchors.tcl']:['test_sip_tk_native_anchors.tcl']);
     run('Native Tk protected-rich state',jm,virtual?'xvfb-run':tcl,
@@ -181,6 +202,12 @@ if (flags.includes('--tk')) {
         virtual?['-a',tcl,'test_tk_source_save.tcl','--native']:['test_tk_source_save.tcl','--native']);
     run('Native Tk exact opened source and companion guard',jm,virtual?'xvfb-run':tcl,
         virtual?['-a',tcl,'test_tk_source_guard.tcl','--native']:['test_tk_source_guard.tcl','--native']);
+    run('Native Tk exact rich search formatting span',jm,virtual?'xvfb-run':tcl,
+        virtual?['-a',tcl,'test_tk_search_format_span.tcl','--native']:['test_tk_search_format_span.tcl','--native']);
+    run('Native Tk current document search arrow navigation',jm,virtual?'xvfb-run':tcl,
+        virtual?['-a',tcl,'test_tk_search_navigation.tcl','--native']:['test_tk_search_navigation.tcl','--native']);
+    run('Native Tk original document search result action guard',jm,virtual?'xvfb-run':tcl,
+        virtual?['-a',tcl,'test_tk_search_result_binding.tcl','--native']:['test_tk_search_result_binding.tcl','--native']);
 } else skipMessages.push('SKIPPED Tk GUI (add --tk)');
 if (flags.includes('--host')) {category='host';run('VS Code extension host',web,process.execPath,['test/run-host.js'],{},180000,'host');}
 else skipMessages.push('SKIPPED VS Code (add --host)');

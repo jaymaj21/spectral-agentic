@@ -24,9 +24,11 @@ try {
     set ctrl [::nativeLocalController]
     set item [::nativeTxnItem 1.2 chart-id $a]
     set result [$ctrl insertLocal [list $item]]
+    check {[::nativeTxnScopeClean]} {local insert closes outer digest scope}
     check {$result eq {status inserted ids chart-id count 1} && $modified==1 && $::bridge::pumps==$baselinePumps} {actual fixed no-pump application dirty hook after local insertion}
     check {[llength [.t.t image names]]==1 && [read_file_contents $current_file] eq $sourceBytes && [string first $dir $result]<0} {local high-level result no paths; exact source}
     set result [$ctrl undoLocal]
+    check {[::nativeTxnScopeClean]} {local undo closes outer digest scope}
     check {[dict get $result status] eq "undone" && [llength [.t.t image names]]==0 && $modified==1 && $::bridge::pumps==$baselinePumps} {actual local undo dirty hook and no event pump}
     check {[llength [glob -nocomplain -directory [file join $dir .spectral] *.png]]==1 && [$ctrl undoLocal] eq {status none}} {committed asset retained and one-shot undo}
     set modified 0;set saving 1
@@ -41,6 +43,7 @@ try {
     ::nativeTxnReset $logical $sourceBytes $current_file;set modified 0
     set ctrl [::nativeLocalController 1]
     set result [$ctrl insertLocal [list [::nativeTxnItem 1.2 uncertain $b]]]
+    check {[::nativeTxnScopeClean]} {uncertain local controller closes scope}
     check {$result eq {status uncertain} && $modified==1 && [llength [.t.t image names]]==1} {dirty failure explicitly uncertain, draft retained and marked dirty}
     check {[$ctrl insertLocal [list $item]] eq {status unavailable} && [read_file_contents $current_file] eq $sourceBytes} {uncertain revokes controller, actual source untouched}
     check {$::bridge::pumps==$baselinePumps && ![file exists "$current_file.hlt"]} {no event pump or implicit companion Save}

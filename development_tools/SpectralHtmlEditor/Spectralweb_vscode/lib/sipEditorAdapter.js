@@ -13,6 +13,7 @@ const {prepareStyledText}=require('./sipStyledText');
 const {previewStaticRichBatch}=require('./sipStaticSvgPreview');
 const {createSourceAnchorPlanner}=require('./sipSourceAnchors');
 const {createEditorBoundaryIndex}=require('./semanticRichDiff');
+const {planPassiveLinks,verifyPassiveLinkReceipt}=require('./sipLinkTransaction');
 // Only host-computed serializable anchors reach the webview. All offsets
 // belong to the same immutable, freshly authenticated snapshot.
 function planNoteTransaction(source,fragment,items){
@@ -175,6 +176,45 @@ function createSipEditorAdapter({document,identity,name,bridge,enqueueEdit,getHo
                 return result;
             });}
         }:{}),
+        // Separate local-only link operation. Existing SIP session
+        // adapters never call this method and cannot grant link or open
+        // authority. The native operator command is its only caller.
+        insertPassiveLinks({expectedRevision,items,signal}){return enqueueEdit(async()=>{
+            if(signal?.aborted||!prior||prior.state.revision!==expectedRevision)throw Error('Reference source snapshot unavailable.');
+            const {h,s}=prior;confirm(h,s);
+            if(!Array.isArray(items)||items.length<1||items.length>128)throw Error('Invalid local passive reference batch.');
+            const confirmed=items.map(x=>{
+                if(x?.payload?.kind!=='link')throw Error('Expected a passive reference.');
+                const id=x.payload.id??'spectral-link-'+randomBytes(16).toString('hex');
+                return {target:x.target,payload:{...x.payload,id}};
+            });
+            let plan;
+            try{plan=planPassiveLinks(h.source,s,confirmed);}catch(error){return {rejected:'BAD_TARGET'};}
+            const anchors=plan.plans.map(x=>x.anchor);
+            const reply=await bridge.insert(s,confirmed,signal,{kind:'passive-links',source:h.source,items:confirmed},anchors);
+            const after=validSnapshot(reply.snapshot);
+            if(!reply.ok){
+                if(after.epoch>=s.epoch&&after.editorHtml===s.editorHtml&&after.plainText===s.plainText){
+                    // A DOM attempt can increment its epoch before verified
+                    // rollback. Keep the exact restored snapshot, but retire
+                    // the old revision; this is a refusal, not a successful edit.
+                    try{
+                        const restored=confirm(h,after);
+                        if(after.epoch!==s.epoch)acceptSnapshot(h.state,after);
+                        prior={h,s:after,state:restored};
+                        return {rejected:reply.rejected??'SOURCE_CONFLICT'};
+                    }catch(error){await recoverSnapshot(h.source,after).catch(()=>{});throw error;}
+                }
+                await recoverSnapshot(h.source,after).catch(()=>{});throw Error('Unverified reference rejection.');
+            }
+            try{
+                verifyPassiveLinkReceipt(h.source,s,confirmed,reply);
+                const state=confirm(h,after);
+                if(signal?.aborted)throw Error('Local reference action stopped.');
+                acceptSnapshot(h.state,after);prior={h,s:after,state};
+                return {revision:state.revision,insertedIds:reply.insertedIds};
+            }catch(error){await recoverSnapshot(h.source,after).catch(()=>{});throw error;}
+        });},
         insertNotes({expectedRevision,items,signal}){return enqueueEdit(async()=>{
             // Never authorize from stale cached host HTML. The last
             // authenticated fresh webview snapshot is rechecked by both ends.

@@ -1576,6 +1576,23 @@ $menu.insert add command -label "Insert File Reference" -command "insertFileRefe
 $menu.insert add command -label "Insert Watermark" -command "applyWatermark"
 $menu.insert add command -label "Insert Note" -command "insertNoteFile .t"
 $menu.insert add command -label "Insert Hyperlink" -command "setLastSelectionAsHyperlinkTarget"
+proc spectralTkReferenceAction {action} {
+    global spectral_module_dir;
+    if {![llength [info commands ::spectral_tk_reference_ui::openDialog]]} {
+        if {[catch {source [file join $spectral_module_dir spectral_tk_reference_local_ui.tcl]}]} {
+            tk_messageBox -title "Spectral passive reference" -icon warning -message "Local reference module unavailable. No document change.";
+            return;
+        }
+    }
+    if {$action eq "insert"} {
+        ::spectral_tk_reference_ui::openDialog;
+    } elseif {$action eq "undo"} {
+        set result [::spectral_tk_reference_ui::undo];
+        tk_messageBox -title "Spectral passive reference" -message [::spectral_tk_reference_ui::message [dict get $result status]];
+    }
+}
+$menu.insert add command -label "Insert Passive Reference (experimental)" -command [list spectralTkReferenceAction insert]
+$menu.insert add command -label "Undo Latest Passive Reference (local)" -command [list spectralTkReferenceAction undo]
 $menu.insert add command -label "Insert Hyperlink to Selected Grep Lines" -command hyperlink_selected_grep_lines
 
 $menu add cascade -label "Navigation" -menu [menu $menu.nav -tearoff 0]
@@ -1711,7 +1728,7 @@ $menu.recipes add command -label "Set current test result as golden" -command re
 # for every token/listener. No startup listener or legacy fallback.
 proc spectralTkSipAction {action} {
     global spectral_module_dir;
-    if {$action in {start start-save}} {
+    if {$action in {start start-save start-link}} {
         if {![info exists ::env(SPECTRAL_EXPERIMENTAL_TK_SIP)] || $::env(SPECTRAL_EXPERIMENTAL_TK_SIP) ne "1"} {
             tk_messageBox -title "Experimental SIP" -message "Native Tk SIP is disabled. Use a disposable workspace and explicitly opt in first." -icon warning;
             return;
@@ -1722,7 +1739,7 @@ proc spectralTkSipAction {action} {
                 return;
             }
         }
-        set result [::spectral_tk_control::start [expr {$action eq "start-save"}]];
+        set result [::spectral_tk_control::start [expr {$action eq "start-save"}] [expr {$action eq "start-link" ? "link" : "note"}]];
     } elseif {$action eq "stop"} {
         if {[llength [info commands ::spectral_tk_control::stop]]} {set result [::spectral_tk_control::stop]} else {set result [dict create status stopped];}
     } elseif {$action eq "undo"} {
@@ -1730,14 +1747,21 @@ proc spectralTkSipAction {action} {
     } else {return;}
     switch -- [dict get $result status] {
         active {
-            set grant [expr {[dict get $result saveGrant] ? "Notes + current named companion Save (no source write)" : "Notes only (no remote Save)"}];
+            if {[dict exists $result payloadKind] && [dict get $result payloadKind] eq "link"} {
+                set grant "Passive references only (no target navigation or remote Save)";
+            } else {
+                set grant [expr {[dict get $result saveGrant] ? "Notes + current named companion Save (no source write)" : "Notes only (no remote Save)"}];
+            }
             set message "Experimental SIP listening on 127.0.0.1:[dict get $result port]. $grant. Use the local session token copied to your clipboard. No source edits. Stop SIP when finished.";
         }
         already-active {set message "Experimental SIP already listening on 127.0.0.1:[dict get $result port]. No new token was copied. Stop and start again if you need a fresh credential or different grant."}
         cancelled {return;}
-        stopped {set message "SIP transport stopped; no remote access. Latest verified local note undo may remain available in this document."}
-        undone {set message "Undid [dict get $result undone] inserted notes. Their committed sidecar files were retained for recovery."}
-        none {set message "No latest SIP note batch to undo."}
+        stopped {set message "SIP transport stopped; no remote access. Latest verified local insertion undo may remain available in this document."}
+        undone {
+            set noun [expr {[dict exists $result payloadKind] && [dict get $result payloadKind] eq "link" ? "references" : "notes"}];
+            set message "Undid [dict get $result undone] inserted $noun. Their committed sidecar files were retained for recovery.";
+        }
+        none {set message "No latest SIP insertion batch to undo."}
         stale {set message "The saved document or rich revision changed. SIP undo refused; no changes made."}
         default {set message [expr {[dict exists $result message] ? [dict get $result message] : "Safe SIP action unavailable."}];}
     }
@@ -1747,8 +1771,9 @@ if {[info exists ::env(SPECTRAL_EXPERIMENTAL_TK_SIP)] && $::env(SPECTRAL_EXPERIM
     $menu add cascade -label "SIP (experimental)" -menu [menu $menu.sip -tearoff 0];
     $menu.sip add command -label "Start authenticated note-only session" -command [list spectralTkSipAction start];
     $menu.sip add command -label "Start authenticated notes + current companion Save" -command [list spectralTkSipAction start-save];
+    $menu.sip add command -label "Start authenticated passive-reference-only session" -command [list spectralTkSipAction start-link];
     $menu.sip add command -label "Stop SIP session" -command [list spectralTkSipAction stop];
-    $menu.sip add command -label "Undo latest SIP note batch (local)" -command [list spectralTkSipAction undo];
+    $menu.sip add command -label "Undo latest SIP insertion batch (local)" -command [list spectralTkSipAction undo];
 }
 
 $menu add cascade -label "Recent Files" -menu [menu $menu.recent -tearoff 0]; 
@@ -6476,6 +6501,8 @@ proc search_multiple  {id txt nlsep sortres seqmatsym} {
        set resultsWindow [createResultsWindow "Multi-search: $title"]
    }
    
+   spectralBindSearchResults $resultsWindow;
+   if {![spectralSearchResultActionAllowed $resultsWindow]} {return 0}
    set symnum 97;
    array set symbols {};  
    foreach word $txt {
@@ -6499,10 +6526,12 @@ proc search_multiple  {id txt nlsep sortres seqmatsym} {
           chooseColor "Choose color for $word";
       }
       
+      if {![spectralSearchResultActionAllowed $resultsWindow]} {return 0}
       searchString 1 $id ""  $resultsWindow;
+      if {![spectralSearchResultActionAllowed $resultsWindow]} {return 0}
    }
     if {$seqmatsym} {
-      set matches [sortresults $resultsWindow.results];
+      if {[catch {sortresults $resultsWindow.results} matches]} {addToStatus $matches;return 0}
        $resultsWindow.results insert end "\nKEY: ";
        array set names_to_links {}
        set patnames [array names symbols]
@@ -6518,7 +6547,7 @@ proc search_multiple  {id txt nlsep sortres seqmatsym} {
             .t tag bind "hyperref_${tag}" <Control-ButtonRelease-1> "followTarget $tag";
             .t tag configure "hyperref_${tag}" -underline 1;
              $resultsWindow.results tag configure "hyperref_${tag}" -underline 1;
-             $resultsWindow.results tag bind "hyperref_${tag}" <ButtonRelease-1> "followTarget $tag";
+             $resultsWindow.results tag bind "hyperref_${tag}" <ButtonRelease-1> [list spectralFollowSearchResultTarget $resultsWindow $tag];
             
             lappend names_to_links($pat) hyperref_${tag};
 
@@ -6537,7 +6566,7 @@ proc search_multiple  {id txt nlsep sortres seqmatsym} {
        }
       
    } elseif {$sortres} {
-      sortresults $resultsWindow.results;
+      if {[catch {sortresults $resultsWindow.results} sortError]} {addToStatus $sortError;return 0}
    }
    
    focus $resultsWindow;
@@ -6573,6 +6602,27 @@ proc results_compare {a b} {
    }
 
 proc sortresults {w} {
+      set owner [winfo toplevel $w];
+      if {[spectralHasSearchResultBinding $owner]} {
+          if {![spectralSearchResultActionAllowed $owner]} {error "Stale search results. Rerun the search."}
+          # Validate all rows before deleting/reordering anything or adding
+          # source hyperlink targets. Use original exact query and positions.
+          set rows [lsort -command spectralCompareSearchPositions [spectralBoundSearchRows $owner]];
+          $w delete 1.0 end;
+          set results {};
+          foreach row $rows {
+              lassign $row pos end body pat original;
+              lassign [split $pos .] lnum cnum;
+              $w insert end "$original\n" resultHyperlink;
+              set randword [randString];
+              set tagname "hyperref_${randword}";
+              .t tag add "target_${randword}" $pos "$pos + 1 char";
+              .t tag bind $tagname <Control-ButtonRelease-1> [list followTarget $randword];
+              .t tag configure $tagname -underline 1;
+              lappend results $lnum $cnum $pat;
+          }
+          return $results;
+      }
       set results {};
       set txt [$w get 1.0 end];
       set lines [split $txt "\n"];
@@ -11324,7 +11374,20 @@ proc load_tag_for_edit {pos mode} {
 }
 
 proc showFile {file_name} {
-        showOutputFile $file_name ref $file_name {};
+    global spectral_module_dir spectral_subfolder;
+    if {![llength [info commands ::spectral_tk_reference_inspector::maybeShow]]} {
+        if {[catch {source [file join $spectral_module_dir spectral_tk_reference_inspector.tcl]}]} {
+            tk_messageBox -title "Spectral note" -icon warning -message "Reference-aware note viewer unavailable; original note retained.";
+            return;
+        }
+    }
+    if {[catch {
+        ::spectral_tk_reference_inspector::maybeShow [get_current_filename] $spectral_subfolder $file_name
+    } handled]} {
+        tk_messageBox -title "Spectral note" -icon warning -message "The selected note could not be verified. Original retained; no target opened.";
+        return;
+    }
+    if {!$handled} {showOutputFile $file_name ref $file_name {};}
 }
 set all_tags "#f0f583 #fd9f9f #aafba2 #a5f8f8 #f997f9 #faf496 $currentColor"; 
 foreach tag $all_tags {
@@ -13636,7 +13699,182 @@ proc highlightSelectedString {dir id color} {
 }
 
 
+# Search result rows are address-bearing local UI data. Bind ONLY the
+# highlighter search and multi-search windows, not external tools that
+# intentionally present different files. A stale window remains readable.
+proc spectralSearchResultSnapshot {} {
+    if {![winfo exists .t]} {error "Current editor unavailable."}
+    set text [.t get 1.0 "end - 1 char"];
+    set glyphs [.t dump -image -window 1.0 "end - 1 char"];
+    if {[string bytelength $text] > 16777216 || [string bytelength $glyphs] > 16777216} {
+        error "Search result proof exceeds local budget.";
+    }
+    if {[llength $glyphs] % 3} {error "Embedded locations unavailable."}
+    return [list [winfo id .t] $::current_file $::spectral_tk_source_guard::generation $text $glyphs];
+}
+
+proc spectralForgetSearchResults {w destroyed} {
+    if {$w eq $destroyed} {unset -nocomplain ::spectral_search_result_bindings($w)}
+}
+
+proc spectralSetSearchResultBinding {w record} {
+    set ::spectral_search_result_bindings($w) $record;
+    catch {
+        set callback [list spectralForgetSearchResults $w %W];
+        if {[string first $callback [bind $w <Destroy>]] < 0} {
+            bind $w <Destroy> +$callback;
+        }
+    }
+}
+
+proc spectralBindSearchResults {w} {
+    if {[catch {spectralSearchResultSnapshot} snapshot]} {
+        spectralSetSearchResultBinding $w [dict create verified 0 rows {} reason $snapshot];
+    } else {
+        spectralSetSearchResultBinding $w [dict create verified 1 snapshot $snapshot rows {} rowBytes 0];
+    }
+}
+
+proc spectralHasSearchResultBinding {w} {
+    return [info exists ::spectral_search_result_bindings($w)];
+}
+
+proc spectralSearchResultActionAllowed {w} {
+    if {![spectralHasSearchResultBinding $w]} {return 1}
+    set record $::spectral_search_result_bindings($w);
+    if {![dict get $record verified]} {
+        addToStatus "Search result locations are not verified: [dict get $record reason] Results remain readable; use current-document search.";
+        return 0;
+    }
+    if {[catch {spectralSearchResultSnapshot} now] || $now ne [dict get $record snapshot]} {
+        addToStatus "Search results belong to a different or changed document. Rerun the search before selecting or inserting notes.";
+        return 0;
+    }
+    return 1;
+}
+
+proc spectralRecordSearchResult {w row start end pattern} {
+    if {[spectralHasSearchResultBinding $w] && [dict get $::spectral_search_result_bindings($w) verified]} {
+        # An ambiguous row may not be used for source actions. Modify the
+        # binding in place rather than cloning the whole row map per hit.
+        set span [list $start $end $pattern];
+        if {[dict exists $::spectral_search_result_bindings($w) rows $row]} {
+            if {[dict get $::spectral_search_result_bindings($w) rows $row] ne $span} {set span {}}
+        } else {
+            set bytes [expr {[dict get $::spectral_search_result_bindings($w) rowBytes] + [string bytelength $row] + [string bytelength $span]}];
+            if {$bytes > 16777216 || [dict size [dict get $::spectral_search_result_bindings($w) rows]] >= 100000} {
+                # Keep oversized result text readable; never silently accept
+                # unrecorded coordinates or retain an unbounded proof map.
+                set ::spectral_search_result_bindings($w) [dict create verified 0 rows {} reason {Result row proof exceeds local budget.}];
+                return;
+            }
+            dict set ::spectral_search_result_bindings($w) rowBytes $bytes;
+        }
+        dict set ::spectral_search_result_bindings($w) rows $row $span;
+    }
+}
+
+proc spectralSearchResultRow {w row} {
+    set record $::spectral_search_result_bindings($w);
+    if {![dict exists $record rows $row] || [llength [dict get $record rows $row]] != 3} {
+        error "A result row no longer identifies an original match. Filter to intact rows or rerun the search.";
+    }
+    return [dict get $record rows $row];
+}
+
+proc spectralBoundSearchRows {w} {
+    set result {};
+    set text [$w.results get 1.0 "end - 1 char"];
+    if {[string bytelength $text] > 16777216} {error "Result text exceeds local proof budget."}
+    foreach row [split $text "\n"] {
+        if {$row eq ""} continue;
+        lassign [spectralSearchResultRow $w $row] pos end pattern;
+        if {![regexp {^\([0-9]+\):\([0-9]+\):(.*)$} $row -> line col body]} {
+            error "A result row is incomplete. Rerun the search.";
+        }
+        lappend result [list $pos $end $body $pattern $row];
+    }
+    return $result;
+}
+
+proc spectralCompareSearchPositions {a b} {
+    set x [lindex $a 0];set y [lindex $b 0];
+    if {[.t compare $x < $y]} {return -1}
+    if {[.t compare $x > $y]} {return 1}
+    return 0;
+}
+
+proc spectralInsertBoundSearchNotes {w} {
+    if {![spectralSearchResultActionAllowed $w]} {return 0}
+    if {[catch {
+        set rows [spectralBoundSearchRows $w];
+        set filter [$w.filter get];
+        # Descending actual indices keep earlier anchors unchanged as
+        # embedded note buttons are inserted; no nested update dispatch.
+        set rows [lreverse [lsort -command spectralCompareSearchPositions $rows]];
+    } message]} {
+        addToStatus $message;
+        return 0;
+    }
+    set count 0;
+    foreach row $rows {
+        lassign $row pos end body;
+        set note $body;
+        if {$filter ne ""} {
+            set note $filter;
+            if {[string index $filter end] eq "+"} {
+                set note "[string range $filter 0 end-1]: $body";
+            }
+        }
+        if {[catch {create_note $pos $note} message]} {
+            addToStatus "Inserted $count notes; remaining notes not inserted. Rerun search before retrying: $message";
+            return 0;
+        }
+        incr count;
+    }
+    addToStatus "Inserted $count search-result notes. Rerun the search before using these locations again.";
+    return 1;
+}
+
+proc spectralSelectBoundSearchResults {w mode} {
+    if {![spectralSearchResultActionAllowed $w]} {return 0}
+    if {[catch {spectralBoundSearchRows $w} rows]} {
+        addToStatus $rows;
+        return 0;
+    }
+    foreach row $rows {
+        lassign $row pos end;
+        if {$mode eq "lines"} {
+            .t tag add sel "$pos linestart" "$end - 1 char lineend";
+        } else {
+            .t tag add sel $pos $end;
+        }
+    }
+    return 1;
+}
+
+proc spectralSearchResultClickAllowed {widget row} {
+    set w [winfo toplevel $widget];
+    if {![spectralHasSearchResultBinding $w]} {return 1}
+    if {![spectralSearchResultActionAllowed $w]} {return 0}
+    if {[catch {spectralSearchResultRow $w $row} message]} {
+        addToStatus $message;
+        return 0;
+    }
+    return 1;
+}
+
+proc spectralFollowSearchResultTarget {w tag} {
+    if {![spectralSearchResultActionAllowed $w]} {return}
+    if {![llength [.t tag ranges target_${tag}]]} {
+        addToStatus "The original search target is no longer present.";
+        return;
+    }
+    followTarget $tag;
+}
+
 proc insertResultsAsNotes {w} {
+     if {[spectralHasSearchResultBinding $w]} {return [spectralInsertBoundSearchNotes $w]}
      set end [$w.results index end];
      set lastline [expr int($end)];
      set notefile "";
@@ -13686,6 +13924,7 @@ proc insertResultsAsNotes {w} {
  }
  
 proc selectResultsLines {w} {
+    if {[spectralHasSearchResultBinding $w]} {return [spectralSelectBoundSearchResults $w lines]}
     set end [$w.results index end];
     set lastline [expr int($end)];
     set notefile "";
@@ -13702,6 +13941,7 @@ proc selectResultsLines {w} {
 }
 
 proc selectResultsLocations {w} {
+  if {[spectralHasSearchResultBinding $w]} {return [spectralSelectBoundSearchResults $w locations]}
   set end [$w.results index end];
   set lastline [expr int($end)];
   set notefile "";
@@ -13724,6 +13964,9 @@ proc filterResult {w} {
     }
     
     set resultsWindow [createResultsWindow "Filtered Results for $string"];
+    if {[spectralHasSearchResultBinding $w]} {
+        spectralSetSearchResultBinding $resultsWindow $::spectral_search_result_bindings($w);
+    }
     set last_cur "";
     set cur 1.0;
     while 1 {
@@ -13772,8 +14015,9 @@ proc createResultsWindow {title} {
    $resultsWindow.results tag configure visited  -foreground purple
    $resultsWindow.results tag bind resultHyperlink <ButtonRelease-1> {
      set aline [%W index {@%x,%y linestart}];
-     %W tag add visited "$aline" "$aline lineend";
      set linecont [%W get  "$aline" "$aline lineend"];
+     if {![spectralSearchResultClickAllowed %W $linecont]} {break}
+     %W tag add visited "$aline" "$aline lineend";
      set linenum $linecont;
      regsub -all {\((\d+)\):.*} $linenum {\1} linenum;
      sel $linenum $linenum;
@@ -14439,36 +14683,98 @@ proc annot_search_aux {dir id color txt} {
 }
 
 
-proc get_search_match_length {w pos pattern use_regex case_sensitive} {
-    if {!$use_regex} {
-        set n [string length $pattern]
-        if {$n <= 0} { set n 1 }
-        return $n
+# Arrow navigation is a read-only search of the current document, not
+# an implicit repeat of the rich formatting command. Never use cached line
+# indices from a previous edit, document, query mode, or case setting.
+proc spectralNavigateSearch {dir pattern} {
+    global use_regex case_sensitive sel_only;
+    if {$pattern eq ""} {return 0}
+    set opts [list [expr {$use_regex ? "-regexp" : "-exact"}]];
+    if {!$case_sensitive} {lappend opts -nocase}
+    set contexts [getLRContexts];
+    set selection [.t tag ranges sel];
+    set bounded [expr {$sel_only || [llength $selection] > 0}];
+    if {$bounded && ![llength $selection]} {
+        addToStatus "No selected search range.";
+        return 0;
     }
-    set txt [$w get $pos "$pos lineend"]
-    if {$case_sensitive} {
-        if {[regexp -indices -- "^($pattern)" $txt m]} {
-            return [expr {[lindex $m 1] - [lindex $m 0] + 1}]
+    set caret [.t index insert];
+    set limit [.t index "end - 1 char"];
+    set first ""; set last ""; set chosen "";
+    set cur 1.0;
+    while {[.t compare $cur < $limit]} {
+        set pos [.t search {*}$opts -count length -- $pattern $cur end];
+        if {$pos eq ""} {break}
+        set next [.t index "$pos + [expr {max(1,$length)}] char"];
+        if {[.t compare $next <= $pos] || [.t compare $next <= $cur]} {break}
+        set cur $next;
+        if {$length <= 0 || [.t compare $next > $limit]} {continue}
+        if {$bounded} {
+            set inside 0;
+            foreach {lo hi} $selection {
+                if {[.t compare $lo <= $pos] && [.t compare $next <= $hi]} {
+                    set inside 1;
+                    break;
+                }
+            }
+            if {!$inside} {continue}
         }
-    } else {
-        if {[regexp -nocase -indices -- "^($pattern)" $txt m]} {
-            return [expr {[lindex $m 1] - [lindex $m 0] + 1}]
+        if {![satisfiesContext $pos $length $contexts]} {continue}
+        if {$first eq ""} {set first $pos}
+        set last $pos;
+        if {$dir >= 0 && [.t compare $pos > $caret]} {
+            set chosen $pos;
+            break;
+        }
+        if {$dir < 0} {
+            if {[.t compare $pos < $caret]} {
+                set chosen $pos;
+            } elseif {$chosen ne ""} {
+                break;
+            }
         }
     }
-    set n [string length $pattern]
-    if {$n <= 0} { set n 1 }
-    return $n
+    if {$chosen eq ""} {
+        if {$dir < 0} {set chosen $last} else {set chosen $first};
+    }
+    if {$chosen eq ""} {
+        addToStatus "No matching text for $pattern.";
+        return 0;
+    }
+    # The caret and viewport are the navigation state; no persistent tag,
+    # selection, result document, note, or undo entry is modified.
+    .t mark set insert $chosen;
+    change_yview $chosen;
+    addToStatus "Match at $chosen";
+    return 1;
 }
 
 proc searchString {dir id color args} {
     global fixed_boxes;
     global currentColor;
+    global use_regex;
     
     set string [.searchFrame.search${id} component entry get];
     if {[string first "." $string] == 0 && [winfo exists $string]} {
         catch { set string [$string get] }
     }
     
+    # Validate before changing any existing rich tags, including Remove Previous.
+    if {$use_regex && [catch {regexp -about -- $string} searchError]} {
+        addToStatus "search error: $searchError";
+        return 0;
+    }
+
+    if {$dir != 1} {
+        if {[catch {spectralNavigateSearch $dir $string} navigationResult]} {
+            addToStatus "search error: $navigationResult";
+            return 0;
+        }
+        return $navigationResult;
+    }
+
+    if {[llength $args] && ![spectralSearchResultActionAllowed [lindex $args 0]]} {return 0}
+
     global loggedcommands;
     global new_loggedcommands;
 
@@ -14539,17 +14845,13 @@ proc searchString {dir id color args} {
         set last_string [set last_search($id)];
     }
     
-    set num_finds 0;
-    if {[info exists last_positions($id)]} {
-        set num_finds [llength $last_positions($id)];
-    }
-    if {$last_string  != $string } {
+    if {$last_string ne $string } {
         set cmd "selre"
         lappend cmd $string;
         lappend loggedcommands $cmd;
         lappend new_loggedcommands $cmd;
     }
-    if {$last_string  != $string || $sel_only  || [hasSelection] || !$num_finds || $dir == 1 } {
+    if {$dir == 1} {
        set contexts [getLRContexts];
        set last_search($id) $string
        set last_positions($id) {}
@@ -14576,11 +14878,11 @@ proc searchString {dir id color args} {
           set resultsWindow [lindex $args 0];
        } else {
            set resultsWindow [createResultsWindow "Search Results for $string"]
+           spectralBindSearchResults $resultsWindow;
        }
        
        
-       update;
-
+       # Avoid dispatching file-open/edit events during a rich formatting pass.
        while 1 {
            if {$use_regex} {
                if {$case_sensitive} {
@@ -14599,12 +14901,17 @@ proc searchString {dir id color args} {
            if {$cur == "" || $cur == $last_cur} {
               break
            }
-            set match_len [get_search_match_length .t $cur $string $use_regex $case_sensitive]
-            if {![satisfiesContext $cur $match_len $contexts]} {
-                 set cur [.t index "$cur + $match_len char"]
-                continue;
-            }
+           # Tk has already computed the exact match span with the selected
+           # case, regexp and multiline semantics. A zero-width match cannot
+           # carry formatting; advance one index without touching any tags.
+           set match_len $length;
+           set next [.t index "$cur + [expr {max(1,$match_len)}] char"];
            set last_cur $cur;
+           if {$match_len <= 0 || ![satisfiesContext $cur $match_len $contexts]} {
+               if {[.t compare $next <= $cur]} {break}
+               set cur $next;
+               continue;
+           }
            lappend last_positions($id) $cur
            change_yview $cur;
             if {$sel_only || [hasSelection]} {
@@ -14614,10 +14921,10 @@ proc searchString {dir id color args} {
                     set final_sel_pos $cur;
                     foreach tag $all_tags {
                       if {![regexp {(^target_)|(^hyperref_)} $tag]} {
-                        .t tag remove $tag  $cur "$cur + $match_len char";
+                        .t tag remove $tag  $cur $next;
                       }
                     }  
-                    .t tag add $tagname $cur "$cur + $match_len char"
+                    .t tag add $tagname $cur $next
                     incr num_found;
                     set did_change 1;
                 } else {
@@ -14628,11 +14935,11 @@ proc searchString {dir id color args} {
             } else {
                 foreach tag $all_tags { 
                    if {![regexp {(^target_)|(^hyperref_)} $tag]} {
-                      .t tag remove $tag  $cur "$cur + $match_len char";
+                      .t tag remove $tag  $cur $next;
                      }
                  }
                    
-               .t tag add $tagname $cur "$cur + $match_len char"
+               .t tag add $tagname $cur $next
                incr num_found;
                set did_change 1;
             }
@@ -14640,10 +14947,11 @@ proc searchString {dir id color args} {
             set theLine [lindex  $curParts 0];
             set theCol [lindex  $curParts 1];
             set theText [.t get "$theLine.0" "$theLine.end"]
-            $resultsWindow.results insert end "($theLine):($theCol):${string}:\t$theText\n" resultHyperlink;
-            update;
-
-            set cur [.t index "$cur + $match_len char"]
+            set resultRow "($theLine):($theCol):${string}:\t$theText";
+            $resultsWindow.results insert end "$resultRow\n" resultHyperlink;
+            spectralRecordSearchResult $resultsWindow $resultRow $cur $next $string;
+            if {[.t compare $next <= $cur]} {break}
+            set cur $next;
            } 
            # while 1
            if { $did_change } {
@@ -14659,34 +14967,6 @@ proc searchString {dir id color args} {
                 .t tag add highlight2 $final_sel_pos "$final_sel_pos + 1 char";
                
            }
-    } elseif {$num_finds} {
-       set curpos [.t index insert];
-       if {$dir == 2} {
-           for {set rotate($id) 0} {$rotate($id) < $num_finds} {incr rotate($id)} {
-              if { [lindex [set last_positions($id)] [set rotate($id)]] > $curpos } {
-                  set dir 0; 
-                  break;
-               }
-            }
-        }
-        if {$dir == -2} {
-           for {set rotate($id) [expr $num_finds - 1 ]} {$rotate($id) >= 0} {incr rotate($id) -1} {
-              if { [lindex [set last_positions($id)] [set rotate($id)]] < $curpos } {
-                   set dir 0;
-                   break;
-               }
-            }
-        }
-        if {![info exists rotate($id)]} {
-            set rotate($id) 0;
-        } else {
-            set rotate($id) [expr ([set rotate($id)] + ($dir)) % [llength [set last_positions($id)]]];
-        }
-        set newpos [lindex [set last_positions($id)] [set rotate($id)]];
-        change_yview $newpos
-        .t tag remove highlight2 1.0 end;
-        .t tag add highlight2 $newpos "$newpos + 1 char";
-
     }
 
     .t tag raise $tagname;

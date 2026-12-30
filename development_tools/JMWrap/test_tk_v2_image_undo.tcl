@@ -21,7 +21,9 @@ try {
         set nonce [string repeat [expr {$action eq "valid"?"d":$action eq "stale"?"e":"f"}] 32]
         set item [::nativeTxnItem 1.2 "$action-id" $a]
         set result [::spectral_tk_v2_image_transaction::execute .t.t $lease $hooks ::image_shrunk $snap $base $overview [list $item] $nonce]
+        check {[::nativeTxnScopeClean]} {independent image execute closes exact digest scope}
         set undo [::spectral_tk_v2_image_undo::Undo new .t.t $lease $hooks ::image_shrunk $snap $base $overview $result]
+        check {[::nativeTxnScopeClean]} {independent undo receipt binding closes exact digest scope}
         set rec [lindex [dict get $result applied] 0];set path [dict get $rec file path]
         switch -- $action {
             valid {
@@ -39,6 +41,7 @@ try {
                 check {[$undo undo] eq {status none} && [dict get $rec name] in [.t.t image names]} {explicit observed edit/save invalidates receipt}
             }
         }
+        check {[::nativeTxnScopeClean]} {one-shot undo and stale/refused paths close exact digest scope}
         check {[file exists $path] && [read_file_contents $current_file] eq $sourceBytes} {committed stage and compiler source never deleted}
         $undo destroy;set undo {};$hooks destroy;set hooks {};$lease destroy;set lease {}
     }

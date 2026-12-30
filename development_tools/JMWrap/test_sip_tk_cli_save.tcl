@@ -97,6 +97,7 @@ proc ::cliFixture::call {client port token tree expected} {
 proc ::cliFixture::hello {id} {o v [list integer 1] id [s $id] op [s hello]}
 proc ::cliFixture::save {id doc rev} {o v [list integer 1] id [s $id] op [s save] doc [s $doc] baseRevision [s $rev]}
 proc ::cliFixture::settle {} {set ::cliFixture::idle 0;after idle {set ::cliFixture::idle 1};vwait ::cliFixture::idle}
+if {[info exists ::spectral_cli_save_fixture_only] && $::spectral_cli_save_fixture_only} {return}
 set checks 0;set cwd [pwd];set dir [file normalize [file join [pwd] "sip-cli-save-[pid]-[clock clicks]"]]
 file mkdir $dir
 set hadEnv [info exists ::env(SPECTRAL_EXPERIMENTAL_TK_SIP)]

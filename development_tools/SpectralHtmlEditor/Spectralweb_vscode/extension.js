@@ -9,13 +9,18 @@ const { createNoteSession } = require('./lib/sipSession');
 const { startSipLoopback } = require('./lib/sipLoopback');
 const { fingerprint, readRegular, exactSource, saveCurrentCompanion, failed: sipSaveFailed } = require('./lib/sipCurrentSave');
 const {sameRecord,parentRecord,verifyParent,writeRecovery,publishSource}=require('./lib/localRichCommit');
+const {splitEnvelope,flatMetadata}=require('./lib/semanticCompanionEnvelope');
 const { createSipEditorBridge, createSipEditorAdapter, verifyNoteReceipt, validSnapshot } = require('./lib/sipEditorAdapter');
+const { verifyPassiveLinkReceipt } = require('./lib/sipLinkTransaction');
 const { reconcileRichLayer } = require('./lib/reconcileRichLayer');
+const {recognizeTypedLink}=require('./lib/sipLink');
+const {inspectEditorHtml}=require('./lib/semanticRichDiff');
 const { formatReconciliationReport } = require('./lib/reconciliationReport');
 const { projectSource, reconcileSourceEdit } = require('./lib/sourceProjection');
 
 const { openVisualMergeReview, openPairedVisualMergeReview } = require('./lib/vscodeMergeReview');
 const { openVisualDiffReview, openPairedVisualDiffReview, openDiffReviewPanel } = require('./lib/vscodeVisualDiff');
+const { openStandaloneHtmlDiffReview, standaloneLayout } = require('./lib/vscodeStandaloneHtmlDiff');
 const { localPath, readLocalReviewSnapshot, verifySnapshots, verifyLocalSnapshots, dirtyInput } = require('./lib/vscodeReviewInputs');
 const { createLiveMergePlan, resolveLiveMerge, sourceReview, verifyLiveCandidateMarkup, nativeEolCompatible, reconcileLiveSourcePreview, verifyLiveAppendMarkup, verifyLiveNativeLineMarkup, verifyLiveNativeSpliceMarkup } = require('./lib/liveRichThreeWay');
 const { beginAppendEvidence, advanceAppendEvidence, provesWholeLineAppend } = require('./lib/nativeAppendEvidence');
@@ -33,6 +38,7 @@ const { createReadOnlySourceProposalAdapter } = require('./lib/vscodeSourcePropo
 const { openSourceProposalReview } = require('./lib/vscodeSourceProposalReview');
 const { saveLiteralImpactAudit } = require('./lib/vscodeLiteralImpactAudit');
 const { openSpectralWorkbench } = require('./lib/vscodeWorkbench');
+const { openSpectralShowcase, maybeLaunchSpectralShowcase } = require('./lib/vscodeShowcase');
 const { openSingleNoteInspection, openSingleExplanationInspection } = require('./lib/vscodeSingleNoteContext');
 
 const VIEW_TYPE = 'spectralweb.richEditor';
@@ -50,6 +56,7 @@ function activate(context) {
     ));
 
     context.subscriptions.push(vscode.commands.registerCommand('spectralweb.openWorkbench', () => openSpectralWorkbench(vscode, provider)));
+    context.subscriptions.push(vscode.commands.registerCommand('spectralweb.openShowcase', () => openSpectralShowcase(vscode, context)));
     context.subscriptions.push(vscode.commands.registerCommand('spectralweb.openRichEditor', async (uri) => {
         const target = uri || vscode.window.activeTextEditor?.document.uri;
         if (!target) {
@@ -63,6 +70,7 @@ function activate(context) {
     context.subscriptions.push(vscode.commands.registerCommand('spectralweb.openVisualMergeReview', async () => { await openVisualMergeReview(vscode, context); }));
     context.subscriptions.push(vscode.commands.registerCommand('spectralweb.openVisualDiffReview', async () => { await openVisualDiffReview(vscode, context); }));
     context.subscriptions.push(vscode.commands.registerCommand('spectralweb.openPairedVisualDiffReview', async () => { await openPairedVisualDiffReview(vscode, context); }));
+    context.subscriptions.push(vscode.commands.registerCommand('spectralweb.openStandaloneHtmlDiffReview', async () => { await openStandaloneHtmlDiffReview(vscode, context); }));
     context.subscriptions.push(vscode.commands.registerCommand('spectralweb.openPairedVisualMergeReview', async () => { await openPairedVisualMergeReview(vscode, context); }));
     const historicalRegistry = createHistoricalSourceRegistry(vscode, context);
     const historicalDiff = createHistoricalDiffController(vscode, context, historicalRegistry);
@@ -99,6 +107,8 @@ function activate(context) {
         return panel.webview.postMessage({ type: 'insertAudioRecording' });
     }));
 
+    context.subscriptions.push(vscode.commands.registerCommand('spectralweb.insertLocalPassiveReference', () => provider.insertLocalPassiveReference()));
+    context.subscriptions.push(vscode.commands.registerCommand('spectralweb.startSipPassiveReferenceSession', () => provider.startActiveSipNoteSession({allowPassiveLinksOnly:true})));
     context.subscriptions.push(vscode.commands.registerCommand('spectralweb.startSipNoteSession', () => provider.startActiveSipNoteSession()));
     context.subscriptions.push(vscode.commands.registerCommand('spectralweb.startSipNoteSaveSession', () => provider.startActiveSipNoteSession({allowSave:true})));
     context.subscriptions.push(vscode.commands.registerCommand('spectralweb.startSipDiagramSession', () => provider.startActiveSipNoteSession({allowSvg:true})));
@@ -118,6 +128,7 @@ function activate(context) {
         try { await provider.handleOrdinarySourceSave(document); }
         catch (error) { vscode.window.showWarningMessage(error.message); }
     }));
+    void maybeLaunchSpectralShowcase(vscode, context);
 }
 
 function deactivate() {}
@@ -136,6 +147,7 @@ class SpectralWebEditorProvider {
         this.sipStarting = false;
         this.legacyStarting = false;
         this.directRichOpenIntents=new Map();
+        this.htmlFirstPanels=new Map();
     }
 
     async resolveCustomTextEditor(document, webviewPanel) {
@@ -215,7 +227,11 @@ class SpectralWebEditorProvider {
                 // Only a correlated, previously dispatched note batch can
                 // reach this path. A late successful receipt is recovery,
                 // not an implicit source edit or canonical save.
-                try { await recoverSipSnapshot(context.source,verifyNoteReceipt(fields.expected,context.items??fields.items,reply,fields.anchors)); }
+                try {
+                    const recovered=context.kind==='passive-links'?verifyPassiveLinkReceipt(context.source,fields.expected,context.items,reply):
+                        verifyNoteReceipt(fields.expected,context.items??fields.items,reply,fields.anchors);
+                    await recoverSipSnapshot(context.source,recovered);
+                }
                 catch (_) { vscode.window.showWarningMessage('Late SIP note receipt could not be verified; inspect the editor before retrying.'); }
             }
         });
@@ -295,6 +311,12 @@ class SpectralWebEditorProvider {
                             basename(backup) + '. Opened current source.');
                     });
                 } catch (error) { vscode.window.showWarningMessage(error.message); }
+                return;
+            }
+
+            if (message.type === 'openPassiveTypedLink') {
+                try {await this.openPassiveTypedLink(control,message);}
+                catch(error){vscode.window.showWarningMessage('Reference link not opened: '+error.message);}
                 return;
             }
 
@@ -572,7 +594,31 @@ class SpectralWebEditorProvider {
         }
     }
 
-    async startActiveSipNoteSession({allowSave=false,allowSvg=false,allowStyledText=false,allowPng=false,allowWav=false,allowStage=false}={}) {
+    async insertLocalPassiveReference() {
+        const control=[...this.sipControls.values()].find(c=>c.panel.active&&c.current());
+        const available=()=>vscode.workspace.isTrusted&&control?.current()&&control.panel.active&&
+            control.document.uri.scheme==='file'&&!control.document.isUntitled&&!this.localLiteralAdoption&&
+            !this.sipStarting&&!this.legacyStarting&&!this.commandServers.size&&
+            ![...this.sipControls.values()].some(c=>c.session||c.listener);
+        if(!available())return vscode.window.showInformationMessage('Open a trusted named Spectral rich editor with no active command listener.');
+        try{
+            const before=await control.adapter.getState({signal:control.signal});
+            const label=await vscode.window.showInputBox({title:'Reference label',prompt:'Literal source-neutral text'});
+            if(label===undefined)return;
+            const value=await vscode.window.showInputBox({title:'Reference target',prompt:'Literal https:// URL or #exact-editor-id'});
+            if(value===undefined)return;
+            const index=await vscode.window.showInputBox({title:'Source insertion index',value:'end',prompt:'Line.scalar-offset (e.g. 2.3), end, editor-start or editor-end'});
+            if(index===undefined||!available())return;
+            const target=value.startsWith('#')?{kind:'editor-id',id:value.slice(1)}:{kind:'https',url:value};
+            const position=['editor-start','editor-end'].includes(index)?{kind:'editor-edge',at:index.slice(7)}:
+                {kind:'index',space:'source',index,affinity:'after-rich'};
+            const result=await control.adapter.insertPassiveLinks({expectedRevision:before.revision,items:[{target:position,payload:{kind:'link',label,target}}],signal:control.signal});
+            if(result.rejected)throw Error('Reference could not be inserted: '+result.rejected);
+            vscode.window.showInformationMessage('Passive reference inserted; source unchanged. Ctrl+S in the rich view when ready.');
+        }catch(error){vscode.window.showWarningMessage('Spectral reference was not confirmed: '+error.message);}
+    }
+
+    async startActiveSipNoteSession({allowSave=false,allowSvg=false,allowStyledText=false,allowPng=false,allowWav=false,allowStage=false,allowPassiveLinksOnly=false}={}) {
         const control=[...this.sipControls.values()].find(c=>c.panel.active && c.current());
         if(!control||control.document.uri.scheme!=='file'||control.document.isUntitled)
             return vscode.window.showInformationMessage('Open a named local Spectral rich editor first.');
@@ -584,6 +630,7 @@ class SpectralWebEditorProvider {
         let session=null,listener=null;
         try {
             const choice=await vscode.window.showWarningMessage(
+                allowPassiveLinksOnly ? 'Start a local SIP/1 passive reference session? Its token permits ONLY bounded source-neutral reference labels at verified source positions, pointing to an exact editor ID or literal HTTPS URL. It cannot open links, run code, edit source, Save, insert other media or read files. A trusted local human click and separate native consent are required to open an external URL. The token will be copied to your clipboard.' :
                 allowStage ? (allowSave ? 'Start a local SIP/1 staged media explanation session with Save? Its token permits notes, static SVG, styled explanations, bounded PNG and PCM WAV (inline up to 393216 bytes, staged WAV up to 1 MiB and 30 seconds, staged PNG up to 393216 bytes), plus normal rich companion Save only when source is already confirmed saved. Staging is in memory, expires after five minutes. No source edits, dirty source Save, Save As, other media, paths, external URLs or arbitrary HTML. The token will be copied to your clipboard.' :
                     'Start a local SIP/1 staged media explanation session? Its token permits notes, static SVG, styled explanations, bounded PNG and PCM WAV (inline up to 393216 bytes, staged WAV up to 1 MiB and 30 seconds, staged PNG up to 393216 bytes). Staging is in memory, expires after five minutes. No source editing, Save, other media, paths, external URLs or arbitrary HTML. The token will be copied to your clipboard.') :
                 allowWav ? (allowSave ? 'Start a local SIP/1 audio explanation session with Save? Its token permits notes, static SVG, styled literal explanations, bounded inline PNG and PCM WAV audio, plus normal rich companion Save only when source is already confirmed saved. No source editing, dirty source Save, Save As, other media, paths, external URLs or arbitrary HTML. The token will be copied to your clipboard.' :
@@ -599,7 +646,7 @@ class SpectralWebEditorProvider {
                 {modal:true},'Start and copy token');
             if(choice!=='Start and copy token'||!control.current()||!control.panel.active||this.localLiteralAdoption||this.legacyStarting||this.commandServers.size||
                 [...this.sipControls.values()].some(c=>c.sessionKind==='source-proposal'&&(c.session||c.listener)))return;
-            session=await createNoteSession(control.adapter,{positionKinds:['editor-edge','source','index'],indexSpaces:['source'],allowSave,allowSvg,allowStyledText,allowPng,allowWav,allowStage});
+            session=await createNoteSession(control.adapter,{positionKinds:['editor-edge','source','index'],indexSpaces:['source'],allowSave,allowSvg,allowStyledText,allowPng,allowWav,allowStage,allowPassiveLinksOnly});
             if(!control.current())throw Error('Editor closed.');
             listener=await startSipLoopback(session);
             if(!control.current())throw Error('Editor closed.');
@@ -707,6 +754,8 @@ class SpectralWebEditorProvider {
     }
 
     async saveActiveRichLayer() {
+        const first=[...this.htmlFirstPanels.values()].find(c=>c.panel.active);
+        if(first){try{await first.save();}catch(e){vscode.window.showWarningMessage(e.message);}return;}
         const activePanel = [...this.panelsByDocument.entries()].find(([, panel]) => panel.active);
         if (!activePanel) {
             vscode.window.showInformationMessage('No active Spectral Web rich editor.');
@@ -768,34 +817,169 @@ class SpectralWebEditorProvider {
         const html=observed.bytes.toString('utf8');
         if(!Buffer.from(html,'utf8').equals(observed.bytes))return uri;
         const meta=extractCompanionMetadata(html),fragment=extractEditorInnerHtml(html);
-        if(!meta||fragment===null)return uri;
+        const standaloneHint=/data-spectral-standalone\s*=\s*["']true["']/i.test(html)||
+            /\bid\s*=\s*(?:["'](?:editor|spectralweb-metadata)["']|(?:editor|spectralweb-metadata)(?=[\s>/]))/i.test(html);
+        if(!meta&&!standaloneHint)return uri; // ordinary HTML programming source, not an HTML-only rich export
         const sourcePath=filename.slice(0,-5),sourceUri=vscode.Uri.file(sourcePath);
-        if(!path.basename(sourcePath)||meta.sourceFileName!==basename(sourceUri))return uri;
+        if(!path.basename(sourcePath))throw Error('The HTML filename does not identify an adjacent source.');
+        if(meta&&meta.sourceFileName!==basename(sourceUri))throw Error('The embedded source filename does not match this adjacent suffixless source.');
         const dirty=()=> (vscode.workspace.textDocuments??[]).some(doc=>doc.isDirty&&doc.uri?.scheme==='file'&&
             (process.platform==='win32'?doc.uri.fsPath.toLowerCase()===filename.toLowerCase():doc.uri.fsPath===filename));
         if(dirty())throw Error('Save the selected HTML companion before opening its corresponding rich editor.');
-        // No reconstruction from an ambiguous projection or mutable HTML.
-        verifyLiveCandidateMarkup(meta.plainText,fragment,fragment);
-        if(await readRegular(sourcePath)){
+        const existing=await readRegular(sourcePath);
+        if(existing){
+            if(!meta||fragment===null)throw Error('An adjacent source already exists. Open its normal rich editor to reconcile; standalone HTML cannot silently replace that source.');
+            verifyLiveCandidateMarkup(meta.plainText,fragment,fragment);
             this.directRichOpenIntents.set(sourceUri.toString(),{source:meta.plainText,editorHtml:fragment,fingerprint:fingerprint(observed.bytes),expires:Date.now()+10000});
             return sourceUri;
         }
-        if(vscode.workspace.isTrusted===false)throw Error('Trust this local workspace before creating a missing source.');
-        const bytes=Buffer.from(meta.plainText,'utf8');
-        if(bytes.toString('utf8')!==meta.plainText)throw Error('The stored source is not lossless UTF-8.');
+        if(vscode.workspace.isTrusted===false)throw Error('Trust this local workspace before opening an HTML-only rich editor.');
+        const layout=standaloneLayout(html);
+        if(layout.declaredMetadataRaw!==null)flatMetadata(layout.declaredMetadataRaw); // duplicate or invalid declarations are not source authority
+        if(Boolean(meta)!==Boolean(layout.declaredMetadata)||meta&&(layout.declaredMetadata.plainText!==meta.plainText||layout.declaredMetadata.sourceFileName!==meta.sourceFileName))throw Error('The selected companion has ambiguous source metadata.');
+        const base=meta?meta.plainText:layout.source;
+        verifyLiveCandidateMarkup(base,layout.fragment,layout.fragment);
+        await this.openHtmlFirstEditor({sourceUri,companionUri:uri,observed,base,fragment:layout.fragment,derived:!meta});
+        return null;
+    }
+
+    async openHtmlFirstEditor({sourceUri,companionUri,observed,base,fragment,derived}) {
+        const key=sourceUri.toString(),sourcePath=localPath(sourceUri),companionPath=localPath(companionUri);
+        const existing=this.htmlFirstPanels.get(key);
+        if(existing){existing.panel.reveal?.(undefined,false);return;}
+        if(this.panelsByDocument.has(key))throw Error('A rich draft for the same source is already open. Review that editor before opening another.');
         const parent=await parentRecord(sourcePath);
-        const yes='Create source and open rich editor';
-        const choice=await vscode.window.showWarningMessage('This Spectral companion has no plain source file.',{modal:true,
-            detail:'Create '+basename(sourceUri)+' from the verified source stored in '+basename(uri)+'? The HTML companion will remain unchanged and no existing file will be overwritten.'},yes);
-        if(choice!==yes)return null;
-        const verify=async()=>{
+        const dirtyInput=()=> (vscode.workspace.textDocuments??[]).some(d=>d.isDirty&&d.uri?.scheme==='file'&&
+            [sourcePath,companionPath].some(p=>process.platform==='win32'?p.toLowerCase()===d.uri.fsPath.toLowerCase():p===d.uri.fsPath));
+        const checkAbsent=async()=>{
             await verifyParent(parent);
-            if(vscode.workspace.isTrusted===false||dirty()||!sameRecord(observed,await readRegular(filename))||await readRegular(sourcePath))
-                throw Error('The companion or source path changed; nothing was overwritten.');
+            if(vscode.workspace.isTrusted===false||dirtyInput()||await readRegular(sourcePath)||!sameRecord(observed,await readRegular(companionPath)))
+                throw Error('Source appeared, companion changed, or an input has unsaved edits. Nothing was overwritten. Reopen/review both versions.');
         };
-        await publishSource({filename:sourcePath,old:null,bytes,parent,verify});
-        vscode.window.showInformationMessage('Created '+basename(sourceUri)+' from the saved Spectral companion. Rich Ctrl+S will save both views.');
-        return sourceUri;
+        await checkAbsent();
+        let shell=null;
+        if(!derived)try{
+            const candidate=splitEnvelope(observed.bytes.toString('utf8'),base);
+            // Only retain metadata bound to this exact location (or an
+            // envelope with no location declaration). A stale declared path
+            // is not silently carried into the new pair.
+            if(candidate.fragment===fragment&&(!Object.hasOwn(candidate.metadata,'sourceUri')||candidate.metadata.sourceUri===key))
+                shell=candidate;
+        }catch{/* recover original and use a clearly disclosed native shell */}
+        const title='Spectral: '+basename(sourceUri)+' (HTML only)';
+        const panel=vscode.window.createWebviewPanel('spectralweb.htmlFirstEditor',title,vscode.ViewColumn?.Beside,
+            {enableScripts:true,enableCommandUris:false,retainContextWhenHidden:true,localResourceRoots:[
+                vscode.Uri.joinPath(this.context.extensionUri,'media'),vscode.Uri.joinPath(this.context.extensionUri,'plugins')]});
+        const generation=randomUUID(),lifetime=new AbortController(),bridge=createSipEditorBridge(panel.webview);
+        let closed=false,busy=false,completed=false,invalid=false,ready=false,draft=null,baseline=null;
+        const control={panel,save:null};
+        const current=()=>!closed&&!completed&&!invalid&&!lifetime.signal.aborted&&this.htmlFirstPanels.get(key)===control&&
+            vscode.workspace.isTrusted!==false&&panel.active===true&&panel.visible!==false&&!dirtyInput();
+        const same=(a,b)=>a&&b&&a.epoch===b.epoch&&a.plainText===b.plainText&&a.editorHtml===b.editorHtml;
+        const contentSame=(a,b)=>a&&b&&a.plainText===b.plainText&&a.editorHtml===b.editorHtml;
+        const unsaved=()=>!!baseline&&!!draft&&!contentSame(baseline,draft);
+        const updateTitle=()=>{if(!closed)panel.title=(unsaved()?'* ':'')+title+(completed?' (paired files saved)':'');};
+        const acceptDraft=next=>{
+            if(next.epoch>=Math.max(baseline?.epoch??0,draft?.epoch??0)){
+                draft=next;updateTitle();
+            }
+        };
+        const compose=(proposed,editorHtml)=>{
+            if(!shell)return buildSpectralHtmlDocument({sourceFileName:basename(sourceUri),sourceUri:key,plainText:proposed,editorHtml});
+            // splitEnvelope's alternating literal spans and known field
+            // names make this edit independent of script/style contents.
+            const serialized=JSON.stringify(proposed).replace(/[<>&]/g,c=>({'<':'\\u003c','>':'\\u003e','&':'\\u0026'}[c]));
+            const savedAt=new Date().toISOString();
+            const changes={editor:editorHtml,plainText:serialized,savedAt:JSON.stringify(savedAt)};
+            const candidate=shell.pieces.map((piece,i)=>i%2===1?changes[piece]:piece).join('');
+            const checked=splitEnvelope(candidate,proposed);
+            if(checked.shellHash!==shell.shellHash||checked.fragment!==editorHtml||
+                checked.metadata.sourceUri!==shell.metadata.sourceUri||
+                (shell.metadata.savedAt!==undefined&&checked.metadata.savedAt!==savedAt))
+                throw Error('The saved HTML shell cannot be round-tripped exactly. No files were written.');
+            verifyLiveCandidateMarkup(proposed,editorHtml,checked.fragment);
+            return candidate;
+        };
+        const snapshot=async()=>{const reply=await bridge.snapshot(lifetime.signal);if(!reply.ok)throw Error('Live rich snapshot was not confirmed.');return validSnapshot(reply.snapshot);};
+        const parse=m=>validSnapshot({epoch:m.sipEpoch,plainText:m.plainText,editorHtml:m.editorHtml});
+        const save=async pending=>{
+            if(ready)acceptDraft(pending);
+            if(busy||!current()||!ready)throw Error('Use the active verified HTML-only rich editor; no source or companion was written.');
+            busy=true;let recovery=[],written=null;
+            try{
+                if(!same(pending,await snapshot())||draft&&pending.epoch<draft.epoch)throw Error('The rich draft changed. Save again.');
+                const proposed=reconcileSourceEdit(base,pending.plainText).text;
+                if(projectSourceText(proposed)!==pending.plainText)throw Error('Cannot derive the exact intended source safely.');
+                verifyLiveCandidateMarkup(proposed,pending.editorHtml,pending.editorHtml);
+                const bytes=Buffer.from(proposed,'utf8'),html=Buffer.from(compose(proposed,pending.editorHtml),'utf8');
+                if(bytes.toString('utf8')!==proposed)throw Error('Source is not lossless UTF-8.');
+                const checkLive=async()=>{
+                    if(!current()||!same(pending,await snapshot())||!current())throw Error('The rich draft or editor changed. Save again.');
+                    await verifyParent(parent);
+                };
+                const preflight=async()=>{await checkLive();await checkAbsent();if(!current())throw Error('Editor is no longer current.');};
+                await preflight();
+                const prefix=sourcePath+'.spectral-recovery-'+randomUUID();
+                recovery.push(await writeRecovery(prefix+'.companion.html',observed.bytes));
+                recovery.push(await writeRecovery(prefix+'.rich-draft.html',html));
+                await preflight();
+                written=await publishSource({filename:sourcePath,old:null,bytes,parent,verify:preflight});
+                const recheck=async()=>{
+                    try{await checkLive();return current()&&sameRecord(written,await readRegular(sourcePath));}catch{return false;}
+                };
+                const result=await saveCurrentCompanion({sourcePath,companionPath,source:proposed,expectedBytes:html,
+                    expectedCompanion:fingerprint(observed.bytes),recheck,stillCurrent:current,recover:async()=>true});
+                if(result.errorCode)throw Error('Source creation succeeded, but the HTML commit was not confirmed. The original companion and rich draft are recoverable. Reopen/review before saving again.');
+                completed=true;baseline=pending;updateTitle();
+                vscode.window.showInformationMessage('Spectral created '+basename(sourceUri)+' and saved both views. Previous HTML and rich draft preserved.');
+                let after;
+                try{after=await snapshot();acceptDraft(after);}
+                catch{vscode.window.showWarningMessage('Both files were saved. Could not verify the current in-memory editor after Save; review it before closing.');return;}
+                if(unsaved()){vscode.window.showWarningMessage('Both files were saved, but newer unsaved changes remain in this tab. Review/copy them into the paired editor before closing.');return;}
+
+                // Once a real native source exists, return to the ordinary
+                // paired custom editor (and its plain-save reconciliation).
+                try{
+                    await vscode.commands.executeCommand('vscode.openWith',sourceUri,VIEW_TYPE);
+                    const final=await snapshot();
+                    if(contentSame(pending,final))panel.dispose();
+                    else{acceptDraft(final);vscode.window.showWarningMessage('Both files were saved, but newer rich changes remain in the HTML-only tab. Review them before closing it.');}
+                }catch{vscode.window.showWarningMessage('Both files were saved. Open the new source using Open Rich Editor to continue; close the HTML-only tab only after reviewing it.');}
+            }catch(error){
+                if(written)invalid=true;
+                throw Error(error.message+(recovery.length?' Recovery copies: '+recovery.map(x=>path.basename(x)).join(', ')+'.':''));
+            }finally{busy=false;}
+        };
+        control.save=async()=>save(await snapshot());
+        this.htmlFirstPanels.set(key,control);
+        const report=error=>vscode.window.showWarningMessage('Spectral HTML-only save: '+error.message);
+        const sub=panel.webview.onDidReceiveMessage(async m=>{
+            if(!m||closed)return;
+            if(m.type==='sipSnapshotResult'){bridge.receive(m);return;}
+            if(m.type==='initialProjectionMismatch'){invalid=true;report(Error('Opening HTML projection does not verify; no save is permitted.'));return;}
+            if(m.generation!==generation)return;
+            try{
+                if(m.type==='richViewReady'&&!ready){
+                    const opened=validSnapshot(m.snapshot);
+                    if(opened.plainText!==projectSourceText(base))throw Error('Opening HTML projection differs from its source; no save is permitted.');
+                    verifyLiveCandidateMarkup(base,fragment,opened.editorHtml);
+                    baseline=opened;ready=true;updateTitle();await panel.webview.postMessage({type:'richViewReadyAccepted',generation});
+                }else if(m.type==='changed'&&ready){
+                    acceptDraft(parse(m));
+                }else if(m.type==='saveAll'&&m.intent==='rich-commit'&&!m.requestId){await save(parse(m));}
+                else if(m.type==='refreshRichView')vscode.window.setStatusBarMessage('No saved plain source yet. Rich Ctrl+S creates both views.',6000);
+            }catch(error){report(error);}
+        });
+        panel.onDidDispose(()=>{
+            closed=true;lifetime.abort();bridge.dispose();sub?.dispose();
+            if(this.htmlFirstPanels.get(key)===control)this.htmlFirstPanels.delete(key);
+            if(unsaved())
+                vscode.window.showWarningMessage('HTML-only editor closed with unsaved rich changes. '+(completed?'The last explicit save remains on disk.':'Unsaved rich changes were not confirmed in both files.'));
+        });
+        const renderedDocument={uri:sourceUri,getText:()=>base};
+        this.context.subscriptions?.push(panel);
+        panel.webview.html=this.getWebviewHtml(panel.webview,renderedDocument,fragment,generation,{htmlFirst:true,derived,preserveShell:!!shell});
+        vscode.window.showInformationMessage('Opened HTML-only rich editor. Ctrl+S creates the adjacent plain source and saves both views; nothing has been written. '+(shell?'First Save preserves the original outer HTML shell; custom outer styles are not applied in this preview.':'First Save generates a standard Spectral shell; original outer styles and other shell content remain in the recovery copy.'));
     }
 
     async openRichForUri(uri) {
@@ -807,6 +991,42 @@ class SpectralWebEditorProvider {
             }
             return target;
         }catch(error){vscode.window.showWarningMessage('Could not open Spectral rich view: '+error.message);return null;}
+    }
+
+    // Native approval is mandatory for external navigation; a webview
+    // message (even one claiming a human gesture) is not itself authority.
+    async openPassiveTypedLink(control,message) {
+        const {document,panel}=control,key=document.uri.toString();
+        const state=this.stateByDocument.get(key);
+        const current=()=>Boolean(state)&&typeof message.generation==='string'&&control.current()&&panel.active&&panel.visible!==false&&vscode.workspace.isTrusted!==false&&
+            document.uri.scheme==='file'&&!document.isUntitled&&this.stateByDocument.get(key)===state&&
+            state?.refreshGeneration===message.generation&&!this.commandServers.size&&!this.legacyStarting;
+        if(!current()||!Number.isSafeInteger(message.epoch))throw Error('Active trusted named rich editor required.');
+        const p=recognizeTypedLink(message.raw,message.id);
+        if(!p||p.target.kind!=='https')throw Error('Only a canonical passive HTTPS reference may request external navigation.');
+        const observe=async()=>{
+            const reply=await control.bridge.snapshot(control.signal);
+            if(!reply.ok)throw Error('Live reference evidence unavailable.');
+            const s=validSnapshot(reply.snapshot);
+            if(s.epoch!==message.epoch||!current())throw Error('Reference changed; click it again.');
+            const meta=JSON.stringify({format:'spectralweb-vscode-html',version:1,plainText:s.plainText}).replace(/</g,'\\u003c');
+            const envelope='<div id="editor" class="editor">\n'+s.editorHtml+'\n</div>\n<script id="spectralweb-metadata" type="application/json">'+meta+'</script>';
+            const inv=inspectEditorHtml(envelope,{sourceText:s.plainText,sourceByteHash:fingerprint(Buffer.from(s.plainText,'utf8'))});
+            const matches=inv.inventory.filter(x=>x.id===p.id);
+            if(!inv.projectionVerified||!inv.analysisAvailable||matches.length!==1||matches[0].rawHash!==fingerprint(Buffer.from(p.html,'utf8'))||
+                matches[0].typedLink?.target.url!==p.target.url)throw Error('The exact unique canonical reference is not in the current rich snapshot.');
+            return s;
+        };
+        const before=await observe();
+        const yes='Open HTTPS reference';
+        const choice=await vscode.window.showWarningMessage('Open an external reference from the rich editor?',{modal:true,detail:p.target.url},yes);
+        if(choice!==yes)return false;
+        const after=await observe();
+        if(before.editorHtml!==after.editorHtml||before.plainText!==after.plainText||!current())
+            throw Error('Rich content changed during confirmation; click the reference again.');
+        const destination=vscode.Uri.parse(p.target.url,true);
+        if(new URL(destination.toString()).href!==p.target.url)throw Error('Native URL serialization differs from the approved reference.');
+        return vscode.env.openExternal(destination);
     }
 
     async refreshActiveRichView() {
@@ -2158,7 +2378,7 @@ class SpectralWebEditorProvider {
         return vscode.Uri.joinPath(baseDir, ...parts);
     }
 
-    getWebviewHtml(webview, document, initialEditorHtml, refreshGeneration) {
+    getWebviewHtml(webview, document, initialEditorHtml, refreshGeneration, options={}) {
         const nonce = getNonce();
         const scriptUri = webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'media', 'editor.js'));
         const mediaScript = name => webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'media', name));
@@ -2188,6 +2408,7 @@ class SpectralWebEditorProvider {
 <body>
   <script id="spectralweb-state" type="application/json">${state}</script>
   <main class="shell">
+    ${options.htmlFirst?'<p role="status">HTML-only rich editor. Ctrl+S creates the adjacent source and saves both views. '+(options.derived?'Source is derived from the selected HTML; no independent source file exists.':'Source text comes from the verified saved companion metadata.')+(options.preserveShell?' First Save preserves the original outer HTML shell; its custom outer styles are not applied in this preview. Subsequent normal rich saves use the standard shell.':' First Save generates the standard Spectral HTML shell; custom outer styles and shell content are retained only in the original HTML recovery copy, not imported into this view.')+' Unsaved changes are marked by * in the tab title. Close only after saving any desired changes.</p>':''}
     <div class="toolbars" id="top_toolbars" style="display: none;">
       <div class="toolbar" role="toolbar" aria-label="Spectral Web formatting toolbar">
         <details class="toolbar-menu">
@@ -2334,6 +2555,7 @@ class SpectralWebEditorProvider {
   <script nonce="${nonce}" src="${mediaScript('sipStaticSvg.js')}"></script>
   <script nonce="${nonce}" src="${mediaScript('sipInlinePng.js')}"></script>
   <script nonce="${nonce}" src="${mediaScript('sipInlineWav.js')}"></script>
+  <script nonce="${nonce}" src="${mediaScript('sipTypedLink.js')}"></script>
   <script nonce="${nonce}" src="${mediaScript('rich-refresh.js')}"></script>
   <script nonce="${nonce}" src="${mediaScript('deferred-editor-actions.js')}"></script>
   <script nonce="${nonce}" src="${scriptUri}"></script>

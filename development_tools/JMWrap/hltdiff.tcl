@@ -123,6 +123,7 @@ package require Tk 8.0
 # an unguarded HLT merge.
 source [file join [file dirname [file normalize [info script]]] spectral_tk_source_guard.tcl]
 source [file join [file dirname [file normalize [info script]]] spectral_hlt_image_review.tcl]
+source [file join [file dirname [file normalize [info script]]] spectral_hlt_reference_review.tcl]
 
 # Change to t for trace info on stderr
 set g(debug) f
@@ -2405,6 +2406,7 @@ proc show-find {} {
         set g(findType) "-exact"
         set g(findIgnoreCase) 1
         set g(lastSearch) ""
+        set g(lastSearchKey) {}
         if {$g(activeWindow) == ""} {
             set g(activeWindow) [focus]
             if {$g(activeWindow) != $w(LeftText) && $g(activeWindow) != \
@@ -2443,52 +2445,65 @@ proc do-find {} {
 
     if {![winfo exists $w(findDialog)] || ![winfo ismapped $w(findDialog)]} {
         show-find
-        return
+        return 0
+    }
+    if {![info exists g(findString)] || $g(findString) eq ""} {
+        bell
+        return 0
     }
 
     set win $g(activeWindow)
-    if {$win == ""} {
+    if {$win ni [list $w(LeftText) $w(RightText)]} {
         set win $w(LeftText)
     }
-    if {$g(lastSearch) != ""} {
-        if {$g(findDirection) == "-forward"} {
-            set start [$win index "insert +1c"]
-        } else {
-            set start insert
-        }
-    } else {
-        set start 1.0
-    }
-
-    if {$g(findIgnoreCase)} {
-        set result [$win search $g(findDirection) $g(findType) -nocase \
-          -- $g(findString) $start]
-    } else {
-        set result [$win search $g(findDirection) $g(findType) \
-          -- $g(findString) $start]
-    }
-    if {[string length $result] > 0} {
-        # if this is a regular expression search, get the whole line and try
-        # to figure out exactly what matched; otherwise we know we must
-        # have matched the whole string...
-        if {$g(findType) == "-regexp"} {
-            set line [$win get $result "$result lineend"]
-            regexp $g(findString) $line matchVar
-            set length [string length $matchVar]
-        } else {
-            set length [string length $g(findString)]
-        }
-        set g(lastSearch) $result
-        $win mark set insert $result
-        $win tag remove sel 1.0 end
-        $win tag add sel $result "$result + ${length}c"
-        $win see $result
-        focus $win
-        # should I somehow snap to the nearest diff? Probably not...
-    } else {
+    if {![winfo exists $win]} {return 0}
+    if {$g(findDirection) ni {-forward -backward} || $g(findType) ni {-exact -regexp} ||
+        ![string is boolean -strict $g(findIgnoreCase)]} {
         bell
-
+        return 0
     }
+
+    # Search history belongs to the exact pane and query/options, not
+    # a previous search in the other pane. Direction can reverse in place.
+    set key [list $win $g(findString) $g(findType) [expr {!!$g(findIgnoreCase)}]]
+    if {[info exists g(lastSearchKey)] && $g(lastSearchKey) eq $key &&
+        [info exists g(lastSearch)] && $g(lastSearch) ne ""} {
+        set start [$win index insert]
+        if {$g(findDirection) eq "-forward" && $start eq $g(lastSearch)} {
+            set start [$win index "insert +1c"]
+        }
+    } else {
+        set start [expr {$g(findDirection) eq "-forward" ? "1.0" : "end"}]
+    }
+
+    # Tk itself supplies the exact match span under the same direction,
+    # case and regexp/exact flags, including multiline and zero-length
+    # matches. Do not re-run a different regexp on a single line.
+    set length 0
+    set options [list $g(findDirection) $g(findType) -count length]
+    if {$g(findIgnoreCase)} {lappend options -nocase}
+    if {[catch {set result [$win search {*}$options -- $g(findString) $start]} problem]} {
+        tk_messageBox -type ok -icon warning -title "Find" -message "Unable to search: $problem"
+        return 0
+    }
+    if {$result eq ""} {
+        bell
+        return 0
+    }
+    if {![string is integer -strict $length] || $length < 0 ||
+        [catch {set finish [$win index "$result + ${length}c"]}]} {
+        tk_messageBox -type ok -icon warning -title "Find" -message "The matching text range could not be verified."
+        return 0
+    }
+
+    set g(lastSearch) $result
+    set g(lastSearchKey) $key
+    $win mark set insert $result
+    $win tag remove sel 1.0 end
+    if {$length > 0} {$win tag add sel $result $finish}
+    $win see $result
+    focus $win
+    return 1
 }
 
 ###############################################################################
@@ -4442,6 +4457,9 @@ proc hlt:beginReview {} {
     set g(hltReviewEffective) {}
     set g(hltReviewImageDeps) {}
     set g(hltReviewImageSummaries) {}
+    set g(hltReviewReferenceDeps) {}
+    set g(hltReviewReferenceSummaries) {}
+    unset -nocomplain g(mergeRenderedReferenceDeps)
     set limit $::spectral_tk_source_guard::MAX_HLT_BYTES
     foreach {role path} [hlt:reviewPaths] {
         set snap [::spectral_tk_source_guard::rawSnapshot $path 0 $limit]
@@ -4500,6 +4518,11 @@ proc hlt:verifyReviewInputs {{requireReady 1}} {
     if {[info exists g(hltReviewImageDeps)]} {
         dict for {path dependencies} $g(hltReviewImageDeps) {
             if {[llength $dependencies]} {::spectral_hlt_image_review::verifyDependencies $dependencies}
+        }
+    }
+    if {[info exists g(hltReviewReferenceDeps)]} {
+        dict for {path dependencies} $g(hltReviewReferenceDeps) {
+            if {[llength $dependencies]} {::spectral_hlt_reference_review::verifyDependencies $dependencies}
         }
     }
     return 1
@@ -4661,7 +4684,19 @@ proc hlt:verifySideDrafts {} {
     }
     return 1
 }
-proc hlt:verifyMergePrecommit {target raw {imageDeps {}}} {
+proc hlt:capturedReferenceDeps {} {
+    global g
+    set result {}
+    if {[info exists g(hltReviewReferenceDeps)]} {
+        dict for {input deps} $g(hltReviewReferenceDeps) {lappend result {*}$deps}
+    }
+    # Dedupe identical captures so proof and precommit remain bounded.
+    set index [::spectral_hlt_reference_review::capturedIndex $result]
+    set exact {}
+    dict for {path snap} $index {lappend exact [list $path $snap]}
+    return $exact
+}
+proc hlt:verifyMergePrecommit {target raw {imageDeps {}} {referenceDeps {}}} {
     global g w
     hlt:verifyReviewInputs
     hlt:verifySideDrafts
@@ -4674,6 +4709,7 @@ proc hlt:verifyMergePrecommit {target raw {imageDeps {}}} {
         if {$state eq "dirty"} {error "Rendered draft changed during save. No write."}
     }
     if {[llength $imageDeps]} {::spectral_hlt_image_review::verifyDependencies $imageDeps}
+    if {[llength $referenceDeps]} {::spectral_hlt_reference_review::verifyDependencies $referenceDeps}
 }
 
 proc hlt:commitMerge {raw} {
@@ -4692,6 +4728,9 @@ proc hlt:commitMerge {raw} {
     if {![::spectral_tk_source_guard::same $expected [::spectral_tk_source_guard::rawSnapshot $g(mergefile) 1 $::spectral_tk_source_guard::MAX_HLT_BYTES]]} {
         error "Merge output changed outside Spectral; original output left unchanged."
     }
+    if {[info exists g(mergeRenderedReferenceDeps)] && [llength $g(mergeRenderedReferenceDeps)]} {
+        ::spectral_hlt_reference_review::verifyDependencies $g(mergeRenderedReferenceDeps)
+    }
     set candidate [hlt:rebaseStream $raw $finfo(pth,1) $target]
     set imageDeps {}
     if {[string first spectral_media_ $candidate]>=0} {
@@ -4701,10 +4740,15 @@ proc hlt:commitMerge {raw} {
         dict for {path deps} $g(hltReviewImageDeps) {lappend imageDeps {*}$deps}
     }
     if {[llength $imageDeps]} {::spectral_hlt_image_review::verifyOutputDistinct $expected $imageDeps}
+    set referenceDeps [dict get [::spectral_hlt_reference_review::proof $candidate $target [hlt:capturedReferenceDeps]] dependencies]
+    if {[info exists g(hltReviewReferenceDeps)]} {
+        dict for {input deps} $g(hltReviewReferenceDeps) {lappend referenceDeps {*}$deps}
+    }
+    if {[llength $referenceDeps]} {::spectral_hlt_reference_review::verifyOutputDistinct $expected $referenceDeps}
     set bytes [encoding convertto utf-8 $candidate]
     if {[::spectral_tk_source_guard::decode $bytes] ne $candidate} {error "Output UTF-8 did not verify."}
     set precommit [list hlt:verifyMergePrecommit $target $raw]
-    if {[llength $imageDeps]} {lappend precommit $imageDeps}
+    if {[llength $referenceDeps]} {lappend precommit $imageDeps $referenceDeps} elseif {[llength $imageDeps]} {lappend precommit $imageDeps}
     try {
         lassign [::spectral_tk_source_guard::replaceRaw $expected $bytes $::spectral_tk_source_guard::MAX_HLT_BYTES $precommit] outcome result
         dict set g(hltReviewTargets) $target $result
@@ -4734,7 +4778,7 @@ proc hlt:sideData {role widget path} {
     }
     return [hlt:plainSideProjection $widget]
 }
-proc hlt:verifySidePrecommit {role fileno widget path intended {imageDeps {}}} {
+proc hlt:verifySidePrecommit {role fileno widget path intended {imageDeps {}} {referenceDeps {}}} {
     global finfo
     hlt:verifyReviewInputs
     if {$finfo(tmp,$fileno) || [file normalize $finfo(pth,$fileno)] ne $path ||
@@ -4742,6 +4786,7 @@ proc hlt:verifySidePrecommit {role fileno widget path intended {imageDeps {}}} {
         error "Side path or live edits changed during preparation; no write."
     }
     if {[llength $imageDeps]} {::spectral_hlt_image_review::verifyDependencies $imageDeps}
+    if {[llength $referenceDeps]} {::spectral_hlt_reference_review::verifyDependencies $referenceDeps}
 }
 proc hlt:commitSide {role fileno widget} {
     global g finfo
@@ -4752,6 +4797,7 @@ proc hlt:commitSide {role fileno widget} {
     if {[file normalize $finfo(pth,$fileno)] ne $path} {error "Side path changed."}
     set data [hlt:sideData $role $widget $path]
     set imageDeps {}
+    set referenceDeps {}
     if {$data eq [dict get $g(hltReviewSideRendered) $role]} {
         # The native serializer may normalize old P styles, metadata and EOL.
         # Unchanged rendered state must return exact input bytes, not that
@@ -4762,6 +4808,7 @@ proc hlt:commitSide {role fileno widget} {
         if {[string first spectral_media_ $candidate]>=0} {
             set imageDeps [dict get [::spectral_hlt_image_review::proof $candidate $path] dependencies]
         }
+        set referenceDeps [dict get [::spectral_hlt_reference_review::proof $candidate $path [hlt:capturedReferenceDeps]] dependencies]
         set bytes [encoding convertto utf-8 $candidate]
         if {[::spectral_tk_source_guard::decode $bytes] ne $candidate} {error "HLT candidate UTF-8 did not verify."}
     } else {
@@ -4772,8 +4819,12 @@ proc hlt:commitSide {role fileno widget} {
         dict for {input deps} $g(hltReviewImageDeps) {lappend imageDeps {*}$deps}
     }
     if {[llength $imageDeps]} {::spectral_hlt_image_review::verifyOutputDistinct $expected $imageDeps}
+    if {[info exists g(hltReviewReferenceDeps)]} {
+        dict for {input deps} $g(hltReviewReferenceDeps) {lappend referenceDeps {*}$deps}
+    }
+    if {[llength $referenceDeps]} {::spectral_hlt_reference_review::verifyOutputDistinct $expected $referenceDeps}
     set precommit [list hlt:verifySidePrecommit $role $fileno $widget $path $data]
-    if {[llength $imageDeps]} {lappend precommit $imageDeps}
+    if {[llength $referenceDeps]} {lappend precommit $imageDeps $referenceDeps} elseif {[llength $imageDeps]} {lappend precommit $imageDeps}
     try {
         lassign [::spectral_tk_source_guard::replaceRaw $expected $bytes $::spectral_tk_source_guard::MAX_HLT_BYTES $precommit] outcome result
         if {$outcome ne "already-current"} {
@@ -4814,13 +4865,36 @@ proc merge-rendered-live {} {
     return [list [expr {$live eq $g(mergeRenderedSnapshot) ? "clean" : "dirty"}] $live]
 }
 
+# Manual raw HLT editing has a local Tk undo stack. Never let a
+# replacement from a different merge-choice/synchronization generation
+# resurrect old raw bytes under the newer verified choice metadata.
+# Undo affects the text widget only; all normal sync/save guards remain.
+proc merge-raw-reset-history {} {
+    global w g
+    if {![info exists w(mergeText)] || ![winfo exists $w(mergeText)]} {return 1}
+    set raw $w(mergeText)
+    if {![catch {$raw cget -undo} enabled] && [string is boolean -strict $enabled]} {
+        if {!$enabled || ![catch {$raw edit reset}]} {return 1}
+    }
+    # If a native widget cannot establish the new history boundary,
+    # disable undo rather than leave a stale cross-generation stack.
+    if {![catch {$raw configure -undo 0}]} {
+        set g(statusInfo) {Raw Undo history could not be reset. Undo is disabled for this draft; its text is retained.}
+        return 1
+    }
+    set g(diffReviewReady) 0
+    set g(hltReviewReady) 0
+    do-error {Raw Undo history could not be reset or disabled. Review must be recomputed before saving.}
+    return 0
+}
+
 proc merge-rendered-can-replace {} {
     if {[catch {lassign [merge-rendered-live] state live} msg]} {
         do-error "Cannot verify the rendered draft: $msg"
         return 0
     }
     if {$state eq "dirty"} {
-        do-error "Rendered merge contains unsynchronized edits. Use <-- to sync them to raw before continuing."
+        do-error "Rendered merge contains unsynchronized edits. Use Rich->Raw to synchronize them to raw before continuing."
         return 0
     }
     return 1
@@ -5012,7 +5086,13 @@ proc merge-rendered-refresh {{explicitReplace 0}} {
         ![info exists w(mergeRenderedText)] || ![winfo exists $w(mergeRenderedText)]} {return 1}
     if {!$explicitReplace && ![merge-rendered-can-replace]} {return 0}
     set raw [$w(mergeText) get 1.0 end-1c]
-    if {!$explicitReplace && [info exists g(mergeRenderedRaw)] && $raw eq $g(mergeRenderedRaw)} {return 1}
+    if {!$explicitReplace && [info exists g(mergeRenderedRaw)] && $raw eq $g(mergeRenderedRaw)} {
+        # Equal raw HLT is not equal captured attachments. Re-enter
+        # read-only recovery after observed dependency drift; preserve
+        # independently dirty rendered state via the earlier guard.
+        if {![info exists g(mergeRenderedReferenceDeps)] ||
+            ![catch {::spectral_hlt_reference_review::verifyDependencies $g(mergeRenderedReferenceDeps)}]} {return 1}
+    }
     set rt $w(mergeRenderedText)
     $rt configure -state normal
     $rt delete 1.0 end
@@ -5020,7 +5100,7 @@ proc merge-rendered-refresh {{explicitReplace 0}} {
     set g(mergeRenderedRaw) $raw
     set g(mergeRenderedMode) fallback
     set g(mergeRenderedStatus) "Merged rich view"
-    unset -nocomplain g(mergeRenderedSnapshot)
+    unset -nocomplain g(mergeRenderedSnapshot) g(mergeRenderedReferenceDeps)
     if {[catch {
         hlt:resetRenderedStyles $rt
         if {[hlt:historicalReviewBlocked]} {error "Historical HLT references are unresolved. Raw evidence only; no attachment was loaded."}
@@ -5029,7 +5109,9 @@ proc merge-rendered-refresh {{explicitReplace 0}} {
         lassign [hlt:validate_style_consistency $raw] style_ok style_msg
         if {!$style_ok} {error $style_msg}
         if {[string first spectral_media_ $raw]>=0} {::spectral_hlt_image_review::proof $raw $finfo(pth,1)}
-        hlt:restore $rt $raw loadingFromFile $finfo(pth,1)
+        set referencePlan [::spectral_hlt_reference_review::proof $raw $finfo(pth,1) [hlt:capturedReferenceDeps]]
+        hlt:restore $rt $raw loadingFromFile $finfo(pth,1) referencePlan $referencePlan
+        set g(mergeRenderedReferenceDeps) [dict get $referencePlan dependencies]
         set g(mergeRenderedSnapshot) [hlt:renderedSerialization $rt $finfo(pth,1)]
         set g(mergeRenderedMode) verified
     } emsg]} {
@@ -5052,11 +5134,14 @@ proc merge-rendered-refresh {{explicitReplace 0}} {
                 if {[string first spectral_media_ $raw]>=0} {
                     ::spectral_hlt_image_review::proof $preview $finfo(pth,1)
                 }
-                set atomIssues [hlt:restore $rt $preview loadingFromFile $finfo(pth,1) recoverPreview]
+                set refPreview [::spectral_hlt_reference_review::proof $preview $finfo(pth,1) [hlt:capturedReferenceDeps] 1]
+                set atomIssues [hlt:restore $rt $preview loadingFromFile $finfo(pth,1) recoverPreview referencePlan $refPreview]
             } repairError]} {
                 set hlt_unverified_render($rt) 1
                 set g(mergeRenderedMode) provisional
-                set g(mergeRenderedStatus) "Best effort (read-only): [expr {max(1,[dict get $plan issues]+$atomIssues)}] recovered issue(s). Resolve raw HLT before Save."
+                set staleReferences [dict get $refPreview stale]
+                set g(mergeRenderedStatus) "Best effort (read-only): [expr {max(1,[dict get $plan issues]+$atomIssues+$staleReferences)}] recovered issue(s). Resolve raw HLT before Save."
+                if {$staleReferences} {append g(mergeRenderedStatus) " Stale reference target(s) hidden; recompute comparison."}
                 $rt configure -state disabled
                 return 1
             }
@@ -5148,6 +5233,7 @@ proc merge-sync-rendered-to-raw {} {
         $w(mergeText) configure -state normal
         $w(mergeText) delete 1.0 end
         $w(mergeText) insert 1.0 $candidate
+        if {![merge-raw-reset-history]} {error {Raw history boundary unavailable.}}
         set g(mergeRenderedRaw) $candidate
         set g(mergeRenderedSnapshot) $live
     } emsg options]} {
@@ -5275,55 +5361,113 @@ proc merge-choice-value {pos} {
     return 1
 }
 
-proc merge-rendered-line-range {targetPos} {
-    global g
-    if {!$g(count) || $targetPos < 1 || $targetPos > $g(count)} {
-        return [list 1 0]
+# Geometry is calculated from actual selected material, not from
+# newlines in the serialized Tcl list (style/reference payloads may
+# contain newlines) or raw diff line arithmetic.
+proc hlt:mergeLineShape {stream} {
+    if {[llength $stream]%2} {error "Odd merge material token stream."}
+    set shape {}
+    foreach {key value} $stream {
+        switch -- $key {
+            BG - DF - P - E - S - /S {continue}
+            T {
+                if {$value eq ""} continue
+                if {[llength $shape]>=2 && [lindex $shape end-1] eq "T"} {
+                    lset shape end "[lindex $shape end]$value"
+                } else {lappend shape T $value}
+            }
+            default {lappend shape A {}}
+        }
     }
+    return $shape
+}
 
-    set cursor 1
-    set outLine 1
-    for {set i 1} {$i <= $g(count)} {incr i} {
-        foreach {thisdiff s1 e1 s2 e2 type} $g(pdiff,$i) { }
-
-        if {$type eq "a"} {
-            set beforeCount [expr {$s1 - $cursor + 1}]
+# A native embedded atom is one occupied cell, not a separate line.
+# A selected text newline belongs to the preceding logical row.
+# Adjacent chunks without a terminating newline share the same row.
+proc hlt:mergeLineAdvance {stream lineVar} {
+    upvar 1 $lineVar line
+    set first $line
+    set last [expr {$line-1}]
+    foreach {key value} [hlt:mergeLineShape $stream] {
+        if {$key eq "A"} {
+            set last $line
         } else {
-            set beforeCount [expr {$s1 - $cursor}]
-        }
-        if {$beforeCount < 0} {
-            set beforeCount 0
-        }
-        set outLine [expr {$outLine + $beforeCount}]
-
-        set choice [merge-choice-value $i]
-        set chunkLines [merge-choice-linecount $i $choice]
-        if {$chunkLines < 0} {
-            set chunkLines 0
-        }
-        set startLine $outLine
-        set endLine [expr {$outLine + $chunkLines - 1}]
-
-        if {$i == $targetPos} {
-            return [list $startLine $endLine]
-        }
-
-        set outLine [expr {$outLine + $chunkLines}]
-        set leftCount [diff-size $i 1]
-        if {$leftCount > 0} {
-            set cursor [expr {$cursor + $leftCount}]
+            set n [regexp -all {\n} $value]
+            set last [expr {$line+$n-([string index $value end] eq "\n")}]
+            incr line $n
         }
     }
-    return [list 1 0]
+    return [list $first $last]
+}
+
+proc merge-rendered-line-range {targetPos} {
+    global g w finfo
+    set unavailable [list 1 0]
+    if {![info exists g(count)] || !$g(count) || $targetPos<1 || $targetPos>$g(count)} {return $unavailable}
+    if {![info exists g(mergeRenderedMode)] || $g(mergeRenderedMode) ne "verified" ||
+        ![info exists g(mergeRawAutomatic)] || ![info exists g(mergeRenderedRaw)] ||
+        ![info exists w(mergeText)] || ![winfo exists $w(mergeText)]} {return $unavailable}
+    if {[catch {
+        set raw [$w(mergeText) get 1.0 end-1c]
+        if {$raw ne $g(mergeRawAutomatic) || $raw ne $g(mergeRenderedRaw)} {error "Raw draft changed."}
+        lassign [merge-rendered-live] state live
+        if {$state ne "clean"} {error "Rendered draft is not a current verified clean choice."}
+        hlt:verifyReviewInputs
+        hlt:verifySideDrafts
+        set left $finfo(pth,1)
+        set right $finfo(pth,2)
+        set leftTotal [hlt:file_line_count $left]
+        set cursor 1
+        set outLine 1
+        set material {}
+        set target $unavailable
+        for {set i 1} {$i<=$g(count)} {incr i} {
+            lassign $g(pdiff,$i) header s1 e1 s2 e2 type
+            set beforeCount [expr {$type eq "a" ? $s1-$cursor+1 : $s1-$cursor}]
+            if {$beforeCount<0} {error "Nonmonotone material range."}
+            if {$beforeCount>0} {
+                set chunk [hlt:file_line_chunk $left $cursor $beforeCount]
+                lappend material {*}$chunk
+                hlt:mergeLineAdvance $chunk outLine
+                incr cursor $beforeCount
+            }
+            set n1 [diff-size $i 1]
+            set n2 [diff-size $i 2]
+            set chosen [merge-choice-value $i]
+            set selected {}
+            switch -- $chosen {
+                1 {set selected [hlt:file_line_chunk $left $s1 $n1]}
+                2 {set selected [hlt:file_line_chunk $right $s2 $n2 $left]}
+                12 {set selected [concat [hlt:file_line_chunk $left $s1 $n1] [hlt:file_line_chunk $right $s2 $n2 $left]]}
+                21 {set selected [concat [hlt:file_line_chunk $right $s2 $n2 $left] [hlt:file_line_chunk $left $s1 $n1]]}
+                default {error "Unknown merge choice."}
+            }
+            lappend material {*}$selected
+            set span [hlt:mergeLineAdvance $selected outLine]
+            if {$i==$targetPos} {set target $span}
+            incr cursor $n1
+        }
+        if {$cursor<=$leftTotal} {
+            set tail [hlt:file_line_chunk $left $cursor [expr {$leftTotal-$cursor+1}]]
+            lappend material {*}$tail
+        }
+        # Geometry must agree both with the current exact automatic raw
+        # choice stream and with the verified clean native rendered material.
+        # Any unknown/provisional or manually edited state stays unhighlighted.
+        set shape [hlt:mergeLineShape $material]
+        if {$shape ne [hlt:mergeLineShape $raw] || $shape ne [hlt:mergeLineShape $live]} {error "Rendered material geometry differs."}
+    }]} {return $unavailable}
+    return $target
 }
 
 proc merge-highlight-rendered-choice {pos} {
     global w
     if {![merge-is-hlt-mode]} {
-        return
+        return 0
     }
     if {![info exists w(mergeRenderedText)] || ![winfo exists $w(mergeRenderedText)]} {
-        return
+        return 0
     }
 
     set rt $w(mergeRenderedText)
@@ -5332,7 +5476,7 @@ proc merge-highlight-rendered-choice {pos} {
 
     lassign [merge-rendered-line-range $pos] startLine endLine
     if {$endLine < $startLine} {
-        return
+        return 0
     }
 
     if {$startLine < 1} {
@@ -5340,18 +5484,28 @@ proc merge-highlight-rendered-choice {pos} {
     }
     set maxLine [expr {int([$rt index "end-1c"])}]
     if {$maxLine < 1} {
-        return
+        return 0
     }
     if {$endLine > $maxLine} {
-        set endLine $maxLine
+        return 0
     }
     if {$endLine < $startLine} {
-        return
+        return 0
     }
 
     $rt tag add $flashTag "$startLine.0" "[expr {$endLine + 1}].0"
     $rt tag raise $flashTag
     $rt see "$startLine.0"
+    return 1
+}
+
+proc merge-locate-rendered-current {} {
+    global g
+    if {![info exists g(pos)] || [catch {set found [merge-highlight-rendered-choice $g(pos)]}] || !$found} {
+        tk_messageBox -type ok -icon info -title "Merged location unavailable" -message "No exact current selected material marker is available (for example, an omitted choice or an edited/recovery preview). Nothing was changed."
+        return 0
+    }
+    return 1
 }
 
 proc hlt:file_line_count {fname} {
@@ -5477,6 +5631,7 @@ proc merge-refresh-hlt-text {} {
     $w(mergeText) configure -state normal
     $w(mergeText) delete 1.0 end
     $w(mergeText) insert 1.0 $text
+    if {![merge-raw-reset-history]} {return 0}
     set g(mergeRawAutomatic) $text
     hlt:metadataStatus
     merge-rendered-refresh
@@ -5722,7 +5877,7 @@ proc merge-create-window {} {
       xview]
     scrollbar $w(mergeVSB) -orient vertical -command [list $w(mergeText) yview]
 
-    text $w(mergeText) -bd 0 -takefocus 1 -yscrollcommand [list $w(mergeVSB) \
+    text $w(mergeText) -bd 0 -takefocus 1 -undo [merge-is-hlt-mode] -maxundo 100 -autoseparators 1 -yscrollcommand [list $w(mergeVSB) \
       set] -xscrollcommand [list $w(mergeHSB) set]
 
     label $top.raw.heading -text [expr {[merge-is-hlt-mode] ? "Merged HLT (raw)" : "Merged source"}] -anchor w
@@ -5752,12 +5907,15 @@ proc merge-create-window {} {
     grid columnconfigure $top.rendered 1 -weight 0
 
     # buttons
-    button $w(mergeRecenter) -width 8 -text "ReCenter" -underline 0 \
-      -command merge-center
+    if {[merge-is-hlt-mode]} {
+        button $w(mergeRecenter) -width 10 -text "Locate HLT" -command merge-locate-rendered-current
+    } else {
+        button $w(mergeRecenter) -width 8 -text "ReCenter" -underline 0 -command merge-center
+    }
     button $w(mergeRenderedBtn) -width 11 -text "Focus HLT" -underline 0 \
       -command merge-show-rendered
-    button $w(mergeSyncToRawBtn) -width 5 -text "<--" -command merge-sync-rendered-to-raw
-    button $w(mergeSyncToRenderedBtn) -width 5 -text "-->" -command merge-sync-raw-to-rendered
+    button $w(mergeSyncToRawBtn) -width 10 -text "Rich->Raw" -command merge-sync-rendered-to-raw
+    button $w(mergeSyncToRenderedBtn) -width 10 -text "Raw->Rich" -command merge-sync-raw-to-rendered
 
     button $w(mergeDismiss) -width 8 -text "Dismiss" -underline 0 \
       -command "do-show-merge 0"
@@ -5980,6 +6138,7 @@ proc merge-read-file {} {
     $w(mergeText) configure -state normal
     $w(mergeText) delete 1.0 end
     $w(mergeText) insert 1.0 $initial
+    if {![merge-raw-reset-history]} {return 0}
 
     # Never add text to the authoritative draft for Tk's sentinel.
     set g(mergeRawAutomatic) [$w(mergeText) get 1.0 end-1c]
@@ -6570,6 +6729,11 @@ proc clear-current-diff-visuals {} {
     if {[info exists w(mergeText)] && [winfo exists $w(mergeText)]} {
         catch {$w(mergeText) tag remove $ctag 1.0 end}
     }
+    # Current diff changed: old selected-output evidence must not look
+    # current. Re-locate explicitly or after an accepted merge choice.
+    if {[info exists w(mergeRenderedText)] && [winfo exists $w(mergeRenderedText)]} {
+        catch {$w(mergeRenderedText) tag remove hltdiff_mergechoiceflash 1.0 end}
+    }
 }
 
 ###############################################################################
@@ -6962,6 +7126,7 @@ proc wipe-window {} {
     catch {
         $w(mergeText) configure -state normal
         $w(mergeText) delete 1.0 end
+        merge-raw-reset-history
         eval $w(mergeText) tag delete [$w(mergeText) tag names]
         $w(mergeText) configure -state disabled
     }
@@ -7827,6 +7992,16 @@ proc merge-inspect-document-metadata {} {
                 $path.text insert end [::spectral_hlt_image_review::inspectorText [dict get $g(hltReviewImageSummaries) $inputPath]]
             }
         }
+        if {[info exists g(hltReviewReferenceSummaries)] && [dict exists $g(hltReviewInputs) $role path]} {
+            set inputPath [dict get $g(hltReviewInputs) $role path]
+            if {[dict exists $g(hltReviewReferenceSummaries) $inputPath]} {
+                set plan [dict get $g(hltReviewReferenceSummaries) $inputPath]
+                if {[dict size [dict get $plan records]] || [dict get $plan omitted]} {
+                    $path.text insert end [expr {$imageReviewCurrent ? "Passive reference evidence (display only):\n" : "Captured passive reference evidence (stale; recompute):\n"}]
+                    $path.text insert end [::spectral_hlt_reference_review::inspectorText $plan]
+                }
+            }
+        }
         $path.text insert end "\n"
     }
     if {[info exists g(hltMergeStyleAliases)] && [llength $g(hltMergeStyleAliases)]} {
@@ -8195,10 +8370,18 @@ proc hlt:renderReviewAtom {w at key value loadingFromFile sourceFile} {
 # A failed insertion must be repairable as exactly zero or one Text index
 # at the known point. If count evidence is unavailable/ambiguous, stop
 # rich recovery rather than risk shifting every later source/style range.
-proc hlt:recoverReviewAtom {w at key value loadingFromFile sourceFile} {
+proc hlt:renderPassiveReference {w at key value sourceFile ref} {
+    set reason [::spectral_hlt_reference_review::inspectorText [dict create records [dict create 1 $ref] omitted 0]]
+    append reason "\nCaptured passive reference only. Recompute after changes; no target navigation."
+    hlt:insert_opaque_button $w $at [list $key $value] $sourceFile $reason [expr {[dict get $ref verified] ? "Ref" : "Ref?"}] "Passive reference (captured)"
+}
+proc hlt:recoverReviewAtom {w at key value loadingFromFile sourceFile {ref {}}} {
     set before [$w count -indices 1.0 end-1c]
     if {![string is integer -strict $before] || $before<0} {error "No reliable pre-atom Text index count"}
-    set failed [catch {hlt:renderReviewAtom $w $at $key $value $loadingFromFile $sourceFile} diagnostic]
+    set failed [catch {
+        if {$ref ne {}} {hlt:renderPassiveReference $w $at $key $value $sourceFile $ref
+        } else {hlt:renderReviewAtom $w $at $key $value $loadingFromFile $sourceFile}
+    } diagnostic]
     set after [$w count -indices 1.0 end-1c]
     if {![string is integer -strict $after]} {error "No reliable post-atom Text index count"}
     set delta [expr {$after-$before}]
@@ -8230,6 +8413,7 @@ proc hlt:restore {w save args} \
     set recoverPreview 0
     set recoveredAtoms 0
     set sourceFile ""
+    set referencePlan {}
     if {[llength $args] == 0} {
         $w delete 1.0 end
     }
@@ -8237,6 +8421,9 @@ proc hlt:restore {w save args} \
         set a [lindex $args $i]
         if {$a eq "recoverPreview"} {
             set recoverPreview 1
+        } elseif {$a eq "referencePlan"} {
+            if {$i+1>=[llength $args]} {error "Missing captured reference plan"}
+            set referencePlan [lindex $args [incr i]]
         } elseif {$a eq "loadingFromFile"} {
             set loadingFromFile 1
             if {$i + 1 < [llength $args]} {
@@ -8264,7 +8451,9 @@ proc hlt:restore {w save args} \
                 }
             }
 
+            set ordinal 0
             foreach {key value} $save {
+                incr ordinal
                 switch -- $key {
                     E - P {
                         if {$pass == 1} {hlt:configureTag $w $value}
@@ -8315,8 +8504,14 @@ proc hlt:restore {w save args} \
                         # substitutes opaque evidence at the same index.
                         if {$pass == 2} {
                             set at [$w index "$this_pos + $pic_offset char"]
+                            set ref {}
+                            if {$key in {N EN} && $referencePlan ne {} && [dict exists $referencePlan records $ordinal]} {
+                                set ref [dict get $referencePlan records $ordinal]
+                            }
                             if {$recoverPreview} {
-                                incr recoveredAtoms [hlt:recoverReviewAtom $w $at $key $value $loadingFromFile $sourceFile]
+                                incr recoveredAtoms [hlt:recoverReviewAtom $w $at $key $value $loadingFromFile $sourceFile $ref]
+                            } elseif {$ref ne {}} {
+                                hlt:renderPassiveReference $w $at $key $value $sourceFile $ref
                             } else {
                                 hlt:renderReviewAtom $w $at $key $value $loadingFromFile $sourceFile
                             }
@@ -8608,7 +8803,7 @@ proc hlt:insert_embedded_button {w pos ftype data {tokenValue ""} {original {}} 
     }
     return 1
 }
-proc hlt:show_opaque_popup {btn reason} {
+proc hlt:show_opaque_popup {btn reason {title "Opaque HLT record"}} {
     global hlt_opaque_token
     if {![info exists hlt_opaque_token($btn)]} {return}
     set value $hlt_opaque_token($btn)
@@ -8616,14 +8811,15 @@ proc hlt:show_opaque_popup {btn reason} {
     if {[string length $preview]>8192} {
         set preview "[string range $preview 0 8191]\n... (full raw token retained)"
     }
-    hlt:popup_text "Opaque HLT record" "$reason\n\n$preview"
+    hlt:popup_text $title "$reason\n\n$preview"
 }
-proc hlt:insert_opaque_button {w pos pair sourceFile reason} {
+proc hlt:insert_opaque_button {w pos pair sourceFile reason {caption ""} {title "Opaque HLT record"}} {
     global hlt_widget_seq hlt_opaque_token
     set btn "${w}.hltbtn[incr hlt_widget_seq]"
     set label [string map [list "\n" " " "\r" " " "\t" " "] [lindex $pair 0]]
     set label [string range $label 0 29]
-    button $btn -text "Opaque:$label" -relief flat -padx 1 -pady 0 -font {Consolas 10} -background #fff1c7 -activebackground #e2c06b -command [list hlt:show_opaque_popup $btn $reason]
+    if {$caption eq ""} {set caption "Opaque:$label"}
+    button $btn -text $caption -relief flat -padx 1 -pady 0 -font {Consolas 10} -background #fff1c7 -activebackground #e2c06b -command [list hlt:show_opaque_popup $btn $reason $title]
     try {
         $w window create $pos -window $btn
         set hlt_opaque_token($btn) $pair
@@ -8884,7 +9080,7 @@ proc hlt:to_plain_for_diff {save {sourceFile ""}} {
     return $out
 }
 
-proc hlt:to_review_projection {save {sourceFile ""} {imagePlan {}}} {
+proc hlt:to_review_projection {save {sourceFile ""} {imagePlan {}} {referencePlan {}}} {
     set styles {}
     foreach {key val} $save {
         if {$key ni {P E}} continue
@@ -8896,6 +9092,11 @@ proc hlt:to_review_projection {save {sourceFile ""} {imagePlan {}}} {
     set ordinal 0
     foreach {key value} $save {
         incr ordinal
+        if {$referencePlan ne {} && [dict exists $referencePlan records $ordinal]} {
+            set r [dict get $referencePlan records $ordinal]
+            append out "<<[::spectral_hlt_reference_review::display $r]#[hlt:projectionIdentity $key $value $sourceFile]:[dict get $r sha256]>>"
+            continue
+        }
         if {$imagePlan ne {} && [dict exists $imagePlan tags $ordinal]} {
             set semantic [dict get $imagePlan tags $ordinal]
             if {$key eq "S"} {
@@ -8963,8 +9164,11 @@ proc hlt:prepare_side_for_diff {w fname} {
             dict set ::g(hltReviewImageDeps) [file normalize $fname] [dict get $imagePlan dependencies]
             dict set ::g(hltReviewImageSummaries) [file normalize $fname] [::spectral_hlt_image_review::summary $imagePlan]
         }
-        hlt:restore $w $save loadingFromFile $fname
-        set proj [hlt:to_review_projection $save $fname $imagePlan]
+        set referencePlan [::spectral_hlt_reference_review::proof $save $fname]
+        dict set ::g(hltReviewReferenceDeps) [file normalize $fname] [dict get $referencePlan dependencies]
+        dict set ::g(hltReviewReferenceSummaries) [file normalize $fname] $referencePlan
+        hlt:restore $w $save loadingFromFile $fname referencePlan $referencePlan
+        set proj [hlt:to_review_projection $save $fname $imagePlan $referencePlan]
     } emsg]} {
         set hlt_unverified_render($w) 1
         $w delete 1.0 end

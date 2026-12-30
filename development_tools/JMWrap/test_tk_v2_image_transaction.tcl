@@ -26,6 +26,10 @@ proc ::nativeTxnReset {logical sourceBytes path} {
     set b [::spectral_tk_source_guard::openSnapshot $path]
     ::spectral_tk_source_guard::bindOpened .t.t [dict get $b source] [dict get $b companion]
 }
+# Exact scope cleanup is observable but no hashed bytes are retained or logged.
+proc ::nativeTxnScopeClean {} {
+    namespace eval ::spectral_sip_digest {expr {$scope eq {} && $values eq {} && $charged==0}}
+}
 if {[info exists ::spectral_tk_v2_image_transaction_fixture_only] && $::spectral_tk_v2_image_transaction_fixture_only} {return}
 set checks 0
 set dir [file normalize [file join [pwd] "native-v2-txn-[pid]-[clock clicks]"]];file mkdir $dir
@@ -44,7 +48,9 @@ try {
     set base [$lease inspect {}];set overview [::spectral_tk_image_overview::capture ::image_shrunk]
     set items [list [::nativeTxnItem 1.2 first-id $a] [::nativeTxnItem 1.2 second-id $b]]
     set nonce [string repeat a 32]
+    check {[catch {::spectral_tk_v2_image_transaction::execute .t.t $lease $hooks ::image_shrunk $snap $base $overview {} $nonce} reason options] && [dict get $options -errorcode] eq {SIPTK IMAGE_TRANSACTION_REFUSED} && [::nativeTxnScopeClean]} {invalid batch refuses before mutation and closes digest scope}
     set result [::spectral_tk_v2_image_transaction::execute .t.t $lease $hooks ::image_shrunk $snap $base $overview $items $nonce]
+    check {[::nativeTxnScopeClean]} {successful transaction closes exact digest scope}
     check {[dict get $result insertedIds] eq {first-id second-id} && [llength [dict get $result applied]]==2} {complete local image transaction receipt}
     set now [::spectral_tk_anchor::capture .t.t $current_file]
     set media [::spectral_tk_image_placement::actualMedia $now]
@@ -63,6 +69,7 @@ try {
     set nonce [string repeat b 32]
     check {[catch {::spectral_tk_v2_image_transaction::execute .t.t $lease $fault ::image_shrunk $snap $base $overview $items $nonce} err opts] &&
         [dict get $opts -errorcode] eq {SIPTK IMAGE_TRANSACTION_REFUSED}} {clean refusal exact rollback}
+    check {[::nativeTxnScopeClean]} {clean refusal closes exact digest scope}
     check {[$lease inspect {}] eq $base && [::spectral_tk_image_overview::capture ::image_shrunk] eq $overview} {clean rollback restores both complete evidence snapshots}
     if {$::tcl_platform(platform) eq "unix"} {
         check {![llength [glob -nocomplain -directory [file join $dir .spectral] "sip-$nonce-*.png"]]} {only own complete stage removed}
@@ -77,6 +84,7 @@ try {
     set nonce [string repeat c 32];set ::nativeImageFixture::badThumb 1
     check {[catch {::spectral_tk_v2_image_transaction::execute .t.t $lease $hooks ::image_shrunk $snap $base $overview [lrange $items 0 0] $nonce} err opts] &&
         [dict get $opts -errorcode] eq {SIPTK IMAGE_TRANSACTION_UNCERTAIN}} {partial native photos produce explicit uncertainty}
+    check {[::nativeTxnScopeClean]} {uncertain fault closes exact digest scope}
     check {[file exists [file join $dir .spectral "sip-$nonce-0001.png"]] && [read_file_contents $current_file] eq $sourceBytes && [.t.t get 1.0 end-1c] eq $logical} {uncertain stage retained without source write}
     puts "Tk local v2 image transaction: $checks assertions (actual trusted hooks, exact rollback and uncertainty, headless model, no grant)."
 } finally {

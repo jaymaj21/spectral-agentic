@@ -6,6 +6,7 @@
 // no caller-supplied report is itself verification authority.
 const {createHash}=require('node:crypto');
 const {parseChoiceManifest}=require('./semanticMergeReview');
+const {verifyAnonymousSlotEvidence}=require('./anonymousNoteSlotProof');
 const {summarizeNoteContexts,summarizeMediaContexts,summarizeAllMediaContexts}=require('./noteContextReview');
 const hash=x=>createHash('sha256').update(x,'utf8').digest('hex');
 const sha=x=>typeof x==='string'&&/^[0-9a-f]{64}$/.test(x);
@@ -161,11 +162,12 @@ function buildAnnotationReviewAudit(review){
         }
         orderedAdditionEvidence={evidenceSha256:review.proof.explicitOrderedAdditionEvidenceSha256,...(single?{decision:single}:{decisions:ds})};
     }
+    const anonymousSlotEvidence=verifyAnonymousSlotEvidence(review);
     const reviewTemplate={format:'spectral-annotation-review-v1',binding,
         decisions:entries.map(x=>({recordId:x.recordId,outputOrdinal:x.evidence.outputOrdinal,status:'unreviewed',comment:''}))};
     return {format:'spectral-annotation-audit-v1',binding,inputFingerprints:review.inputs,choicesManifest:review.choicesTemplate,
         branchEvidence:p.branchEvidence,summary:p.summary,noteContextSummary:summarizeNoteContexts(records),mediaContextSummary:summarizeMediaContexts(records),allMediaContextSummary:summarizeAllMediaContexts(records),allRecords:entries,reviewTemplate,
-        ...(deletionEvidence?{explicitDeletionEvidence:deletionEvidence}:{}),...(additionEvidence?{explicitAdditionEvidence:additionEvidence}:{}),...(orderedAdditionEvidence?{explicitOrderedAdditionEvidence:orderedAdditionEvidence}:{}),...(mixedOrderAtomicEvidence?{explicitMixedOrderAtomicEvidence:mixedOrderAtomicEvidence}:{}),displayOmitted:p.omitted,notice:disclaimer+' All construction records are included; source/payload previews within evidence remain bounded hints, not the original full content.'};
+        ...(deletionEvidence?{explicitDeletionEvidence:deletionEvidence}:{}),...(additionEvidence?{explicitAdditionEvidence:additionEvidence}:{}),...(orderedAdditionEvidence?{explicitOrderedAdditionEvidence:orderedAdditionEvidence}:{}),...(mixedOrderAtomicEvidence?{explicitMixedOrderAtomicEvidence:mixedOrderAtomicEvidence}:{}),...(anonymousSlotEvidence?{explicitAnonymousNoteSlotEvidence:anonymousSlotEvidence}:{}),displayOmitted:p.omitted,notice:disclaimer+' All construction records are included; source/payload previews within evidence remain bounded hints, not the original full content.'};
 }
 
 // Shared validation for distinct, explicitly selected checklist

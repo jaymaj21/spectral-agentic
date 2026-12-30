@@ -29,6 +29,7 @@ function matchesChange(c,filter,q){
     return (filter==='all'||filter==='media'&&media||filter==='modified'&&c.type==='modified'||filter==='addedremoved'&&['added','removed'].includes(c.type)||
         filter==='anchor'&&(c.anchorChanged||c.contextChanged||c.orderChanged)||filter==='structure'&&!media||filter==='serialization'&&c.type==='serialization-only')&&
         (!q||[c.type,c.kind,c.before?.id,c.after?.id,c.before?.notePreview,c.after?.notePreview,
+            c.before?.typedLink?.label,c.after?.typedLink?.label,c.before?.typedLink?.target?.url??c.before?.typedLink?.target?.id,c.after?.typedLink?.target?.url??c.after?.typedLink?.target?.id,
             c.before?.styledExplanation?.text,c.after?.styledExplanation?.text,
             c.before?.styledExplanation?JSON.stringify(c.before.styledExplanation.style):'',
             c.after?.styledExplanation?JSON.stringify(c.after.styledExplanation.style):'',c.method].join(' ').toLowerCase().includes(q));

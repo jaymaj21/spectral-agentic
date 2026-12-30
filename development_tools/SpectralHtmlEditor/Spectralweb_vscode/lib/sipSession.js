@@ -18,17 +18,21 @@ const identifier=()=>randomBytes(16).toString('hex');
 // rich-only subset and optional bounded staging are locally granted; raw
 // HTML, source mutation and inspection remain unimplemented. Save is
 // separately granted and only the fixed local adapter can perform it.
-async function createNoteSession(adapter,{positionKinds=['editor-edge'],indexSpaces=[],allowSave=false,allowSvg=false,allowStyledText=false,allowPng=false,allowWav=false,allowStage=false,now=()=>performance.now(),idleMs=10*60*1000,lifetimeMs=60*60*1000,maxRequests=512}={}){
+async function createNoteSession(adapter,{positionKinds=['editor-edge'],indexSpaces=[],allowSave=false,allowSvg=false,allowStyledText=false,allowPng=false,allowWav=false,allowStage=false,allowPassiveLinksOnly=false,now=()=>performance.now(),idleMs=10*60*1000,lifetimeMs=60*60*1000,maxRequests=512}={}){
     if(typeof adapter?.getState!=='function'||typeof adapter?.insertNotes!=='function')
         throw Error('A local transactional note adapter is required.');
     if(typeof allowSave!=='boolean'||allowSave&&typeof adapter.saveCurrent!=='function')throw Error('Invalid local Save capability.');
+    if(typeof allowPassiveLinksOnly!=='boolean'||allowPassiveLinksOnly&&(
+        typeof adapter.insertPassiveLinks!=='function'||allowSave||allowSvg||allowStyledText||allowPng||allowWav||allowStage))
+        throw Error('Passive reference sessions need an explicit separate insert-only local adapter.');
+
     if(typeof allowSvg!=='boolean')throw Error('Invalid local SVG capability.');
     if(typeof allowStyledText!=='boolean'||allowStyledText&&!allowSvg)throw Error('Invalid local styled explanation capability.');
     if(typeof allowPng!=='boolean'||allowPng&&!allowStyledText)throw Error('Invalid local inline PNG capability.');
     if(typeof allowWav!=='boolean'||allowWav&&!allowPng)throw Error('Invalid local inline WAV capability.');
     if(typeof allowStage!=='boolean'||allowStage&&!allowWav)throw Error('Invalid local staged media capability.');
     const assetStore=allowStage?createAssetStore({now}):null;
-    const payloadKinds=Object.freeze(allowPng?['note','svg','styled-text','media']:allowStyledText?['note','svg','styled-text']:allowSvg?['note','svg']:['note']);
+    const payloadKinds=Object.freeze(allowPassiveLinksOnly?['link']:allowPng?['note','svg','styled-text','media']:allowStyledText?['note','svg','styled-text']:allowSvg?['note','svg']:['note']);
     const allowedTargets=new Set(['editor-edge','index','source','source-byte','element','point','rich-text']);
     if(!Array.isArray(positionKinds)||!positionKinds.length||positionKinds.some(x=>!allowedTargets.has(x))||
        new Set(positionKinds).size!==positionKinds.length||!Array.isArray(indexSpaces)||
@@ -171,7 +175,7 @@ async function createNoteSession(adapter,{positionKinds=['editor-edge'],indexSpa
                         // Trusted local adapter must preflight all targets and
                         // atomically commit a note-only undo transaction. A
                         // thrown/unconfirmed result is NOT safe to replay.
-                        const applied=await adapter.insertNotes({expectedRevision:before.revision,items,signal:abort.signal});
+                        const applied=await (allowPassiveLinksOnly?adapter.insertPassiveLinks({expectedRevision:before.revision,items,signal:abort.signal}):adapter.insertNotes({expectedRevision:before.revision,items,signal:abort.signal}));
                         if(revoked)return error(r.id,r.op,'STATE_UNCERTAIN','Session revoked during operation; inspect document before retrying.');
                         const after=await getState();
                         if(revoked)return error(r.id,r.op,'STATE_UNCERTAIN','Session revoked during verification; inspect document before retrying.');

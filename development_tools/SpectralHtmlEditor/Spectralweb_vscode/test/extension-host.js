@@ -423,6 +423,7 @@ exports.run = async () => {
         await require('./diff-review-native-host')();
         await require('./fidelity-review-native-host')();
         await require('./fidelity-merge-native-host')();
+        await require('./fidelity-merge-choice-native-host')();
         await require('./paired-review-native-host')();
         await require('./historical-diff-native-host')();
         await require('./historical-merge-native-host')();

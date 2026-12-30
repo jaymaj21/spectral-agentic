@@ -136,3 +136,6 @@ filesystem writes are not a transaction. A timeout does not cancel host work.
 Check the result before reporting success, and inspect current content before
 retrying insertions so a lost reply does not cause duplicated content. For a
 future skill, prefer stable-ID updates over blindly repeating insertions.
+
+### Passive reference session (typed, insert only)
+The separate local Start SIP Passive Reference Session command requires explicit operator approval and its actual hello advertises only link payloads. See the AI command client guide for an indexed source JSON example. Both structured Node and Tcl clients support it against VS Code when granted. No remote link opening, source editing, Save, arbitrary commands or other content in this session; existing notes/media and Tk sessions do not gain link authority. Local passive reference clicks require validated human action; native external URL confirmation shows exact target and checks fresh editor state.

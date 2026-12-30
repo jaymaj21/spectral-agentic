@@ -1,6 +1,7 @@
 # Actual HLT diff process boundary and rediff routing; real disposable
 # operands and local executables only. No user PC, network or live GUI.
 set here [file dirname [file normalize [info script]]]
+source [file join [file dirname [info script]] spectral_hlt_reference_review.tcl]
 set app [file join $here hltdiff.tcl]
 if {[llength $argv]} {set app [lindex $argv 0]}
 set f [open $app r];fconfigure $f -encoding utf-8;set code [read $f];close $f

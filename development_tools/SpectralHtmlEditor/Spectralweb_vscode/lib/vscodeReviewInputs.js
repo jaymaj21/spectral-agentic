@@ -95,7 +95,7 @@ function fileOverview(s,h,side,{inventory=null,priorityOrdinals=[]}={}){
     const preferred=new Set(priorityOrdinals);
     const displayed=[...records].sort((a,b)=>Number(preferred.has(b.ordinal))-Number(preferred.has(a.ordinal))||Number(captureContextRisk(b))-Number(captureContextRisk(a))||a.ordinal-b.ordinal).slice(0,120).sort((a,b)=>a.ordinal-b.ordinal);
     const richItems=displayed.map(x=>{
-        const row={ordinal:x.ordinal,id:x.id,kind:x.kind,rawHash:x.rawHash,notePreview:x.notePreview??null,...(x.styledExplanation?{styledExplanation:x.styledExplanation}:{}),...(x.noteContext?{noteContext:x.noteContext}:{}),...(x.mediaContext?{mediaContext:x.mediaContext}:{}),
+        const row={ordinal:x.ordinal,id:x.id,kind:x.kind,rawHash:x.rawHash,notePreview:x.notePreview??null,...(x.styledExplanation?{styledExplanation:x.styledExplanation}:{}),...(x.typedLink?{typedLink:x.typedLink}:{}),...(x.noteContext?{noteContext:x.noteContext}:{}),...(x.mediaContext?{mediaContext:x.mediaContext}:{}),
             line:x.anchor.line,column:x.anchor.column,sourceLocation:x.anchor.sourceMappingUnique?x.anchor.sourceStartLocation:null,sourceOffset:x.anchor.sourceMappingUnique?x.anchor.sourceStartRange[0]:null};
         if(x.kind==='svg'){
             // Separate read-only preview budget. Never attach raw

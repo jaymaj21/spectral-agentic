@@ -54,6 +54,73 @@ const pageData=p=>unpack(p.webview.html).data;
 const message=(d,choices)=>({type:'applyChoices',session:d.webview.session,revision:d.webview.revision,choices});
 const choose=(d,layer,side)=>({...d.choicesTemplate,[layer]:{...d.choicesTemplate[layer],choices:d.choicesTemplate[layer].choices.map(c=>({...c,choose:side}))},...(layer==='source'?{rich:null}:{})});
 module.exports=test=>{
+    test('faithful merge panel applies one exact preview choice via original host and refreshes automatically; no write authority',()=>fixture(async f=>{
+        const p=await f.open(),initial=pageData(p),ui=runPage(p.webview.html,{webview:true});
+        ui.find('button','Open rich merge layout (experimental)').click();await p.webview.receive(ui.messages.at(-1));
+        const decode=panel=>JSON.parse(panel.webview.html.match(/<script type="application\/json" id="fidelity-merge-data">([\s\S]*?)<\/script>/)[1]);
+        let child=f.panels.at(-1),model=decode(child);
+        const request=(m,item,choose)=>({type:'previewMergeChoice',binding:m.binding,revision:m.revision,reviewId:m.choiceReviewId,layer:item.layer,id:item.id,choose});
+        assert.ok(model.choiceAuthority);const sourceItem=model.choiceCatalog.items.find(x=>x.layer==='source');
+        assert.ok(sourceItem);assert.equal(sourceItem.current,null);assert.equal(sourceItem.location?.basis,'exact-replayed-group');assert.equal(model.branches.reviewStops[sourceItem.location.index].kind,'source');
+        assert.ok(sourceItem.alternatives.some(x=>x.choose==='left'));
+        const valid=request(model,sourceItem,'left');
+        for(const bad of [{...valid,path:f.paths[0]},{...valid,binding:'b'.repeat(64)},{...valid,revision:model.revision+1},{...valid,id:'not-displayed'},{...valid,choose:'left-then-right'},{...valid,type:'prepareExport'}]){
+            await child.webview.receive(bad);assert.equal(pageData(p).webview.revision,initial.webview.revision);assert.equal(f.panels.length,2);f.unchanged();
+        }
+        await child.webview.receive(valid);
+        let next=pageData(p);assert.equal(next.webview.revision,initial.webview.revision+1);assert.equal(next.status,'needs-rich-choices');
+        assert.equal(f.panels.length,3);assert.match(child.webview.html,/no longer current/);
+        const oldChild=child;child=f.panels.at(-1);model=decode(child);
+        assert.equal(model.revision,next.webview.revision);assert.equal(model.output,null);assert.equal(model.choiceProgress.source.remaining,0);
+        await oldChild.webview.receive(valid);assert.equal(pageData(p).webview.revision,next.webview.revision);
+        const sourceCurrent=model.choiceCatalog.items.find(x=>x.layer==='source');
+        await child.webview.receive(request(model,sourceCurrent,sourceCurrent.current));
+        assert.equal(pageData(p).webview.revision,next.webview.revision);assert.ok(child.webview.sent.some(x=>x.type==='fidelityChoiceResult'&&x.status==='already-current'));
+        const richItem=model.choiceCatalog.items.find(x=>x.layer==='rich');assert.ok(richItem);assert.equal(richItem.location?.basis,'exact-paired-record');assert.equal(model.branches.reviewStops[richItem.location.index].kind,'rich');
+        await child.webview.receive(request(model,richItem,'right'));
+        next=pageData(p);assert.equal(next.status,'verified-combined-preview');assert.equal(f.panels.length,4);
+        child=f.panels.at(-1);model=decode(child);
+        assert.ok(model.output?.verifiedCorrespondence);assert.equal(model.output.right.sourceHash,next.complete.sourceSha256);
+        assert.equal(model.output.right.companionHash,next.complete.companionSha256);assert.equal(model.choiceProgress.rich.remaining,0);
+        // Original technical radio edits now retire the automatically
+        // reopened faithful panel even though it was not manually opened
+        // from the new technical page.
+        const originalUI=runPage(p.webview.html,{webview:true});originalUI.radio('rich-0','left').change();
+        const retirement=originalUI.messages.at(-1);assert.equal(retirement.type,'retireFidelityMerge');
+        await p.webview.receive(retirement);assert.match(child.webview.html,/no longer current/);
+        await child.webview.receive(request(model,model.choiceCatalog.items.find(x=>x.layer==='source'),'right'));assert.equal(pageData(p).webview.revision,next.webview.revision);
+        assert.equal(f.saveDialogs.length,0);f.unchanged();assert.equal(f.panels.length,4);
+    }));
+
+    test('actual faithful host offers anonymous legacy slot choices and recomputes exact untouched source without ID promotion',()=>fixture(async f=>{
+        const s='abc',old=t=>'<button class="note-button" type="button" data-message="'+Buffer.from(t).toString('base64')+'">N</button>',doc=(a,b)=>html(s,'a'+old(a)+'b'+old(b)+'c'),hs=[doc('B1','B2'),doc('L1','L2'),doc('R1','R2')];
+        for(const [i,k] of sides.entries()){fs.writeFileSync(f.files[k].source.fsPath,s);fs.writeFileSync(f.files[k].html.fsPath,hs[i]);}
+        const before=f.paths.map(x=>fs.readFileSync(x)),p=await f.open(),initial=pageData(p);
+        assert.equal(initial.status,'needs-rich-choices');assert.equal(initial.richGroups.length,2);
+        const ui=runPage(p.webview.html,{webview:true});assert.ok(ui.all().some(x=>x.textContent.includes('Exact legacy note payload slot')));
+        ui.find('button','Open rich merge layout (experimental)').click();await p.webview.receive(ui.messages.at(-1));
+        const decode=panel=>JSON.parse(panel.webview.html.match(/<script type="application\/json" id="fidelity-merge-data">([\s\S]*?)<\/script>/)[1]);
+        const req=(m,item,choose)=>({type:'previewMergeChoice',binding:m.binding,revision:m.revision,reviewId:m.choiceReviewId,layer:'rich',id:item.id,choose});
+        let child=f.panels.at(-1),model=decode(child);assert.equal(model.choiceCatalog.items.length,2);
+        assert.ok(model.choiceCatalog.items[0].title.includes('Legacy anonymous note'));
+        assert.ok(model.choiceCatalog.items.every(item=>item.location?.basis==='exact-anonymous-slot'));
+        assert.equal(model.branches.weakPairs,0);
+        for(const item of model.choiceCatalog.items){const stop=model.branches.reviewStops[item.location.index];assert.equal(stop.left,stop.right);assert.ok(Number.isSafeInteger(stop.left));}
+        await child.webview.receive(req(model,model.choiceCatalog.items[0],'left'));
+        child=f.panels.at(-1);model=decode(child);assert.equal(model.choiceProgress.rich.remaining,1);assert.ok(model.choiceCatalog.items.every(item=>item.location?.basis==='exact-anonymous-slot'));
+        await child.webview.receive(req(model,model.choiceCatalog.items[1],'right'));
+        const done=pageData(p);assert.equal(done.status,'verified-combined-preview');assert.equal(done.complete.source,s);assert.equal(done.complete.companion,doc('L1','R2'));
+        assert.equal(done.outputAnnotationProvenance.summary.explicitChoices,2);assert.ok(done.explicitAnonymousNoteSlotEvidence);
+        const finalModel=decode(f.panels.at(-1));assert.equal(finalModel.output.weakPairs,0);assert.equal(finalModel.output.reviewStops.length,2);assert.ok(finalModel.output.reviewStops.every(x=>x.left===x.right&&Number.isSafeInteger(x.left)));
+        assert.ok(finalModel.choiceCatalog.items.every(x=>x.outputLocation?.basis==='exact-anonymous-slot'&&x.outputLocation.row==='output'));
+        await f.panels.at(-1).webview.receive(req(finalModel,finalModel.choiceCatalog.items[0],'base'));
+        const retained=decode(f.panels.at(-1));assert.equal(retained.choiceCatalog.items[0].outputState,'exact-ancestor-note-retained');
+        assert.equal(retained.choiceCatalog.items[0].outputLocation,undefined);assert.equal(retained.output.reviewStops.length,1);
+        assert.equal(retained.choiceCatalog.items[1].outputLocation.row,'output');
+
+        assert.deepEqual(f.paths.map(x=>fs.readFileSync(x)),before);assert.equal(f.saveDialogs.length,0);
+    }));
+
     test('experimental rich merge opens branches before choices and current verified output only after exact choices',()=>fixture(async f=>{
         const p=await f.open(),initial=pageData(p),ui=runPage(p.webview.html,{webview:true});
         const button=ui.find('button','Open rich merge layout (experimental)');assert.ok(button);
@@ -68,8 +135,12 @@ module.exports=test=>{
         };
         const model=decode(child);assert.ok(model.branches.verifiedCorrespondence);assert.equal(model.output,null);
         assert.equal(model.outputStatus,'awaiting-verified-preview');
+        assert.ok(model.choiceProgress.source.remaining>0);assert.equal(model.choiceProgress.rich,null);assert.match(child.webview.html,/Rich choices appear after the current source choices are applied/);
         assert.match(child.webview.html,/script-src 'sha256-/);assert.doesNotMatch(child.webview.html,/unsafe-eval/);
-        assert.equal(child.webview.receive,undefined);assert.deepEqual(child.options.localResourceRoots,[]);
+        assert.equal(typeof child.webview.receive,'function');assert.deepEqual(child.options.localResourceRoots,[]);
+        assert.ok(model.choiceAuthority&&model.choiceCatalog.items.length);
+        const beforeUnsupported=pageData(p).webview.revision;await child.webview.receive({type:'confirmExport',binding:model.binding,revision:model.revision,approved:true});
+        assert.equal(pageData(p).webview.revision,beforeUnsupported);assert.equal(f.saveDialogs.length,0);
         await p.webview.receive(message(initial,choose(initial,'source','left')));
         assert.match(child.webview.html,/no longer current/);
         const rich=pageData(p);await p.webview.receive(message(rich,choose(rich,'rich','right')));
@@ -78,6 +149,8 @@ module.exports=test=>{
         await p.webview.receive(v.messages.at(-1));const merged=f.panels.at(-1),m=decode(merged);
         assert.equal(m.revision,d.webview.revision);assert.equal(m.outputStatus,'verified-layout');assert.ok(m.output.verifiedCorrespondence);
         assert.equal(m.output.right.sourceHash,d.complete.sourceSha256);assert.equal(m.output.right.companionHash,d.complete.companionSha256);
+        assert.ok([...m.branches.reviewStops,...m.output.reviewStops].every(x=>typeof x.navigation?.label==='string'));assert.match(merged.webview.html,/Each row has its own source-ordered/);
+        assert.equal(m.choiceProgress.source.remaining,0);assert.equal(m.choiceProgress.rich.remaining,0);assert.match(merged.webview.html,/Source choices: .*0 remaining/);
         assert.ok(m.output.right.records.some(x=>x.notePreview?.includes('PWNED')));
         assert.notEqual(m.binding,model.binding);f.unchanged();
         v.radio('rich-0','left').change();const retired=v.messages.at(-1);
@@ -121,6 +194,34 @@ module.exports=test=>{
         f.unchanged();
     }));
 
+    test('faithful choice controls respect actual mixed order stages and reject dirty live original',()=>fixture(async f=>{
+        const a='anchor_first_long_enough;',b='anchor_second_independent;',c='anchor_atomic_ordinary_long;',s=a+b+c;
+        const old=note('old','ancestor'),lc=note('old','left change'),rc=note('old','right change'),l1=note('l1','L1'),l2=note('l2','L2'),r1=note('r1','R1'),r2=note('r2','R2');
+        for(const side of ['base','left','right'])fs.writeFileSync(f.files[side].source.fsPath,s);
+        fs.writeFileSync(f.files.base.html.fsPath,html(s,a+b+c+old));
+        fs.writeFileSync(f.files.left.html.fsPath,html(s,a+l1+b+l2+c+lc));
+        fs.writeFileSync(f.files.right.html.fsPath,html(s,a+r1+b+r2+c+rc));
+        const before=f.paths.map(p=>fs.readFileSync(p)),p=await f.open();let d=pageData(p);
+        assert.equal(d.mixedStage,'order');const ui=runPage(p.webview.html,{webview:true});ui.find('button','Open rich merge layout (experimental)').click();await p.webview.receive(ui.messages.at(-1));
+        const decode=panel=>JSON.parse(panel.webview.html.match(/<script type="application\/json" id="fidelity-merge-data">([\s\S]*?)<\/script>/)[1]);
+        let child=f.panels.at(-1),model=decode(child);
+        const action=(m,item,choose)=>({type:'previewMergeChoice',binding:m.binding,revision:m.revision,reviewId:m.choiceReviewId,layer:item.layer,id:item.id,choose});
+        const chooseVisual=async(item,choose)=>{await child.webview.receive(action(model,item,choose));child=f.panels.at(-1);model=decode(child);d=pageData(p);};
+        const order=model.choiceCatalog.items.filter(x=>/^multi-order-/.test(x.id));assert.equal(order.length,2);
+        assert.ok(order[0].alternatives.some(x=>x.choose==='right-then-left'));assert.equal(model.choiceProgress.mixedStage,'order');
+        await chooseVisual(order[0],'right-then-left');assert.equal(d.mixedStage,'order');
+        await chooseVisual(model.choiceCatalog.items.find(x=>x.id===order[1].id),'left');assert.equal(d.mixedStage,'atomic');
+        let atomic=model.choiceCatalog.items.find(x=>/^mixed-atomic-/.test(x.id));const prior=atomic.id;
+        await chooseVisual(atomic,'left');assert.equal(d.status,'verified-combined-preview');assert.equal(d.complete.companion,html(s,a+r1+l1+b+l2+c+lc));
+        await chooseVisual(model.choiceCatalog.items.find(x=>x.id===order[0].id),'right');assert.equal(d.mixedStage,'atomic');assert.equal(model.output,null);
+        atomic=model.choiceCatalog.items.find(x=>/^mixed-atomic-/.test(x.id));assert.notEqual(atomic.id,prior);assert.equal(atomic.current,null);
+        const rev=d.webview.revision;await child.webview.receive(action(model,{layer:'rich',id:prior},'left'));assert.equal(pageData(p).webview.revision,rev);
+        await chooseVisual(atomic,'right');assert.equal(d.status,'verified-combined-preview');assert.equal(d.complete.companion,html(s,a+r1+b+l2+c+rc));
+        const actual=d.webview.revision,oldModel=model;f.documents.push({uri:f.files.right.source,isDirty:true});
+        await child.webview.receive(action(oldModel,model.choiceCatalog.items.find(x=>x.id===order[0].id),'left'));
+        assert.equal(pageData(p).webview.revision,actual);assert.match(child.webview.html,/no longer current/);
+        assert.equal(f.saveDialogs.length,0);assert.deepEqual(f.paths.map(p=>fs.readFileSync(p)),before);
+    }));
     test('native mixed-order webview reveals ordinary choices, invalidates stale stage on order change and verifies separate receipt',()=>fixture(async f=>{
         const a='first_anchor_and_code_segment_far_enough;',b='second_separate_code_segment_abcdefgh;',c='third_stable_ordinary_annotation_abcdefgh;',s=a+b+c;
         const old=note('old','ancestor'),lc=note('old','left change'),rc=note('old','right change'),l1=note('l1','L1'),l2=note('l2','L2'),r1=note('r1','R1'),r2=note('r2','R2');

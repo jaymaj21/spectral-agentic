@@ -55,7 +55,7 @@ function itemEvidence(item,ctx){
     if(!item)return null;
     return {ordinal:item.ordinal,id:item.id,category:item.category,kind:item.kind,payloadScope:item.rawHashScope,
         payloadSha256:item.rawHash,semanticSha256:item.semanticHash,subtreeSha256:item.rawHashScope==='subtree'?item.subtreeHash:null,
-        notePreview:item.notePreview??null,...(item.styledExplanation?{styledExplanation:item.styledExplanation}:{}),...(item.noteContext?{noteContext:item.noteContext}:{}),...(item.mediaContext?{mediaContext:item.mediaContext}:{}),
+        notePreview:item.notePreview??null,...(item.styledExplanation?{styledExplanation:item.styledExplanation}:{}),...(item.typedLink?{typedLink:item.typedLink}:{}),...(item.noteContext?{noteContext:item.noteContext}:{}),...(item.mediaContext?{mediaContext:item.mediaContext}:{}),
         anchor:{projectionStart:item.anchor.projectionStart,projectionEnd:item.anchor.projectionEnd,line:item.anchor.line,column:item.anchor.column,
             parentId:item.anchor.parentId,key:item.anchor.key,contextKey:item.anchor.contextKey,
             sourceStartRange:item.anchor.sourceStartRange,sourceEndRange:item.anchor.sourceEndRange,sourceMappingUnique:item.anchor.sourceMappingUnique===true,

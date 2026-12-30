@@ -13,6 +13,7 @@ const js=sync.readFileSync(path.join(__dirname,'../media/editor.js'),'utf8');
 const wavScript=sync.readFileSync(path.join(__dirname,'../media/sipInlineWav.js'),'utf8');
 const pngScript=sync.readFileSync(path.join(__dirname,'../media/sipInlinePng.js'),'utf8');
 const svgScript=sync.readFileSync(path.join(__dirname,'../media/sipStaticSvg.js'),'utf8');
+const linkScript=sync.readFileSync(path.join(__dirname,'../media/sipTypedLink.js'),'utf8');
 const {prepareStaticSvg}=require('../lib/sipStaticSvg');
 const helper=js.slice(js.indexOf('function currentSipEpoch('),js.indexOf('function getEditorHtmlForSave()'));
 assert.ok(helper.includes('function handleSipInsertNotes('));
@@ -55,14 +56,14 @@ function actualWebview(html=projection,plain=projection){
             };
         }
     };
-    const c=vm.createContext({document:doc,editor,sipEpoch:0,sipObserver:{takeRecords(){const r=records;records=0;return new Array(r);}},
+    const c=vm.createContext({URL,document:doc,editor,sipEpoch:0,sipObserver:{takeRecords(){const r=records;records=0;return new Array(r);}},
         getPlainText(){return mutateProjection&&children.length>1?'SOURCE CORRUPTED':plain;},
         getEditorHtmlForSave(){return children.map(x=>x.outerHTML).join('');},
         savedEditorRange:selection,undoStack:[],redoStack:[1],sendTimer:1,window:{clearTimeout(){c.cleared=true;}},
         freshSpectralNoteId(used){let id;do{id='spectral-note-'+(++serial).toString(16).padStart(32,'0');}while(used.has(id));used.add(id);return id;},
         base64EncodeUtf8:s=>Buffer.from(s,'utf8').toString('base64'),noteButtonClickHandler(){},setStatus(){},
         vscode:{postMessage(m){posts.push(JSON.parse(JSON.stringify(m)));}}});
-    vm.runInContext(svgScript,c);vm.runInContext(pngScript,c);vm.runInContext(wavScript,c);vm.runInContext(helper,c);
+    vm.runInContext(svgScript,c);vm.runInContext(pngScript,c);vm.runInContext(wavScript,c);vm.runInContext(linkScript,c);vm.runInContext(helper,c);
     function handle(message){c.message=message;vm.runInContext(message.type==='sipSnapshot'?'handleSipSnapshot(message)':'handleSipInsertNotes(message)',c);return posts.at(-1);}
     function snapshot(){return handle({type:'sipSnapshot',requestId:'snap'}).snapshot;}
     return {c,posts,children,snapshot,handle,edit(html,plainText=plain){raw.outerHTML=html;plain=plainText;records++;},
@@ -127,14 +128,14 @@ function indexedWebview() {
             }
         };}
     };
-    const c=vm.createContext({document:doc,editor:root,sipEpoch:0,sipObserver:{takeRecords(){const r=records;records=0;return new Array(r);}},
+    const c=vm.createContext({URL,document:doc,editor:root,sipEpoch:0,sipObserver:{takeRecords(){const r=records;records=0;return new Array(r);}},
         getPlainText(){return corrupt&&ids(root).some(n=>n.tag==='button')?'CORRUPTED':projectSource(raw(root));},
         getEditorHtmlForSave(){return root.childNodes.map(n=>serialize(n,true)).join('');},
         savedEditorRange:{cloneRange(){return this;}},undoStack:[],redoStack:[],sendTimer:1,window:{clearTimeout(){}},
         freshSpectralNoteId(used){let id;do{id='spectral-note-'+(++serial).toString(16).padStart(32,'0');}while(used.has(id));used.add(id);return id;},
         base64EncodeUtf8:s=>Buffer.from(s,'utf8').toString('base64'),noteButtonClickHandler(){},setStatus(){},
         vscode:{postMessage(m){posts.push(JSON.parse(JSON.stringify(m)));}}});
-    vm.runInContext(svgScript,c);vm.runInContext(pngScript,c);vm.runInContext(wavScript,c);vm.runInContext(helper,c);
+    vm.runInContext(svgScript,c);vm.runInContext(pngScript,c);vm.runInContext(wavScript,c);vm.runInContext(linkScript,c);vm.runInContext(helper,c);
     function handle(message){c.message=message;vm.runInContext(message.type==='sipSnapshot'?'handleSipSnapshot(message)':'handleSipInsertNotes(message)',c);return posts.at(-1);}
     return {root,span,c,source,projection:projectSource(source),handle,snapshot:()=>handle({type:'sipSnapshot',requestId:'snap'}).snapshot,
         corruptProjection(){corrupt=true;},raw:()=>raw(root)};
@@ -238,6 +239,68 @@ module.exports=function(test){
         m.corruptProjection();r=m.handle({type:'sipInsertNotes',requestId:'fail',expected:before,items,anchors});
         assert.equal(r.ok,false);assert.equal(r.snapshot.editorHtml,before.editorHtml);assert.equal(r.snapshot.plainText,before.plainText);
         assert.equal(m.c.undoStack.length,0);assert.equal(m.raw(),m.source.replace(/\r\n/g,'\n'));
+    });
+    test('actual local passive reference adapter and webview transaction prove source placement; remote session still refuses link',async()=>{
+        const m=indexedWebview(),host={plainText:m.source,editorHtml:m.snapshot().editorHtml},doc={getText:()=>m.source,version:1};
+        let bridge;bridge=createSipEditorBridge({async postMessage(msg){bridge.receive(m.handle(msg));return true;}});
+        const adapter=createSipEditorAdapter({document:doc,identity:'link-local',name:'idx.js',bridge,enqueueEdit:fn=>Promise.resolve().then(fn),
+            getHostState:()=>host,projectSource,isCurrent:()=>true,acceptSnapshot:(_h,s)=>{host.editorHtml=s.editorHtml;host.sipEpoch=s.epoch;}});
+        const items=[
+            {target:{kind:'index',space:'source',index:'1.3',affinity:'after-rich'},payload:{kind:'link',id:'link-one',label:'Read <&> 🦉',target:{kind:'https',url:'https://example.org/?x=1&y=2'}}},
+            {target:{kind:'editor-edge',at:'end'},payload:{kind:'link',id:'link-two',label:'See image',target:{kind:'editor-id',id:'asset'}}}];
+        try{
+            const before=await adapter.getState({});
+            const out=await adapter.insertPassiveLinks({expectedRevision:before.revision,items});
+            assert.deepEqual(out.insertedIds,['link-one','link-two']);assert.equal(m.c.undoStack.length,1);
+            assert.equal(host.plainText,m.source);assert.equal(m.raw(),m.source.replace(/\r\n/g,'\n'));
+            const inv=inspectEditorHtml('<div id="editor">'+host.editorHtml+'</div>',{sourceText:m.source,sourceByteHash:hash(m.source)});
+            assert.equal(inv.projectionVerified,true);assert.equal(inv.inventory.find(x=>x.id==='link-one').typedLink.label,'Read <&> 🦉');
+            assert.equal(inv.inventory.find(x=>x.id==='link-two').typedLink.target.id,'asset');
+            await assert.rejects(adapter.insertPassiveLinks({expectedRevision:before.revision,items}),/snapshot/);
+            const session=await createNoteSession(adapter,{positionKinds:['index'],indexSpaces:['source']}),hello=await run(session,h(session));
+            assert.ok(!hello.result.payloadKinds.includes('link'));
+            const r=await run(session,req(session,hello.result.revision,[{...items[0],payload:{...items[0].payload,id:'not-granted'}}],'no-link'));
+            assert.equal(r.ok,false);assert.equal(m.c.undoStack.length,1);
+        }finally{bridge.dispose();}
+    });
+    test('separate locally granted passive-reference TCP session permits only inert indexed links and exact idempotent receipts',async()=>{
+        const m=indexedWebview(),host={plainText:m.source,editorHtml:m.snapshot().editorHtml},doc={getText:()=>m.source,version:1};
+        let bridge,listener;bridge=createSipEditorBridge({async postMessage(msg){bridge.receive(m.handle(msg));return true;}});
+        const adapter=createSipEditorAdapter({document:doc,identity:'link-wire',name:'idx.js',bridge,enqueueEdit:fn=>Promise.resolve().then(fn),
+            getHostState:()=>host,projectSource,isCurrent:()=>true,acceptSnapshot:(_h,s)=>{host.editorHtml=s.editorHtml;host.sipEpoch=s.epoch;}});
+        try{
+            await assert.rejects(createNoteSession(adapter,{allowPassiveLinksOnly:true,allowSvg:true}),/separate insert-only/);
+            await assert.rejects(createNoteSession(adapter,{allowPassiveLinksOnly:true,allowSave:true}));
+            const session=await createNoteSession(adapter,{positionKinds:['editor-edge','source','index'],indexSpaces:['source'],allowPassiveLinksOnly:true});
+            listener=await startSipLoopback(session);
+            const hello=await cliCall(listener.port,session.token,{v:1,id:'hello',op:'hello'});assert.deepEqual(hello.result.payloadKinds,['link']);
+            assert.deepEqual(hello.result.grants,['rich.insert']);
+            const request=(id,payload)=>({v:1,id,op:'insert',doc:hello.result.doc,baseRevision:hello.result.revision,items:[{target:{kind:'index',space:'source',index:'1.3',affinity:'after-rich'},payload}]});
+            const invalid=await run(session,{...request('bad',{kind:'link',id:'bad',label:'Bad',target:{kind:'https',url:'https://user:secret@example.org/'}}),token:session.token});
+            assert.equal(invalid.error.code,'BAD_TARGET');assert.equal(m.c.undoStack.length,0);assert.equal(session.isRevoked(),false);
+            const noteResult=await run(session,{...request('not-note',{kind:'note',id:'note',text:'literal'}),token:session.token});assert.equal(noteResult.error.code,'UNSUPPORTED_CONTENT');
+            const save=await run(session,{v:1,id:'not-save',op:'save',token:session.token,doc:hello.result.doc,baseRevision:hello.result.revision});
+            assert.equal(save.error.code,'FORBIDDEN');
+            const req=request('link',{kind:'link',id:'wire-link',label:'Read diagram 🦉',target:{kind:'editor-id',id:'asset'}});
+            const result=await cliCall(listener.port,session.token,req);assert.equal(result.ok,true,JSON.stringify(result));
+            assert.equal(result.result.sourceBytesAdded,0);assert.equal(result.result.saveRequested,false);assert.equal(result.result.sourceChanged,false);
+            const retry=await cliCall(listener.port,session.token,req);assert.deepEqual(retry,result);assert.equal(m.c.undoStack.length,1);
+            assert.equal(host.plainText,m.source);assert.equal(m.raw(),m.source.replace(/\r\n/g,'\n'));
+            const inspected=inspectEditorHtml('<div id="editor">'+host.editorHtml+'</div>',{sourceText:m.source,sourceByteHash:hash(m.source)});
+            assert.equal(inspected.inventory.find(x=>x.id==='wire-link').typedLink.target.id,'asset');
+        }finally{if(listener)await listener.stop();bridge.dispose();}
+    });
+    test('actual local passive reference DOM failure rolls back without source or rich loss',async()=>{
+        const m=indexedWebview(),host={plainText:m.source,editorHtml:m.snapshot().editorHtml},doc={getText:()=>m.source,version:1};
+        let bridge;bridge=createSipEditorBridge({async postMessage(msg){if(msg.type==='sipInsertNotes')m.corruptProjection();bridge.receive(m.handle(msg));return true;}});
+        const adapter=createSipEditorAdapter({document:doc,identity:'link-failure',name:'idx.js',bridge,enqueueEdit:fn=>Promise.resolve().then(fn),
+            getHostState:()=>host,projectSource,isCurrent:()=>true,acceptSnapshot:(_h,s)=>{assert.equal(s.editorHtml,host.editorHtml);host.sipEpoch=s.epoch;}});
+        try{
+            const state=await adapter.getState({}),original=host.editorHtml;
+            const result=await adapter.insertPassiveLinks({expectedRevision:state.revision,items:[{target:{kind:'editor-edge',at:'end'},payload:{kind:'link',label:'Safe',target:{kind:'https',url:'https://example.org'}}}]});
+            assert.ok(result.rejected);assert.equal(m.c.undoStack.length,0);assert.equal(host.editorHtml,original);
+            assert.equal(m.snapshot().editorHtml,original);assert.equal(m.raw(),m.source.replace(/\r\n/g,'\n'));
+        }finally{bridge.dispose();}
     });
     test('actual indexed host/session/bridge transaction rejects bad batch without mutation, then verifies exact mixed note receipt',async()=>{
         const m=indexedWebview(),host={plainText:m.source,editorHtml:m.snapshot().editorHtml},doc={getText:()=>m.source,version:1};

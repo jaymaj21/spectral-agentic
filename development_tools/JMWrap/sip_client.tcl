@@ -138,10 +138,10 @@ proc ::spectral_sip_client::prepare {bytes token} {
                     local {Only inline or staged PNG images or PCM WAV audio (no filename) are supported by this Tcl SIP client.}
                 }
             }
-            if {$kind ni {note svg styled-text media} ||
+            if {$kind ni {note svg styled-text media link} ||
                 $position ni {editor-edge source index} ||
                 ($position eq "index" && [val $target space] ne "source")} {
-                local {This Tcl SIP client supports native notes/static SVG/styled explanations/inline/staged PNG images/PCM WAV audio at source positions or editor edges only.}
+                local {This Tcl SIP client supports native notes/static SVG/styled explanations/inline/staged PNG images/PCM WAV audio and passive reference links at source positions or editor edges only.}
             }
         }
     }

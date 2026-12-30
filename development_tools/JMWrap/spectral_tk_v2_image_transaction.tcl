@@ -56,6 +56,10 @@ proc ::spectral_tk_v2_image_transaction::existingIds {baseline} {
     return $ids
 }
 proc ::spectral_tk_v2_image_transaction::execute {widget lease hooks overviewVar snapshot baseline overviewBase items nonce {trustedSubfolder .spectral}} {
+    # Same exact fixed SHA helper; no capture, pixel proof, ownership or
+    # source-path shortcut. Trusted synchronous operation, finally cleared.
+    set digestScope [::spectral_sip_digest::beginScopeIfAbsent]
+    try {
     if {![llength $items] || [llength $items]>16 || [llength $baseline]!=9 || [dict get [lindex $baseline 2] path] ne [dict get $snapshot path]} {
         refuse {Local image batch or binding invalid.}
     }
@@ -140,4 +144,5 @@ proc ::spectral_tk_v2_image_transaction::execute {widget lease hooks overviewVar
             uncertain
         }
     } finally {$stage destroy}
+    } finally {::spectral_sip_digest::endScope $digestScope}
 }

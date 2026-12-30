@@ -46,6 +46,26 @@ It verifies the opened editor text and roundtrips the cursor offset
 prevents exact positioning, opens the selected source without an
 invented selection. No source edits or saving.
 
+## Try the bundled showcase first
+
+On Windows, double-click `launch_spectral_vscode_diff.bat` or
+`launch_spectral_vscode_3way.bat` in the extension folder. For a two-HTML-only example use `launch_spectral_vscode_html_diff.bat`. The isolated
+Extension Development Host opens the bundled retry-delay comparison,
+with actual saved source/HTML pairs, colored formatting, explanatory
+notes and SVG diagrams. **Spectral Web: Open Rich Diff/Merge Showcase**
+is the fallback in the command palette, and it never asks for four or
+six inputs. The three-way showcase has one real source conflict and
+one note conflict, independent left/right source and enrichment edits,
+and a verified lower ancestor/merged-output row after choices. See
+[spectral_diff_demo_3way/README.md](spectral_diff_demo_3way/README.md).
+
+For ordinary conventional `file.js` / `file.js.html` pairs, choose
+**Spectral Web: Compare Conventional Source/HTML Pairs** (two source
+picks) or **Spectral Web: Merge Conventional Source/HTML Pairs** (three
+source picks). The four/six-file explicit commands deliberately allow
+nonconventional pairings without guessing which on-disk source is the
+authority.
+
 ## Open a three-way review
 
 1. Install/open this extension version in VS Code's Extension
@@ -480,6 +500,27 @@ for exact source text and complete annotation evidence.
   scrolling to navigate independently. A weak match is reviewable as separate
   before/after stops, never a guessed paired identity. Exact unchanged-line
   replay provides additional scroll hints where no rich records exist.
+- **Change overview rails:** the narrow outside rails show measured
+  document-relative change locations and the current viewport. Red/green
+  identify the side, orange the selected region. Clicking a marker locates
+  the corresponding existing exact change; a grouped marker opens the
+  explicit choice list. Unplaced changes and weak opposite-side candidates
+  receive no fabricated marker. Jump to change remains keyboard accessible.
+  Filter changes affect the rails as well as the displayed cues.
+- **Pick a visible change:** select **Pick change**, then click its highlighted
+  region in either rich pane. If markers overlap, choose the intended exact
+  change from the list; an unhighlighted point does not guess a change.
+  Escape, Cancel pick, normal navigation or a filter change ends picking.
+  Outside this explicit mode, ordinary clicks still show note/reference
+  details. Picking only navigates and never selects a merge alternative,
+  edits or saves a file. It is available in both branch and output rows.
+- **Read note details:** normal note clicks show literal text where the local
+  base64/UTF-8 payload can be verified, with complete or excerpt byte counts.
+  **Compare selected notes** shows each exact matched note separately in the
+  trusted parent panel. An unpaired candidate has only its own detail, never
+  a guessed counterpart. Content is displayed as text, not executed or
+  interpreted as HTML. Large, unverified or missing notes are labeled, and
+  originals remain intact.
 - **Three-way:** open the normal saved-file merge review and choose **Open
   rich merge layout (experimental)**. Left and Right appear above Ancestor
   and Merged (bottom right), the lower row only if the current choices yield
@@ -494,3 +535,39 @@ for exact source text and complete annotation evidence.
 Native Chromium / VS Code GUI verification is an explicit remaining
 platform check when unavailable on the cloud. The focused host and typed
 DOM tests are not a claim of pixel-identical native rendering.
+### Passive reference links
+Literal source-neutral reference buttons are recognized by exact canonical markup and stable identity, with HTTPS or exact editor-ID target. Semantic diff/merge and source-aligned review display target evidence as inert text (never navigate). Use explicit local Insert Passive Reference or separately approved typed link-only session. In native rich editor a trusted human click resolves unique target; opening external HTTPS requires separately confirmed native exact URL and fresh snapshot. No remote link-open or Save grant from reference session.
+
+### Linked scroll scope
+The link follows vertical movement of the document viewport, not horizontal scrolling or an inner scrollable diagram. Inner scrolling repaints the marks and invalidates the measured anchor map for the next genuine vertical linked movement without immediately repositioning its peer. Programmatic scroll bookkeeping uses the actual reached position rather than an assumed requested offset, preventing feedback after viewport rounding or a refused scroll. Turning linking back on does not itself jump to a different location. This controls review navigation only and never changes either document or a merge choice.
+
+### Find displayed changes
+Type a literal query in **Find**. Case-insensitive matching covers the displayed change label, bounded code hunk text and surrounding context, validated note excerpts/labels, and passive reference preview text. It combines with the change-type filter; Previous/Next, Jump, overview marks and Pick change use the resulting stop set. The search does not inspect omitted stops or hidden/unavailable payloads, and it never creates correspondence or changes a source or merge choice. Enter in Find cycles through the currently filtered matching changes (Shift+Enter cycles backwards, wrapping in both directions). Escape clears the text. Under the toolbar, **Why this change matches** names the matching displayed fields (code preview, left/right note or reference, or change label) and shows up to three bounded literal excerpts. Excerpts are inert text, not additional source anchors, and ambiguous Unicode excerpt boundaries fall back to the truthful field label. A deliberate exact Locate action can reveal a hidden verified stop by restoring all changes and clearing the query.
+
+### Two standalone HTML exports (no source files required)
+
+For an ordinary exported Spectral document, use **Ctrl+Shift+P → Spectral Web:
+Compare Two Standalone HTML Files**. Pick the left HTML, then the right HTML.
+The comparison opens directly as a read-only rich-layout panel with visual
+changes, synchronized navigation and rendered safe formatting/media. No source
+files are requested or created, and neither HTML file is changed.
+
+The code comparison is based on **logical text derived from each serialized
+editor** (including its line breaks and whitespace), not verified independent
+compiler-source bytes. Exact bound companion metadata, when present, is
+checked against derived logical text after EOL normalization; metadata is not
+proof that a separate source file exists or matches. A genuine embedded
+metadata disagreement is conspicuously labelled and the read-only comparison
+uses actual editor-derived logical text; ambiguous or invalid metadata is
+refused, rather than silently promoting it to source authority. The comparison
+labels each side's metadata status. For the stronger
+source/companion verification or merge/export functions, use the conventional
+source/HTML pair commands instead.
+
+Supported inputs are bounded saved local UTF-8 HTML exports with one complete
+editor div, not arbitrary websites. The panel renders inert typed layout,
+not the original HTML page or its scripts. Unsafe or unsupported styles and
+media are omitted with diagnostics; ambiguous/malformed editor boundaries
+are refused. Open files with unsaved edits are refused; changing the selected
+files invalidates the frozen review on file notifications or when the panel
+becomes visible. Reopen the command to compare freshly saved copies.

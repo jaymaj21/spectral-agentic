@@ -54,7 +54,7 @@
         append(sectionNode,button,info,el('p',bridge?'Apply an explicit branch identity to unlock the inert source and rich preview. No files are written.':'Rerun the same pinned relocation review command with --choices relocation-choices.json --page. Selection does not modify files or authorize export.','muted'));
         return;
     }
-    let choices=data.choicesTemplate?copy(data.choicesTemplate):null,dirty=false,sourceDirty=false,mixedOrderDirty=false,fidelityOpened=false,fidelityButton=null;
+    let choices=data.choicesTemplate?copy(data.choicesTemplate):null,dirty=false,sourceDirty=false,mixedOrderDirty=false,fidelityOpened=data.webview?.fidelityOpenForRevision===true,fidelityButton=null;
     const mixedAtomicFields=[];
     let richSection,contextSection,outputProvenanceSection,deletionProofSection,additionProofSection,orderedProofSection,approvalCheck,approveButton,previewSection,notice,downloadChoices,prepareExportButton,auditSaveButton,auditCheckButton,auditNotice,auditPending=false;
     const status=section('Review state');
@@ -163,6 +163,15 @@
     // Exact host-recognized evidence only; all supplied literal text and
     // style values are displayed as plain DOM text, never CSS or HTML.
     function showStyledExplanation(parent,record,ancestor=null){
+        const link=record?.typedLink;
+        if(link?.format==='spectral-passive-typed-link-v1'&&link.passive===true){
+            append(parent,el('p','Passive reference link · review only, never opened','muted'),el('pre',link.label),
+                el('pre',link.target?.kind==='https'?link.target.url:'Editor ID: '+link.target?.id));
+            const before=ancestor?.typedLink;
+            if(before)parent.append(el('p','Compared with ancestor: label '+(before.label===link.label?'unchanged':'changed')+
+                '; target '+(JSON.stringify(before.target)===JSON.stringify(link.target)?'unchanged':'changed'),'muted'));
+            return true;
+        }
         const explanation=record?.styledExplanation;
         if(!explanation||explanation.representation!=='sip-styled-text-v1')return false;
         append(parent,el('p','Verified canonical styled explanation (SVG-backed)','muted'),
@@ -226,7 +235,7 @@
         const refresh=()=>{
             const q=(search.value??'').toLowerCase();let shown=0;
             for(const {item,row} of rows){
-                const matches=!q||[row.id,row.kind,row.notePreview,row.styledExplanation?.text,
+                const matches=!q||[row.id,row.kind,row.notePreview,row.typedLink?.label,row.typedLink?.target?.url??row.typedLink?.target?.id,row.styledExplanation?.text,
                     row.styledExplanation?JSON.stringify(row.styledExplanation.style):''].join(' ').toLowerCase().includes(q);
                 item.hidden=!matches;if(matches)shown++;
             }
@@ -333,6 +342,7 @@
         const field=el('fieldset'),legend=el('legend',layer==='source'?'Conflict '+(index+1)+' · ancestor offsets '+g.start+'–'+g.end:'Annotation '+g.recordId);
         field.append(legend);
         if(layer==='rich'&&g.mixedAtomic===true)mixedAtomicFields.push(field);
+        if(layer==='rich'&&g.anonymousExactSlot===true)field.append(el('p','Exact legacy note payload slot. All other editor bytes and source are verified unchanged; no stable ID was assigned.','badge'));
         const row=el('div',null,'cards'),audioRows={},payloadRows={};
         for(const side of ['base','left','right']){
             const a=g.alternatives[side],card=el('div',null,'choice'),label=el('label');
@@ -466,7 +476,7 @@
         const refresh=()=>{
             let n=0;const q=(search.value??'').toLowerCase();
             for(const {row,record} of rows){
-                const matches=!q||[record.id,record.kind,record.notePreview,record.styledExplanation?.text,
+                const matches=!q||[record.id,record.kind,record.notePreview,record.typedLink?.label,record.typedLink?.target?.url??record.typedLink?.target?.id,record.styledExplanation?.text,
                     record.styledExplanation?JSON.stringify(record.styledExplanation.style):'',record.origin?.side].join(' ').toLowerCase().includes(q);
                 const show=matches&&(filter.value==='all'||(filter.value==='media'&&record.kind!=='formatting')||
                     (filter.value==='capture'&&(SpectralNoteContextReview.risk(record.noteContext)||SpectralNoteContextReview.risk(record.mediaContext)))||

@@ -285,12 +285,30 @@ Select a proper saved Spectral HTML companion (for example
 If its adjacent source already exists but differs, this explicitly
 selected companion opens its own verified rich content without
 overwriting either file. Rich Ctrl+S then provides the deliberate
-rich-first save with recovery. If the source is absent, VS Code requires
-a named backing document: choose **Create source and open rich editor**
-in the native confirmation. The exact source stored in the verified
-HTML is created exclusively; the original companion is unchanged.
-The saved path is derived from the adjacent suffixless filename, not
-from any path stored inside HTML. A late competing creation refuses
-rather than overwrites. Opening from an ordinary plain source retains
-the normal reconciliation workflow. An already open rich draft is not
-forcibly reloaded.
+rich-first save with recovery. If the source is absent, Spectral opens a
+dedicated HTML-only rich editor without creating a backing file. Edit the
+rich document as usual, then press its **Ctrl+S** (or use **Save Rich
+Layer**). This explicitly creates the adjacent suffixless plain source
+and commits the companion; when successful the normal paired rich editor
+opens for subsequent edits and source-save reconciliation. The exact
+stored source and its hidden whitespace/line endings are retained where
+the renderer's inverse is unambiguous. Ordinary standalone browser
+exports, including legacy unmarked exports with one structurally verified
+editor div, can also open in this mode; their initial source is
+HTML-derived logical text, not verified compiler bytes. No path from HTML metadata is used. A competing source
+created while the HTML-only editor is open, external companion changes,
+dirty input buffers or unverifiable source edits prevent replacement.
+Recovery copies of the original HTML and saved draft are created only
+during an explicit Save. A verified original bound companion shell is
+preserved on the first Save (including outer styles; only editor content,
+plain-text metadata and an existing save timestamp are updated). Custom
+outer styles are not injected into the trusted editing view, and later
+normal rich saves use the standard shell. If the original shell cannot
+be verified, the HTML-only editor explicitly warns before Save that
+the new companion will use the standard shell and original outer content
+will remain only in the recovery copy. Before Save, the HTML-only draft
+is in memory; an asterisk in the tab title denotes changes from the actual
+opening snapshot. Save desired changes before closing. Remote Save,
+native source proposal/session operations, and automatic plain-source refresh are
+unavailable until the first successful paired save. Opening from an
+ordinary plain source retains the normal reconciliation workflow.

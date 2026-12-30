@@ -83,7 +83,7 @@ function traceOutputAnnotations({reviewId,choicesSha256,sourceSha256,companionSh
         if(compatibleCount>1)summary.multipleCompatible++;
         if(alternativeRisk&&!risky(c)&&!moved)summary.alternativeContextRisk++;
         records.push({outputOrdinal:a.ordinal,id:a.id,kind:a.kind,payloadSha256:a.rawHash,payloadScope:a.rawHashScope,
-            notePreview:a.notePreview??null,...(a.styledExplanation?{styledExplanation:a.styledExplanation}:{}),...(a.noteContext?{noteContext:a.noteContext}:{}),...(a.mediaContext?{mediaContext:a.mediaContext}:{}),origin:{side:r.side,ordinal:r.ordinal,rule:r.rule,contextStatus:c.status,
+            notePreview:a.notePreview??null,...(a.styledExplanation?{styledExplanation:a.styledExplanation}:{}),...(a.typedLink?{typedLink:a.typedLink}:{}),...(a.noteContext?{noteContext:a.noteContext}:{}),...(a.mediaContext?{mediaContext:a.mediaContext}:{}),origin:{side:r.side,ordinal:r.ordinal,rule:r.rule,contextStatus:c.status,
                 contextFlags:c.flags,before:c.before,after:c.after},
             outputAnchor:{line:a.anchor.line,column:a.anchor.column,sourceStartRange:a.anchor.sourceStartRange,sourceEndRange:a.anchor.sourceEndRange},
             placementChanged:moved,status,compatibleCount,compatible:alternatives,alternativeContextRisk:alternativeRisk&&!risky(c)&&!moved});

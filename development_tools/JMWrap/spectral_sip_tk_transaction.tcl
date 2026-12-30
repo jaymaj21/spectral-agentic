@@ -1,7 +1,9 @@
 # Candidate native note transaction. No UI, listener, grant, source write
 # or eval of received data. The trusted application adapter must supply
 # binding/protected-rich evidence and fixed local place/owns/remove hooks.
-source [file join [file dirname [file normalize [info script]]] spectral_sip_tk_sidecars.tcl]
+if {![llength [info commands ::spectral_tk_sidecar::Stage]]} {
+    source [file join [file dirname [file normalize [info script]]] spectral_sip_tk_sidecars.tcl]
+}
 namespace eval ::spectral_tk_transaction {}
 proc ::spectral_tk_transaction::fail {message} {
     return -code error -errorcode {SIPTK TRANSACTION_REFUSED} $message

@@ -1,4 +1,5 @@
 'use strict';
+const {verifyAnonymousSlotEvidence}=require('./anonymousNoteSlotProof');
 // New-only publication proof for the explicitly selected native identity
 // and completed source/rich choices. Does not apply a merge to Git. The
 // selected sourceUri is historical identity data, never dereferenced or
@@ -29,6 +30,7 @@ function prepareRelocationExport(capture,manifest,directory,name,{verifyAddition
     // the caller's mutable capture object is used as write authority.
     const history=clone(result.history),choices=clone(result.choicesTemplate),normalization=clone(n),normalizedInputs=clone(r.inputs),
         repositoryLocationSha256=hash(JSON.stringify(capture.localLocations));
+    const anonymousSlotEvidence=verifyAnonymousSlotEvidence(r);
     const approvalTemplate={format:'spectral-git-relocation-export-approval-v1',historyBindingSha256:history.bindingSha256,
         historyEvidenceSha256:history.evidenceSha256,identityBindingSha256:normalization.identityBindingSha256,normalizationSha256:hash(JSON.stringify(normalization)),
         relocationChoicesSha256:hash(JSON.stringify(choices)),reviewId:r.reviewId,normalizedInputsSha256:hash(JSON.stringify(normalizedInputs)),
@@ -37,6 +39,7 @@ function prepareRelocationExport(capture,manifest,directory,name,{verifyAddition
         ...(r.proof?.explicitAdditionChoicesVerified?{explicitAdditionEvidenceSha256:r.proof.explicitAdditionEvidenceSha256}:{}),
         ...(r.proof?.explicitOrderedAdditionVerified?{explicitOrderedAdditionEvidenceSha256:r.proof.explicitOrderedAdditionEvidenceSha256}:{}),
         ...(r.proof?.explicitMixedOrderAtomicVerified?{explicitMixedOrderAtomicEvidenceSha256:r.proof.explicitMixedOrderAtomicEvidenceSha256}:{}),
+        ...(anonymousSlotEvidence?{explicitAnonymousNoteSlotEvidenceSha256:anonymousSlotEvidence.evidenceSha256}:{}),
         directory:dst.directory,sourceName:dst.sourceName,companionName:dst.companionName,parentIdentitySha256:hash(dst.parentIdentity),
         repositoryLocationSha256,approved:false};
     const check=()=>{
@@ -53,6 +56,7 @@ function prepareRelocationExport(capture,manifest,directory,name,{verifyAddition
             ...(r.proof?.explicitDeletionChoicesVerified?{explicitDeletionEvidence:{evidenceSha256:r.proof.explicitDeletionEvidenceSha256,decisions:r.proof.explicitDeletionDecisions}}:{}),
             ...(r.proof?.explicitAdditionChoicesVerified?{explicitAdditionEvidence:{evidenceSha256:r.proof.explicitAdditionEvidenceSha256,decisions:r.proof.explicitAdditionDecisions}}:{}),
             ...(r.proof?.explicitMixedOrderAtomicVerified?{explicitMixedOrderAtomicEvidence:{evidenceSha256:r.proof.explicitMixedOrderAtomicEvidenceSha256,evidence:r.proof.explicitMixedOrderAtomicEvidence}}:{}),
+            ...(anonymousSlotEvidence?{explicitAnonymousNoteSlotEvidence:anonymousSlotEvidence}:{}),
             ...(r.proof?.explicitOrderedAdditionVerified?{explicitOrderedAdditionEvidence:{evidenceSha256:r.proof.explicitOrderedAdditionEvidenceSha256,...(r.proof.explicitOrderedAdditionDecision?{decision:r.proof.explicitOrderedAdditionDecision}:{decisions:r.proof.explicitOrderedAdditionDecisions})}}:{}),status:'complete',
             notice:'New isolated pair only. Historical source URI is preserved as identity data, not dereferenced. Active markup preserved, not sanitized; inspect before opening.'
         })},normalization,history,choices};

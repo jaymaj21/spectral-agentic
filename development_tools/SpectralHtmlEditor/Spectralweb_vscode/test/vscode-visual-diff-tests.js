@@ -95,6 +95,7 @@ module.exports=test=>{
         const data=view.webview.html.match(/<script type="application\/json" id="fidelity-data">([\s\S]*?)<\/script>/)[1];
         assert.ok(!data.includes('<'));const pair=JSON.parse(data);
         assert.ok(pair.verifiedCorrespondence);assert.equal(pair.left.sourceHash,d.branches.left.sourceSha256);
+        assert.ok(pair.reviewStops.every(x=>typeof x.navigation?.label==='string'));assert.match(view.webview.html,/Jump to change/);
         assert.ok(pair.right.records.some(x=>x.notePreview?.includes('PWNED')));
         f.unchanged();f.documents.push({uri:f.files.right.source,isDirty:true});view.show({webviewPanel:{visible:true}});
         assert.match(view.webview.html,/preview is stale/);assert.doesNotMatch(view.webview.html,/id="fidelity-data"/);f.unchanged();

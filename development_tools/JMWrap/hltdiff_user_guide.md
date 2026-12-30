@@ -532,3 +532,6 @@ remain raw evidence only because safe record boundaries or reference
 authority cannot be established. The original raw draft is never rewritten
 by recovery, and a provisional rich view cannot synchronize to raw or Save.
 Correct raw HLT and refresh to return to verified editable rendering.
+
+### Find text reliably
+Choose **Find...** and the pane, direction, exact or regular expression mode, and case preference. Selection uses the native Tk match length under those same options, so case-insensitive and supported multiline matches are selected correctly. Switching pane or changing query/options starts a new search in the chosen direction; reversing direction continues from the current match. Empty or invalid searches do not replace your selection or change either file. Find is navigation only, not a merge choice.

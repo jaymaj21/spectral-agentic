@@ -68,7 +68,24 @@ module.exports=function(test){
         assert.ok(h>=0&&hEnd>h);vm.runInContext(web.slice(h,hEnd),d);
         vm.runInContext('insertCapturedMedia(media,range)',d);
         assert.equal(d.inserted,d.media);assert.equal(d.media.id,id(1));assert.equal(d.sends,1);assert.equal(d.saved,true);
-        assert.match(standalone,/giveNewSpectralMediaId\(svg, editor\);\s*range\.collapse\(false\);\s*insertNodeAtEditorRange\(svg, range\)/);
+        // Standalone now routes SVG through the same deferred lease
+        // semantics, explicitly collapsing a captured range before read.
+        // Keep this source-safety assertion over the actual routed helper;
+        // standalone-deferred-media-tests also executes its actual DOM
+        // model for noncollapsed selection, late read, reparse and rollback.
+        const svgStart=standalone.indexOf('function insertSvg() {'),svgEnd=standalone.indexOf('function getEditorCaretRangeForMove()',svgStart);
+        const imported=standalone.slice(svgStart,svgEnd);
+        assert.ok(svgStart>=0&&svgEnd>svgStart);
+        assert.match(imported,/openStandaloneMediaPicker\('SVG import',range,/);
+        assert.match(imported,/giveNewSpectralMediaId\(svg,context\.snapshot\.editor\);[\s\S]*insertStandaloneImportedMedia\(svg,target,context\)/);
+        assert.match(standalone,/SpectralDeferredActions\.captureRange\(root,range,\{collapseEnd:true\}\)/);
+        const safeStart=standalone.indexOf('function insertStandaloneImportedMedia('),safeEnd=standalone.indexOf('function insertDownloadLinkAtSavedRange()',safeStart);
+        const safe=standalone.slice(safeStart,safeEnd);assert.ok(safeStart>=0&&safeEnd>safeStart);
+        assert.match(safe,/!target\.collapsed/);
+        assert.match(safe,/standaloneExactProjection\(candidate\)!==before/);
+        assert.match(safe,/standaloneExactProjection\(reparsed\.content\)!==before/);
+        assert.match(safe,/insertNodeAtEditorRange\(node,target\)/);
+        assert.doesNotMatch(safe,/deleteContents\(/);
     });
     test('native generated media IDs permit explicit three-way payload resolution without code changes',()=>{
         for(const [tag,html] of [['img',p=>'<img id="'+id(1)+'" src="data:image/png;base64,'+p+'">'],['audio',p=>'<audio id="'+id(1)+'" src="data:audio/wav;base64,'+p+'"></audio>'],['svg',p=>'<svg id="'+id(1)+'"><text>'+p+'</text></svg>']]){

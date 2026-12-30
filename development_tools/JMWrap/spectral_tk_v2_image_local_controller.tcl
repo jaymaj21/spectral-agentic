@@ -59,6 +59,7 @@ oo::class create ::spectral_tk_v2_image_local::Controller {
     method insertLocal {typedItems {trustedSubfolder .spectral}} {
         if {$busy || $revoked} {return [dict create status unavailable]}
         set busy 1
+        set digestScope [::spectral_sip_digest::beginScopeIfAbsent]
         try {
             if {[{*}$ready] ne "1"} {return [dict create status source-conflict]}
             if {[catch {set prior [my capture]}]} {my revoke;return [dict create status source-conflict]}
@@ -84,12 +85,13 @@ oo::class create ::spectral_tk_v2_image_local::Controller {
             return [dict create status inserted ids $ids count [llength $ids]]
         } on error {} {
             return [my markUncertain]
-        } finally {set busy 0}
+        } finally {::spectral_sip_digest::endScope $digestScope;set busy 0}
     }
     method undoLocal {} {
         if {$busy || $revoked} {return [dict create status unavailable]}
         if {$undo eq ""} {return [dict create status none]}
         set busy 1
+        set digestScope [::spectral_sip_digest::beginScopeIfAbsent]
         try {
             if {[{*}$ready] ne "1"} {my clearUndo;return [dict create status source-conflict]}
             set before $undoPrior
@@ -102,7 +104,7 @@ oo::class create ::spectral_tk_v2_image_local::Controller {
             return $outcome
         } on error {} {
             return [my markUncertain]
-        } finally {set busy 0}
+        } finally {::spectral_sip_digest::endScope $digestScope;set busy 0}
     }
     destructor {
         my clearUndo

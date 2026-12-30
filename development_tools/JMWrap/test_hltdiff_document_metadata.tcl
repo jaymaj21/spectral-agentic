@@ -2,6 +2,7 @@
 # Headless raw Text model only; disposable real local source files.
 set here [file dirname [file normalize [info script]]]
 source [file join $here spectral_tk_source_guard.tcl]
+source [file join [file dirname [info script]] spectral_hlt_reference_review.tcl]
 set fp [open [file join $here hltdiff.tcl] r];fconfigure $fp -encoding utf-8
 set code [read $fp];close $fp
 proc loadActual {name} {
@@ -20,11 +21,11 @@ foreach name {tmpfile hlt:is_file hlt:revisionContext hlt:historicalPathTokens h
     hlt:metadataRequireResolution hlt:chosenMetadata hlt:attachMetadata hlt:stylePriorities hlt:effectiveActiveStyle hlt:mergeStyledMaterial hlt:wholeMaterial merge-select-document-metadata
     hlt:reviewPaths hlt:beginReview hlt:verifyReviewInputs hlt:reviewSnapshot hlt:readReviewInput hlt:reviewTempInput
     hlt:materializeReviewBytes hlt:verifyEffectiveInputs hlt:sealReview hlt:bindMergeTarget hlt:verifySideDrafts
-    hlt:verifyMergePrecommit hlt:commitMerge hlt:projectionIdentity hlt:placeholder hlt:to_plain_for_diff
+    hlt:capturedReferenceDeps hlt:verifyMergePrecommit hlt:commitMerge hlt:projectionIdentity hlt:placeholder hlt:to_plain_for_diff
     hlt:to_review_projection hlt:file_line_count hlt:file_line_chunk hlt:text_lines_slice hlt:extract_lines_from_stream
     hlt:relativize_path hlt:referenceToken hlt:rebaseStream diff-size extract merge-build-hlt-stream
     merge-rendered-live merge-rendered-can-replace merge-confirm-raw-replace merge-confirm-abandon merge-confirm-exit
-    hlt:previewRecoveryStream merge-rendered-refresh merge-refresh-hlt-text merge-write-file merge-select-version hlt:resetRenderedStyles hlt:materialTokens hlt:renderedSerialization hlt:nativeStyleSpec hlt:reconcileRenderedMetadata hlt:prepare_side_for_diff} {loadActual $name}
+    hlt:previewRecoveryStream merge-rendered-refresh merge-raw-reset-history merge-refresh-hlt-text merge-write-file merge-select-version hlt:resetRenderedStyles hlt:materialTokens hlt:renderedSerialization hlt:nativeStyleSpec hlt:reconcileRenderedMetadata hlt:prepare_side_for_diff} {loadActual $name}
 set checks 0
 proc check {cond label} {if {![uplevel 1 [list expr $cond]]} {error "FAIL: $label (last error: $::lastError)"};incr ::checks}
 proc put {p text} {set f [open $p wb];puts -nonewline $f [encoding convertto utf-8 $text];close $f}
@@ -32,10 +33,12 @@ proc get {p} {set f [open $p rb];set b [read $f];close $f;return [encoding conve
 proc do-error args {set ::lastError $args}
 proc debug-info args {}
 proc winfo {op path} {expr {$op eq "exists" && $path eq ".raw"}}
+set ::rawResets 0
 proc .raw {op args} {
     switch -- $op {
         configure {return}
-        cget {return [expr {[lindex $args 0] eq "-background" ? "white" : "Courier 10"}]}
+        cget {if {$args eq {-undo}} {return 1};return [expr {[lindex $args 0] eq "-background" ? "white" : "Courier 10"}]}
+        edit {if {$args ne {reset}} {error "unexpected raw edit"};incr ::rawResets;return}
         tag {if {[lindex $args 0] eq "names"} {return {}};error "unexpected tag op"}
         get {return $::raw}
         delete {set ::raw ""}
@@ -67,6 +70,7 @@ proc review {left right {ancestor ""} {mixed 0} {header ""}} {
     set raw "";unset -nocomplain g(mergeRawAutomatic) g(mergeRawSaved) g(mergeChoiceTouched)
     hlt:beginReview;hlt:sealReview;hlt:bindMergeTarget $dest
     if {![merge-refresh-hlt-text]} {error "initial merge failed $::lastError"}
+    check {$::rawResets>=1} {automatic merge generation resets manual raw undo}
 }
 try {
     set l [list BG red DF {Courier 11} P {unused -foreground blue -underline 1} T "source\n" UNKNOWN {literal [not evaluated]}]

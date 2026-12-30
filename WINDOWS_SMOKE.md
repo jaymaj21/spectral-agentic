@@ -700,3 +700,74 @@ Use typed SIP sessions. In an isolated deliberate developer fixture
 only, explicitly enabled process still requires native default-No
 consent and expiry/active-editor checks; removing the gate blocks
 further commands. Do not use legacy for ordinary augmentation.
+
+### Native rich search formatting
+In a disposable native Spectral editor fixture, use rich search highlighting
+(case-insensitive regexp `foo\nbar`) on a line containing FOO followed by
+a line containing bar. Only the exact multiline span should be formatted;
+neighboring notes/styles and compiler-visible text outside the span must
+remain intact. Try mixed zero-width/positive matches, a leading-dash literal
+query and a malformed regexp with Remove Previous selected. A malformed
+pattern must report an error without clearing existing rich formatting.
+Run the separate actual Tk fixture with:
+`node check-spectral.cjs --tk --optional-only --suite "Native Tk exact rich search formatting span"`.
+
+### Native highlighter navigation after edits
+With a disposable native editor file, search for a term occurring on lines
+2 and 10; format with Enter/Down, then use Ctrl+Down/Ctrl+Up in the search
+field. The caret and view should follow actual hits in order and wrap. Edit
+the file (or open another file), keep the same term, and navigate again:
+it should find the current text, not previous cached rows or reformat code.
+Change case/regexp mode, try multiline and selected-range matches, and verify
+no-match or zero-width-only searches leave the current caret and rich tags
+untouched. Run `node check-spectral.cjs --tk --optional-only --suite "Native Tk current document search arrow navigation"` on a machine with Tk display.
+
+### Document-bound native highlighter result actions
+Generate highlighter search results in a disposable file, then edit that
+file, move an embedded image/note, or open another file (including reopening
+the exact same path). The old result window should still be readable and
+filterable, but its source links, Select Lines/Locations and Insert as
+Notes should refuse with a rerun-search message. A filtered copy must not
+silently bind to the new document. With a fresh search, Select Locations
+should use exact spans, and Insert as Notes should attach at original
+positions, keeping source text unchanged; repeating the same stale result
+action must refuse. Try changing an address-bearing result row and note
+that only original intact rows authorize source actions. For multi-search,
+verify color-dialog/file-switch safety and filter out symbolic-summary rows
+before bulk insertion. Native test:
+`node check-spectral.cjs --tk --optional-only --suite "Native Tk original document search result action guard"`.
+
+### Rich review Find evidence and keyboard cycling
+Open a visual rich diff or merge review with the same word in a code
+change and several side-specific notes. Enter a literal query in Find,
+then Enter/Shift+Enter: only the currently filtered matches should cycle
+and wrap without changing the query or any merge choice. The evidence
+panel should identify the matching displayed field and show a short
+literal excerpt (including angle brackets as text, Unicode intact).
+Select a category, try a query with no results, then Escape; no stale
+match evidence should remain. This is presentation-only; preview/export
+source and rich payload authority is unchanged.
+
+### Launch the extension showcase on Windows
+From a fresh extracted Spectralweb_vscode folder, double-click
+`launch_spectral_vscode_3way.bat`; the isolated Extension Development
+Host should open the source-aligned and visually faithful rich merge
+without six file dialogs. Trust only the disposable demo workspace if
+prompted. If automatic opening does not happen, use Ctrl+Shift+P →
+Spectral Web: Open Rich Diff/Merge Showcase. Choose Right for cap
+source conflict and Right for cap-policy note. Confirm the lower
+verified rich output and exact source baseMs 125, capMs 800, factor 3,
+with both noncompeting notes and the changed SVG. Original six inputs
+must stay unchanged. The two-way launch script opens the actual
+left/right faithful diff. See the demo README for all nine alternatives.
+
+### Standalone HTML-only diff
+Double-click `launch_spectral_vscode_html_diff.bat` for the bundled
+metadata-free left/right HTML samples. Or run Ctrl+Shift+P →
+Spectral Web: Compare Two Standalone HTML Files and select your own
+two saved Spectral HTML documents. The read-only rich layout should
+label the logical source as HTML-derived (not independent compiler
+source bytes), show the two metadata statuses, and show code, notes,
+SVG changes, Find, and navigation. Neither HTML should change and no
+source file should be created. A changed or dirty input invalidates
+the review, and malformed/ambiguous editor layout is refused.

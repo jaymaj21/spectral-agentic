@@ -28,7 +28,7 @@ for name in ['sip_client.cjs','sip_prepare_png.cjs','sip_prepare_wav.cjs','sip_s
 for name in ['sip_client.tcl','spectral_sip_protocol.tcl','sip-v1.schema.json']:add(tcl/name)
 if a.tcl_source_proposal:
     for name in ['spectral_sip_digest.tcl','sip_hash_bytes.cjs']:add(tcl/name)
-for name in ['README.md','SHA256SUMS','Spectral-Insertion-Protocol-v1.md','Spectral-AI-Command-Client-Guide.md','spectral-insert-v1.schema.json','spectral-insert-v1.examples.json','build-schema.py','make-examples.py','validate-examples.py','validate-client-guide.py','validation.txt']:add(protocol/name)
+for name in ['README.md','SHA256SUMS','Spectral-Insertion-Protocol-v1.md','Spectral-AI-Command-Client-Guide.md','Spectral-AI-Quickstart.md','spectral-insert-v1.schema.json','spectral-insert-v1.examples.json','build-schema.py','make-examples.py','validate-examples.py','validate-client-guide.py','validation.txt']:add(protocol/name)
 for name in ['build-client-kit.py','audit-client-kit.cjs']:
     if (protocol/name).is_file():add(protocol/name)
 readme=f'''# Spectral safe AI command client kit
@@ -39,12 +39,18 @@ schema, examples and comprehensive AI guide from that verified release. It
 contains no annotated project source files, active editor, listener, session
 token, machine settings, Git checkout or legacy executable command client.
 
-Give the AI `development_tools/spectral-protocol/Spectral-AI-Command-Client-Guide.md`
+Start with `development_tools/spectral-protocol/Spectral-AI-Quickstart.md`; give the AI the full
+`development_tools/spectral-protocol/Spectral-AI-Command-Client-Guide.md`
 and the client directory/bundle. Human must already open the intended named
 Spectral editor and explicitly start the appropriate local SIP session and
 provide port/token securely. No client starts a listener, guesses identifiers,
 executes payload, uploads content elsewhere or chooses arbitrary paths. The
 `hello` capabilities at the actual server are authority, not examples/schema.
+A separately locally approved passive-reference session is link-only; it is
+not a grant to navigate, Save, edit source, or insert other payload kinds.
+VS Code and experimental native Tk can grant links in a distinct locally
+approved session; the default native note / notes + Save grants never do.
+Use only the payload kinds reported by the actual hello.
 
 From `development_tools/SpectralHtmlEditor/Spectralweb_vscode`:
 `node sip_client.cjs PORT --json request.json`, token only through protected

@@ -64,14 +64,14 @@ proc ::spectral_sip_session::now {} {clock clicks -milliseconds}
 
 oo::class create ::spectral_sip_session::Session {
     variable getPrefix insertPrefix savePrefix nowPrefix token doc identity name boundHash
-    variable positionKinds indexSpaces created last lastClock bucket attempts idle lifetime maxRequests maxBytes
+    variable positionKinds indexSpaces payloadKind created last lastClock bucket attempts idle lifetime maxRequests maxBytes
     variable revoked busy ledger ledgerBytes
-    constructor {getState insertNotes {options {}}} {
+    constructor {getState insertPayload {options {}}} {
         # Only trusted local startup code supplies these fixed prefixes.
         # Remote fields never select a procedure, path or command prefix.
-        if {![llength $getState] || ![llength $insertNotes]} {error {Local transactional adapter required.}}
-        set getPrefix $getState; set insertPrefix $insertNotes
-        set defaults [dict create positionKinds {editor-edge} savePrefix {} nowPrefix ::spectral_sip_session::now idleMs 600000 lifetimeMs 3600000 maxRequests 512 maxLedgerBytes 8388608]
+        if {![llength $getState] || ![llength $insertPayload]} {error {Local transactional adapter required.}}
+        set getPrefix $getState; set insertPrefix $insertPayload
+        set defaults [dict create positionKinds {editor-edge} payloadKind note savePrefix {} nowPrefix ::spectral_sip_session::now idleMs 600000 lifetimeMs 3600000 maxRequests 512 maxLedgerBytes 8388608]
         dict for {key value} $options {
             if {![dict exists $defaults $key]} {error {Unknown local session option.}}
             dict set defaults $key $value
@@ -80,7 +80,10 @@ oo::class create ::spectral_sip_session::Session {
         if {![llength $positionKinds] || [llength [lsort -unique $positionKinds]] != [llength $positionKinds]} {error {Invalid local position grant.}}
         foreach it $positionKinds {if {$it ni {editor-edge index source}} {error {Unsupported local position grant.}}}
         if {"index" in $positionKinds} {set indexSpaces {source}}
+        set payloadKind [dict get $defaults payloadKind]
+        if {$payloadKind ni {note link}} {error {Invalid isolated local payload grant.}}
         set savePrefix [dict get $defaults savePrefix]
+        if {$payloadKind eq "link" && [llength $savePrefix]} {error {Passive reference sessions cannot grant Save.}}
         # Only the local trusted constructor can supply this callable.
         # An empty prefix grants no Save. No wire field selects it.
         if {[catch {llength $savePrefix}]} {error {Invalid local Save capability.}}
@@ -210,7 +213,7 @@ oo::class create ::spectral_sip_session::Session {
         if {$op eq "hello"} {
             return [::spectral_sip_session::success $request [::spectral_sip_session::o \
                 doc [::spectral_sip_session::s $doc] revision [::spectral_sip_session::s $rev] name [::spectral_sip_session::s $name] \
-                grants [::spectral_sip_session::a [expr {[llength $savePrefix] ? {rich.insert document.save} : {rich.insert}}]] payloadKinds [::spectral_sip_session::a {note}] \
+                grants [::spectral_sip_session::a [expr {[llength $savePrefix] ? {rich.insert document.save} : {rich.insert}}]] payloadKinds [::spectral_sip_session::a [list $payloadKind]] \
                 positionKinds [::spectral_sip_session::a $positionKinds] indexSpaces [::spectral_sip_session::a $indexSpaces] \
                 limits [::spectral_sip_session::o frameBytes [::spectral_sip_session::i 1048576] assetBytes [::spectral_sip_session::i 0] sessionAssetBytes [::spectral_sip_session::i 0]]]]
         }
@@ -221,15 +224,21 @@ oo::class create ::spectral_sip_session::Session {
         set items [::spectral_sip_session::val $request items]; set requested {}
         foreach item $items {
             set p [::spectral_sip::field $item payload]; set target [::spectral_sip::field $item target]
-            if {[::spectral_sip_session::val $p kind] ne "note"} {return [my errorReply $request UNSUPPORTED_CONTENT {Only native notes are enabled.}]}
-            if {[::spectral_sip_session::has $p label] && [::spectral_sip_session::val $p label] ne "N"} {return [my errorReply $request UNSUPPORTED_CONTENT {Only the native note label N is enabled.}]}
+            if {[::spectral_sip_session::val $p kind] ne $payloadKind} {
+                set message [expr {$payloadKind eq "note" ? "Only native notes are enabled." : "Only passive references are enabled."}]
+                return [my errorReply $request UNSUPPORTED_CONTENT $message]
+            }
+            if {$payloadKind eq "note" && [::spectral_sip_session::has $p label] && [::spectral_sip_session::val $p label] ne "N"} {return [my errorReply $request UNSUPPORTED_CONTENT {Only the native note label N is enabled.}]}
             set k [::spectral_sip_session::val $target kind]
             if {$k ni $positionKinds || ($k eq "index" && [::spectral_sip_session::val $target space] ni $indexSpaces)} {
                 return [my errorReply $request BAD_TARGET {Position kind or index space not supported.}]
             }
             if {[::spectral_sip_session::has $p id]} {
                 set rid [::spectral_sip_session::val $p id]
-                if {$rid in $requested} {return [my errorReply $request BAD_REQUEST {Duplicate requested note ID.}]}
+                if {$rid in $requested} {
+                    set message [expr {$payloadKind eq "note" ? "Duplicate requested note ID." : "Duplicate requested reference ID."}]
+                    return [my errorReply $request BAD_REQUEST $message]
+                }
                 lappend requested $rid
             }
         }

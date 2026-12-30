@@ -14,6 +14,8 @@ oo::class create ::spectral_tk_v2_image_undo::Undo {
         set priorSnapshot $trustedPriorSnapshot;set priorEvidence $trustedPriorEvidence;set priorOverview $trustedPriorOverview
         set plan [dict get $trustedResult plan];set applied [dict get $trustedResult applied]
         set used 0;set busy 0
+        set digestScope [::spectral_sip_digest::beginScopeIfAbsent]
+        try {
         if {![llength $applied] || [llength $applied]>16} {::spectral_tk_v2_image_transaction::refuse {Invalid local image undo receipt.}}
         # Validate the exact committed batch against full pre-state,
         # and bind exact current rich/source+overview state. No file
@@ -28,6 +30,7 @@ oo::class create ::spectral_tk_v2_image_undo::Undo {
             [::spectral_tk_image_overview::capture $overviewVar] ne $committedOverview} {
             ::spectral_tk_v2_image_transaction::refuse {Local undo state changed while binding.}
         }
+        } finally {::spectral_sip_digest::endScope $digestScope}
     }
     method invalidate {} {set used 1;return}
     method undo {} {
@@ -36,6 +39,7 @@ oo::class create ::spectral_tk_v2_image_undo::Undo {
         set busy 1
         # Even a stale/faulty attempt is not a retry/undo history search.
         set used 1
+        set digestScope [::spectral_sip_digest::beginScopeIfAbsent]
         try {
             if {[catch {
                 set now [::spectral_tk_anchor::capture $widget [dict get $priorSnapshot path]]
@@ -67,6 +71,6 @@ oo::class create ::spectral_tk_v2_image_undo::Undo {
                 # Caller must keep local draft/recovery and rebind.
                 ::spectral_tk_v2_image_transaction::uncertain
             }
-        } finally {set busy 0}
+        } finally {::spectral_sip_digest::endScope $digestScope;set busy 0}
     }
 }

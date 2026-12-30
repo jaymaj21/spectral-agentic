@@ -4,6 +4,7 @@ set app [file join [file dirname [info script]] hltdiff.tcl]
 if {[llength $argv]} {set app [lindex $argv 0]}
 set app [file normalize $app]
 source [file join [file dirname [info script]] spectral_tk_source_guard.tcl]
+source [file join [file dirname [info script]] spectral_hlt_reference_review.tcl]
 set f [open $app r];fconfigure $f -encoding utf-8;set code [read $f];close $f
 proc loadActual {name {required 1}} {
     set pat [format {(?m)^ *proc %s \{} $name]
@@ -12,7 +13,7 @@ proc loadActual {name {required 1}} {
     foreach line [split [string range $::code [lindex $at 0] end] "\n"] {append b $line "\n";if {[info complete $b]} {uplevel #0 $b;return}}
     error "Incomplete $name"
 }
-foreach n {hlt:segment_plain hlt:segment_hlt hlt:placeholder hlt:to_plain_for_diff hlt:window_tokens_from_widget hlt:get_file_button_payload hlt:get_embedded_payload hlt:file_token_from_payload hlt:embedded_token_from_payload hlt:relativize_path hlt:save hlt:resetRenderedStyles hlt:materialTokens hlt:renderedSerialization hlt:nativeStyleSpec hlt:reconcileRenderedMetadata hlt:renderReviewAtom hlt:recoverReviewAtom hlt:restore hlt:validate_span_structure hlt:resolve_path hlt:insert_file_button hlt:insert_embedded_button hlt:insert_thumbnail_image hlt:insert_image_file hlt:read_utf8_file hlt:write_utf8_file hlt:revisionContext hlt:historicalPathTokens hlt:historicalReviewBlocked hlt:is_file hlt:file_line_count hlt:file_line_chunk hlt:extract_lines_from_stream hlt:text_lines_slice diff-size merge-is-hlt-mode merge-build-hlt-stream merge-write-file merge-rendered-live merge-rendered-can-replace merge-confirm-raw-replace merge-confirm-abandon merge-confirm-exit hlt:reviewPaths hlt:documentMetadata hlt:captureMetadata hlt:metadataReviewPlan hlt:metadataChanged hlt:metadataPending hlt:metadataStatus hlt:verifyMetadataEvidence hlt:metadataRequireResolution hlt:chosenMetadata hlt:attachMetadata hlt:stylePriorities hlt:effectiveActiveStyle hlt:mergeStyledMaterial hlt:wholeMaterial merge-select-document-metadata hlt:beginReview hlt:verifyReviewInputs hlt:reviewSnapshot hlt:readReviewInput hlt:reviewTempInput hlt:materializeReviewBytes hlt:verifyEffectiveInputs hlt:paddingCount hlt:paddingRanges hlt:plainSideProjection hlt:sealReview hlt:bindMergeTarget hlt:verifySideDrafts hlt:verifyMergePrecommit hlt:commitMerge hlt:sideData hlt:verifySidePrecommit hlt:commitSide save-panel hlt:previewRecoveryStream hlt:recoverMalformedList merge-rendered-refresh merge-sync-rendered-to-raw merge-sync-raw-to-rendered merge-refresh-hlt-text merge-select-version popup-merge do-new-diff} {loadActual $n}
+foreach n {hlt:segment_plain hlt:segment_hlt hlt:placeholder hlt:to_plain_for_diff hlt:window_tokens_from_widget hlt:get_file_button_payload hlt:get_embedded_payload hlt:file_token_from_payload hlt:embedded_token_from_payload hlt:relativize_path hlt:save hlt:resetRenderedStyles hlt:materialTokens hlt:renderedSerialization hlt:nativeStyleSpec hlt:reconcileRenderedMetadata hlt:renderReviewAtom hlt:renderPassiveReference hlt:recoverReviewAtom hlt:restore hlt:validate_span_structure hlt:resolve_path hlt:insert_file_button hlt:insert_embedded_button hlt:insert_thumbnail_image hlt:insert_image_file hlt:read_utf8_file hlt:write_utf8_file hlt:revisionContext hlt:historicalPathTokens hlt:historicalReviewBlocked hlt:is_file hlt:file_line_count hlt:file_line_chunk hlt:extract_lines_from_stream hlt:text_lines_slice diff-size merge-is-hlt-mode merge-build-hlt-stream merge-write-file merge-rendered-live merge-rendered-can-replace merge-confirm-raw-replace merge-confirm-abandon merge-confirm-exit hlt:reviewPaths hlt:documentMetadata hlt:captureMetadata hlt:metadataReviewPlan hlt:metadataChanged hlt:metadataPending hlt:metadataStatus hlt:verifyMetadataEvidence hlt:metadataRequireResolution hlt:chosenMetadata hlt:attachMetadata hlt:stylePriorities hlt:effectiveActiveStyle hlt:mergeStyledMaterial hlt:wholeMaterial merge-select-document-metadata hlt:beginReview hlt:verifyReviewInputs hlt:reviewSnapshot hlt:readReviewInput hlt:reviewTempInput hlt:materializeReviewBytes hlt:verifyEffectiveInputs hlt:paddingCount hlt:paddingRanges hlt:plainSideProjection hlt:sealReview hlt:bindMergeTarget hlt:verifySideDrafts hlt:capturedReferenceDeps hlt:verifyMergePrecommit hlt:commitMerge hlt:sideData hlt:verifySidePrecommit hlt:commitSide save-panel hlt:previewRecoveryStream hlt:recoverMalformedList merge-rendered-refresh merge-sync-rendered-to-raw merge-sync-raw-to-rendered merge-raw-reset-history merge-refresh-hlt-text merge-select-version popup-merge do-new-diff} {loadActual $n}
 foreach n {hlt:atomToken hlt:atomOrigin hlt:referenceToken hlt:rebaseStream hlt:projectionIdentity hlt:insert_opaque_button hlt:show_opaque_popup hlt:decodeEmbedded hlt:insert_embedded_record hlt:rememberOriginal hlt:insert_image_record hlt:show_image_at hlt:tagOptions hlt:parseTagSpec hlt:configureTag hlt:tagSpecification hlt:validate_style_consistency hlt:heal_span_structure hlt:to_review_projection} {loadActual $n 0}
 proc beginTestReview {target} {
     set ::g(ancfileset) 0
@@ -306,9 +307,12 @@ try {
     array set g [list count 1 merge1 2 pdiff,1 [list d1 1 1 1 1 c] mergefile $output]
     set w(mergeText) .mergeRaw
     set ::rawPane ""
+    set ::rawResets 0
     proc .mergeRaw {op args} {
         switch -- $op {
             get {return $::rawPane}
+            cget {if {$args eq {-undo}} {return 1};error "unexpected raw cget"}
+            edit {if {$args ne {reset}} {error "unexpected raw edit"};incr ::rawResets;return}
             configure {return}
             delete {set ::rawPane ""}
             insert {set ::rawPane [lindex $args end]}
@@ -539,10 +543,14 @@ try {
     check {[lindex [merge-rendered-live] 0] eq "dirty" && ![merge-write-file] && [hlt:read_utf8_file $target] eq $oldDest} {save rejects unsynchronized rendered draft}
     check {![merge-rendered-refresh] && [lindex [merge-rendered-live] 1] eq $edited} {ordinary refresh preserves rendered draft}
     set expectedSync [hlt:materialTokens $edited]
+    set beforeSyncResets $::rawResets
     check {[merge-sync-rendered-to-raw] && $::rawPane eq $expectedSync && [lindex [merge-rendered-live] 0] eq "clean"} {explicit rendered sync updates authoritative raw without inserting absent native defaults}
+    check {$::rawResets==$beforeSyncResets+1} {explicit rich-to-raw replacement resets old undo generation}
     check {[merge-write-file] && [hlt:read_utf8_file $target] eq $expectedSync} {save commits explicit reconciled rendered-to-raw sync}
     set ::rawPane [list T manual UNKNOWN kept]
+    set beforeNoopResets $::rawResets
     check {[merge-sync-rendered-to-raw] && $::rawPane eq [list T manual UNKNOWN kept]} {clean rendered sync cannot erase newer raw edits}
+    check {$::rawResets==$beforeNoopResets} {no-op rich synchronization preserves manual raw undo history}
     set ::fixture::cells [linsert $::fixture::cells 0 [list text Q]]
     set twoDrafts [lindex [merge-rendered-live] 1]
     set ::answer no

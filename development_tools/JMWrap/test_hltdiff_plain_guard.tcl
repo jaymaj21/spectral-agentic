@@ -3,6 +3,7 @@
 # logical characters; real local files and normal diff when available.
 set here [file dirname [file normalize [info script]]]
 source [file join $here spectral_tk_source_guard.tcl]
+source [file join [file dirname [info script]] spectral_hlt_reference_review.tcl]
 set f [open [file join $here hltdiff.tcl] r];fconfigure $f -encoding utf-8;set code [read $f];close $f
 proc loadActual {name} {
     set pat [format {(?m)^ *proc %s \{} $name]
@@ -18,8 +19,8 @@ foreach name {tmpfile hlt:validateArgv hlt:ownedCapture hlt:readCapture hlt:rele
     hlt:diffArgv hlt:diffLineCount hlt:normalDiffHeaders hlt:runNormalDiff hlt:recordAncestorHeaders hlt:revisionContext hlt:historicalPathTokens hlt:historicalReviewBlocked hlt:is_file
     merge-is-hlt-mode hlt:reviewPaths hlt:documentMetadata hlt:captureMetadata hlt:metadataReviewPlan hlt:metadataChanged hlt:metadataPending hlt:metadataStatus hlt:verifyMetadataEvidence hlt:metadataRequireResolution hlt:chosenMetadata hlt:attachMetadata hlt:stylePriorities hlt:effectiveActiveStyle hlt:mergeStyledMaterial hlt:wholeMaterial merge-select-document-metadata hlt:beginReview hlt:verifyReviewInputs hlt:reviewSnapshot hlt:readReviewInput
     hlt:reviewTempInput hlt:materializeReviewBytes hlt:verifyEffectiveInputs hlt:paddingCount hlt:paddingRanges hlt:plainSideProjection hlt:sealReview hlt:bindMergeTarget
-    hlt:verifySideDrafts hlt:verifyMergePrecommit hlt:sideData hlt:verifySidePrecommit hlt:commitSide save-panel
-    merge-confirm-raw-replace merge-confirm-abandon merge-confirm-exit merge-write-file merge-read-file merge-add-marks
+    hlt:verifySideDrafts hlt:capturedReferenceDeps hlt:verifyMergePrecommit hlt:sideData hlt:verifySidePrecommit hlt:commitSide save-panel
+    merge-raw-reset-history merge-confirm-raw-replace merge-confirm-abandon merge-confirm-exit merge-write-file merge-read-file merge-add-marks
     merge-select-version popup-merge plain:records plain:chunk plain:appendChunk plain:buildMerge plain:refreshMerge
     plain:commitMerge diff-size merge-text-linecount hlt:resetRenderedStyles hlt:materialTokens hlt:renderedSerialization hlt:nativeStyleSpec hlt:reconcileRenderedMetadata hlt:prepare_side_for_diff rediff extract add-lines mark-diffs} {
     loadActual $name

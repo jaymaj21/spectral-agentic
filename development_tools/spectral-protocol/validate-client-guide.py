@@ -28,3 +28,14 @@ for block in re.findall(r'```json\n(.*?)\n```',doc,re.S):
 print(count,"complete AI-client guide frames validated after placeholder token injection.")
 
 print(local_count,"local literal-source preview example arrays validated.")
+
+
+quick=Path("Spectral-AI-Quickstart.md").read_text()
+quick_frames=[]
+for block in re.findall(r"```json\n(.*?)\n```",quick,re.S):
+    obj=json.loads(block)
+    assert obj.get("v")==1 and "token" not in obj and "ok" not in obj
+    quick_frames.append(obj["op"])
+    v.validate({**obj,"token":"A"*43})
+assert quick_frames==["hello","insert","save"],"Quickstart contains only the narrow intended requests"
+print(len(quick_frames),"AI quickstart request frames validated after placeholder token injection.")

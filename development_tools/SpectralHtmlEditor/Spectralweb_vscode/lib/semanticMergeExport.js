@@ -1,4 +1,5 @@
 'use strict';
+const {verifyAnonymousSlotEvidence}=require('./anonymousNoteSlotProof');
 
 // Explicit export of a reviewed, recomputed snapshot into a NEW directory.
 // Never overwrite a source or companion, and never interpret HTML as code.
@@ -59,6 +60,7 @@ function prepareReviewedOutput(p,dst,name,{snapshots=[],verifyInputs=null,histor
     const env=splitEnvelope(p.companionHtml,p.sourceCandidate);
     if(env.metadata.sourceFileName!==undefined&&env.metadata.sourceFileName!==name)
         throw Error('output source name does not match preserved companion sourceFileName');
+    const anonymousSlotEvidence=verifyAnonymousSlotEvidence(p);
     const approvalTemplate={format:historical?'spectral-git-merge-export-approval-v1':'spectral-merge-export-approval-v1',
         reviewId:p.reviewId,choicesSha256:hash(JSON.stringify(p.choicesTemplate)),
         sourceSha256:p.sourceSha256,companionSha256:p.companionSha256,directory:dst.directory,sourceName:dst.sourceName,
@@ -67,6 +69,7 @@ function prepareReviewedOutput(p,dst,name,{snapshots=[],verifyInputs=null,histor
         ...(p.proof?.explicitAdditionChoicesVerified?{explicitAdditionEvidenceSha256:p.proof.explicitAdditionEvidenceSha256}:{}),
         ...(p.proof?.explicitOrderedAdditionVerified?{explicitOrderedAdditionEvidenceSha256:p.proof.explicitOrderedAdditionEvidenceSha256}:{}),
         ...(p.proof?.explicitMixedOrderAtomicVerified?{explicitMixedOrderAtomicEvidenceSha256:p.proof.explicitMixedOrderAtomicEvidenceSha256}:{}),
+        ...(anonymousSlotEvidence?{explicitAnonymousNoteSlotEvidenceSha256:anonymousSlotEvidence.evidenceSha256}:{}),
         ...(historical?{historyBindingSha256:historical.history.bindingSha256,historicalChoicesSha256:hash(JSON.stringify(historical.choicesTemplate)),
             annotationProvenanceSha256:p.outputAnnotationProvenance.evidenceSha256,parentIdentitySha256:hash(dst.parentIdentity),repositoryLocationSha256:historical.repositoryLocationSha256}:{}),approved:false};
     return {status:'ready',dst,approvalTemplate,source,companion,snapshots,review:p,verifyInputs,historical};
@@ -200,6 +203,8 @@ function writeReviewedPair(prepared,approval,io=fs){
 }
 function writePair(prepared,approval,io=fs){
     const {dst,approvalTemplate,source,companion,snapshots,review,verifyInputs,historical}=prepared;
+    const anonymousSlotEvidence=verifyAnonymousSlotEvidence(review);
+    if(approvalTemplate.explicitAnonymousNoteSlotEvidenceSha256!==anonymousSlotEvidence?.evidenceSha256)throw Error('Anonymous note slot evidence changed after preparation.');
     return writeReviewedPair({dst,approvalTemplate,source,companion,sourceBytes:review.sourceBytes,companionBytes:review.companionBytes,
         recheckInputs:()=>{recheck(snapshots);if(verifyInputs)verifyInputs();},receiptName,
         makeReceipt:approved=>({format:historical?'spectral-git-merge-export-receipt-v1':'spectral-merge-export-receipt-v1',approval:approved,inputs:review.inputs,
@@ -209,6 +214,7 @@ function writePair(prepared,approval,io=fs){
             ...(review.proof?.explicitDeletionChoicesVerified?{explicitDeletionEvidence:{evidenceSha256:review.proof.explicitDeletionEvidenceSha256,decisions:review.proof.explicitDeletionDecisions}}:{}),
             ...(review.proof?.explicitAdditionChoicesVerified?{explicitAdditionEvidence:{evidenceSha256:review.proof.explicitAdditionEvidenceSha256,decisions:review.proof.explicitAdditionDecisions}}:{}),
             ...(review.proof?.explicitMixedOrderAtomicVerified?{explicitMixedOrderAtomicEvidence:{evidenceSha256:review.proof.explicitMixedOrderAtomicEvidenceSha256,evidence:review.proof.explicitMixedOrderAtomicEvidence}}:{}),
+            ...(anonymousSlotEvidence?{explicitAnonymousNoteSlotEvidence:anonymousSlotEvidence}:{}),
             ...(review.proof?.explicitOrderedAdditionVerified?{explicitOrderedAdditionEvidence:{evidenceSha256:review.proof.explicitOrderedAdditionEvidenceSha256,...(review.proof.explicitOrderedAdditionDecision?{decision:review.proof.explicitOrderedAdditionDecision}:{decisions:review.proof.explicitOrderedAdditionDecisions})}}:{}),
             status:'complete',notice:'New snapshot only, originals unchanged at verification. Existing active markup not sanitized; review before opening.'})},approval,io);
 }

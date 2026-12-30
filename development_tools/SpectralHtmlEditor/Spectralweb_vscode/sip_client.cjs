@@ -120,7 +120,7 @@ function validateReply(bytes,request){
         if(source.length&&(!result.sourceChanged||result.sourceBytesAdded<1))bad();
         if(source.length&&source.every(p=>p.eol==='verbatim')&&
             result.sourceBytesAdded!==source.reduce((n,p)=>n+Buffer.byteLength(p.text,'utf8'),0))bad();
-        if(payloads.every(p=>['note','svg','styled-text','media'].includes(p.kind))&&result.insertedIds.length!==payloads.length)bad();
+        if(payloads.every(p=>['note','svg','styled-text','media','link'].includes(p.kind))&&result.insertedIds.length!==payloads.length)bad();
     }else if(request.op==='source.propose'){
         const items=request.items,itemsSha=createHash('sha256').update(canonical(items),'utf8').digest('hex');
         const possible=['\n','\r\n'].map(eol=>items.reduce((n,x)=>n+Buffer.byteLength(x.payload.eol==='document'?x.payload.text.replace(/\r\n?/g,'\n').replace(/\n/g,eol):x.payload.text,'utf8'),0));

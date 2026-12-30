@@ -443,6 +443,16 @@
 
     editor.addEventListener('click', handleUuidPickClick, true);
     editor.addEventListener('click', handleSvgTextEditClick, true);
+    editor.addEventListener('click', event => {
+        if(event.isTrusted!==true||typeof SIPTypedLink==='undefined')return;
+        const button=event.target?.closest?.('button.spectral-typed-link');
+        if(!button||!editor.contains(button))return;
+        event.preventDefault();event.stopPropagation();
+        const intent=SIPTypedLink.localLinkIntent(editor,button,event.isTrusted);
+        if(!intent){setStatus('Unverified or ambiguous passive reference.');return;}
+        if(intent.kind==='editor-id'){intent.target.scrollIntoView({block:'center'});return;}
+        vscode.postMessage({type:'openPassiveTypedLink',id:intent.id,raw:intent.raw,generation:richRefreshGeneration,epoch:currentSipEpoch()});
+    },true);
     editor.addEventListener('input', scheduleSend);
     editor.addEventListener('copy', handleEditorCopy);
     editor.addEventListener('paste', handleEditorPaste);
@@ -1284,9 +1294,10 @@
                     (t.kind==='editor-edge' && !['start','end'].includes(t.at)) ||
                     (t.kind==='index' && t.space!=='source') ||
                     (t.kind!=='editor-edge' && !message.anchors) ||
-                    !['note','svg','png','wav','staged-wav'].includes(p.kind) ||
+                    !['note','svg','png','wav','staged-wav','link'].includes(p.kind) ||
                     (['png','wav','staged-wav'].includes(p.kind) && (!message.anchors || typeof p.id!=='string')) ||
                     (p.kind==='svg' && (!message.anchors || !p.tree || typeof p.id!=='string')) ||
+                    (p.kind==='link' && (!message.anchors || typeof p.id!=='string')) ||
                     (item.mediaContext !== undefined && (!['svg','png','wav','staged-wav'].includes(p.kind) || typeof item.mediaContext!=='string' ||
                         !/^sip-media-context-v1:(?:svg|styled-text|png|wav):[0-9a-f]{64}:[0-9a-f]{64}:[0-9a-f]{64}$/.test(item.mediaContext) || /[\r\n]/.test(item.mediaContext) ||
                         !(p.kind==='svg'?['svg','styled-text']:p.kind==='png'?['png']:['wav']).includes(item.mediaContext.split(':')[1]))) ||
@@ -1331,7 +1342,10 @@
                 const id = p.id || freshSpectralNoteId(used);
                 if (!id) {reply(false,{rejected:'BAD_TARGET',snapshot:before});return;}
                 let node;
-                if(p.kind==='svg'){
+                if(p.kind==='link'){
+                    try{node=SIPTypedLink.createTypedLinkNode(document,p,id);}
+                    catch(_){reply(false,{rejected:'UNSAFE_CONTENT',snapshot:before});return;}
+                } else if(p.kind==='svg'){
                     try {
                         node=SIPStaticSvg.createStaticSvgNode(document,p.tree,id);
                     } catch (_) {reply(false,{rejected:'UNSAFE_CONTENT',snapshot:before});return;}
