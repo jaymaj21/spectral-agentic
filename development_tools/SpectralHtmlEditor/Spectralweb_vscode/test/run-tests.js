@@ -339,6 +339,7 @@ register('./deferred-editor-actions-tests');
 register('./local-recording-recovery-tests');
 register('./source-projection-tests');
 register('./semantic-diff-tests');
+register('./reconcile-parse-reuse-tests');
 register('./spectral-textconv-tests');
 register('./git-review-objects-tests');
 register('./git-merge-review-tests');
@@ -375,6 +376,8 @@ register('./vscode-merge-review-tests');
 register('./vscode-visual-diff-tests');
 register('./rendered-source-lane-tests');
 register('./fidelity-review-tree-tests');
+register('./fidelity-review-wire-tests');
+register('./fidelity-review-budget-tests');
 register('./standalone-html-diff-tests');
 register('./fidelity-review-frame-tests');
 register('./fidelity-review-geometry-tests');
@@ -461,6 +464,11 @@ register('./clipboard-line-transaction-tests');
 register('./guarded-normalization-tests');
 register('./protected-span-normalization-tests');
 register('./bulk-highlight-tests');
+register('./local-performance-tests');
+register('./double-click-hit-tests');
+register('./rich-persistence-feedback-tests');
+register('./large-opening-tests');
+register('./standalone-bulk-highlight-tests');
 
 let failures = 0;
 (async () => {

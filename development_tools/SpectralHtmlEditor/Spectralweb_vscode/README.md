@@ -347,3 +347,103 @@ benchmark, not an end-to-end measurement of your VS Code GUI.
 
 ### Large-document highlighting
 Double-click and regex searches keep real saved rich highlights. Bulk searches avoid a full-document normalization and per-hit general range extraction; the explicit Normalize command remains available. Search listings show all hits across pages of 200 and construct a verified navigation range when a result is clicked. A local read-only operation-count check is available as `node test/bulk-highlight-tests.js path/to/source.cpp`; it runs an editor DOM model, not a native browser benchmark.
+
+### Large rich-review inventory diagnostics
+The semantic inventory uses compact, projection-checked typed source origin offsets rather than per-character objects; the exact anchor/ambiguity and source-byte-coordinate semantics are unchanged. Optional `node --expose-gc test/benchmark-rich-inventory.cjs path/to/source.cpp [reference-extension-folder]` generates a synthetic rich layer in memory and reports wall time, heap and array-buffer deltas, annotation count, and complete inventory result hash without printing or writing the source. This measures the host inspector, not the VS Code webview UI.
+
+### Large plain-to-rich reconciliation diagnostics
+The conservative layout probes now reuse one input parse; the candidate is independently projected and verified as before. Optional `node --expose-gc test/benchmark-plain-to-rich-reconcile.cjs path/to/source.cpp [reference-extension-folder]` measures a synthetic in-memory middle-line insertion with distributed notes, prints only counts, hash and timings, and never writes the source. Ambiguous annotation placement continues to require review.
+
+### Large source native line identity
+Exact versioned native whole-line change proof supports up to 50,000 lines within unchanged 2 MiB source, event and work limits. This preserves notes on original repeated lines without matching by ordinal when the exact native change proves their identity. Touched or ambiguous notes remain review-required. Full identity verification may take longer than a textual fallback on large sources. Optional read-only `node --expose-gc test/benchmark-native-line-proof.cjs path/to/source.cpp [reference-extension-folder]` measures synthetic exact native insertion and prints only result counts, status, timing and digest.
+
+### Portable standalone passive reference inspection
+
+The standalone `spectralMultiCursor.html` now embeds the same exact canonical
+passive-link recognizer as SpectralWeb. Open a saved rich document exported
+by the extension or copied to the standalone editor; a normal human click
+on a canonical Spectral passive-reference button displays its literal label
+and exact HTTPS or editor-ID target in a read-only popup. For an editor ID,
+the popup reports whether one exact target is present, not a guessed match.
+This portable inspection deliberately does not navigate or open an external
+URL. Duplicate identities or malformed typed-link lookalikes refuse;
+synthetic/modifier clicks never display a popup, and the reserved button
+click handler prevents its authored click action. It is not a general
+sanitizer for arbitrary imported HTML. Canonical markup stays untouched
+through exact source binding and companion download, and the reference label
+never becomes compiler source. No remote grant or standalone listener is
+introduced.
+
+**Create a passive reference in the portable standalone editor:** choose a
+caret or selection in editable code, then click **+ Reference**. Enter a
+literal label and literal HTTPS URL or `#exact-editor-ID`. The dialog
+holds the original collapsed selection endpoint and one-shot document/DOM
+epoch lease; changes, expiry, closed rich controls and invalid/ambiguous
+targets refuse. Internal targets must already be unique. The shared
+canonical constructor uses a fresh secure ID. A detached insert/reparse and
+inverse prove that the exact compiler-source projection and every unrelated
+rich byte are preserved. The live insert must match that exact preview,
+and an uncertain failure only removes its own node; retain recovery and
+inspect if exact rollback cannot be proved. Normal undo gets one checkpoint.
+No URL opens, and there is no remote command or Save grant. Save/download
+the rich and exact source files as usual.
+
+### Measure actual VS Code highlighting responsiveness locally
+
+For a large source file such as SmSurface.cpp, open its rich view,
+press **Ctrl+B** to show the toolbar if hidden, and open **Options →
+Start performance diagnostics**. Double-click a typical code word
+and run a normal regex/highlighter search. Allow the view a moment
+to finish its deferred rich-change serialization after each action.
+Choose **Stop performance diagnostics**, then **Show performance
+report**. Copy the read-only JSON if you want to share the numbers.
+
+This is an explicit, per-webview, default-off local measurement.
+It stores only the most recent 32 fixed operation names, elapsed
+integer milliseconds and bounded match counts (where applicable):
+`double-click-highlight`, `regex-search-highlight` and
+`rich-change-serialization`. Two animation frame opportunities are
+an estimate of visible scheduling progress, not actual compositor
+paint or host synchronization completion. Null means unavailable;
+hidden, stopped, reset and evicted frame callbacks do not report
+later. No source, searched word/regex, filename, path, document
+identity, absolute timestamp, telemetry or automatic sharing.
+Starting again clears the previous local measurements. Collecting
+or viewing diagnostics never changes the editor's source or rich
+data; finish/cancel any currently open note edit before viewing.
+
+### Rich-save status and double-click word highlighting
+
+The rich view now has a separate always-visible persistence indicator.
+A rich-only edit (notes, styling, diagrams) can leave compiler source
+unchanged, so VS Code's ordinary TextDocument unsaved dot alone cannot
+represent it. **● Unsaved rich changes** appears immediately, and the
+rich tab title is marked after the host receives the edit. A confirmed
+explicit rich Ctrl+S clears the marker only for the exact saved
+generation and mutation epoch; cancellation, error, stale acknowledgement
+or newer edits stay unsaved/review-required. An opened source with no
+companion is labelled source-only. A reconciliation preview explicitly
+needs Save. No artificial source edits to force the native dot.
+VS Code's own **M** signifies a Git-modified file, independent of disk
+Save (see [VS Code staging and committing changes](https://code.visualstudio.com/docs/sourcecontrol/staging-commits)).
+Do not commit or otherwise alter a repository merely to dismiss M.
+
+A real double-click now resolves a clicked source token by caret hit
+and its actual text rectangle if native word selection is collapsed,
+missing or still points at the preceding word. The normal native
+verified selection and configured phrase/punctuation/hyphen/connector
+modes remain available, including selectable diagram text. Whitespace,
+unrelated/stale selection, editor controls, cursor insertion mode or
+a third click must not invent a word.
+
+Opening a large new source shows a loading message before companion
+read/initialization and validates the generated flat text/BR DOM in
+one read-only pass. It avoids redundant control hydration and a second
+initial projection; existing rich or unexpected markup uses the
+ordinary verified path. Exact source/companion checks remain intact.
+Native desktop startup timing and real mouse routing still require
+the Windows user smoke check.
+
+### Compare two selected files directly from Explorer
+
+Select exactly two saved files in the VS Code Explorer (Ctrl+click on Windows/Linux, Cmd+click on macOS), then right-click the file you want on the left. Choose **Spectral Web: Compare Selected Source Pairs** when each selected source has a conventional suffix `source.html` companion, or **Spectral Web: Compare Selected HTML Files** when the selected files are standalone Spectral HTMLs. No individual file pickers are needed. An explicit native confirmation identifies the exact left/right paths and digest prefixes; only then does the existing verified read-only visual review open. The HTML-only route derives logical source from the two saved editor layouts, with no independently authoritative plain-source assumption. Unsaved, changed, nonlocal, malformed or physically aliased selections are refused instead of guessing. If either command reports that the selection is not two distinct files, use the existing palette commands and select the inputs explicitly.

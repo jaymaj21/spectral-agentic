@@ -7,10 +7,10 @@ const {createHash}=require('node:crypto');
 const {extractEditorInnerHtml}=require('./spectralwebCore');
 const {recognizeStyledExplanation}=require('./styledExplanationReview');
 const {inspectMediaContext}=require('./mediaContextEvidence');
-const {recognizeTypedLink}=require('./sipLink');
+const {recognizeTypedLink,reusableReferenceCatalog}=require('./sipLink');
 const {inspectNoteContext,VERSION:NOTE_CONTEXT_VERSION}=require('./noteContextEvidence');
 const {inspectNoteAnchorContext}=require('./noteAnchorContext');
-const {projectSource,projectionOrigins,editHunks}=require('./sourceProjection');
+const {projectSource,compactProjectionOrigins,editHunks}=require('./sourceProjection');
 const VOID=new Set('area base br col embed hr img input link meta param source track wbr'.split(' '));
 const BLOCK=new Set('p div li h1 h2 h3 h4 h5 h6'.split(' '));
 const OMIT=new Set('svg img picture audio video canvas object embed iframe button'.split(' '));
@@ -231,13 +231,25 @@ function lineStarts(text){
 }
 function sourceCoordinateMap(text){
     const starts=[0],bytes=new Int32Array(text.length+1).fill(-1);
-    let offset=0,at=0;bytes[0]=0;
-    for(const char of text){
-        at+=Buffer.byteLength(char);offset+=char.length;bytes[offset]=at;
-    }
-    for(let i=0;i<text.length;i++){
-        if(text[i]==='\r'){if(text[i+1]==='\n')i++;starts.push(i+1);}
-        else if(text[i]==='\n')starts.push(i+1);
+    let at=0;bytes[0]=0;
+    // One exact UTF-16 scan instead of allocating/encoding a scalar
+    // string for Buffer.byteLength on every character and rescanning
+    // line endings. Lone surrogate code units have Node UTF-8's 3-byte
+    // replacement width; valid pairs keep the forbidden interior -1.
+    for(let i=0;i<text.length;){
+        const c=text.charCodeAt(i);
+        if(c===13){
+            at++;bytes[++i]=at;
+            if(text.charCodeAt(i)===10){at++;bytes[++i]=at;}
+            starts.push(i);continue;
+        }
+        if(c===10){at++;bytes[++i]=at;starts.push(i);continue;}
+        const next=text.charCodeAt(i+1);
+        if(c>=0xd800&&c<=0xdbff&&next>=0xdc00&&next<=0xdfff){
+            at+=4;i+=2;bytes[i]=at;
+        }else{
+            at+=c<0x80?1:c<0x800?2:3;bytes[++i]=at;
+        }
     }
     return {starts,bytes};
 }
@@ -264,8 +276,9 @@ function metadataFromHtml(html){
         return m.format==='spectralweb-vscode-html'&&m.version===1&&typeof m.plainText==='string'?m.plainText:null;
     }catch{return null;}
 }
-function inspectEditorHtml(html,{sourceText,sourceByteHash,sourceOrigin,reviewFragment}={}){
+function inspectEditorHtmlInternal(html,{sourceText,sourceByteHash,sourceOrigin,reviewFragment}={},capture=null){
     const fragment=reviewFragment??extractEditorInnerHtml(html);
+    if(capture)capture.fragment=fragment;
     const metadata=metadataFromHtml(html),warnings=[];
     // A supplied source file is the authority; metadata can be stale. If no
     // source file was supplied, declared metadata is not byte-level evidence.
@@ -279,15 +292,22 @@ function inspectEditorHtml(html,{sourceText,sourceByteHash,sourceOrigin,reviewFr
     try{
         const {root,issues}=parseEditorTree(fragment);
         const raw=projectTree(root,issues),projection=projectSource(raw);
+        if(capture)Object.assign(capture,{root,issues,rawProjection:raw});
         base.projection=projection;
         base.analysisAvailable=true;
-        base.projectionVerified=authority!==null&&projectSource(authority)===projection&&issues.size===0;
+        // Cache only this immutable authoritative input's projection.
+        const authorityProjection=authority===null?null:authority===raw?projection:projectSource(authority);
+        base.projectionVerified=authority!==null&&authorityProjection===projection&&issues.size===0;
         if(authority===null){base.authority=projection;base.sourceHash=hash(projection);warnings.push('no authoritative source or metadata; comparing renderer projection only');}
-        else if(projectSource(authority)!==projection)warnings.push('editor projection does not match authoritative/declared source');
+        else if(authorityProjection!==projection)warnings.push('editor projection does not match authoritative/declared source');
         warnings.push(...issues);if(issues.truncated)warnings.push('additional parser diagnostics omitted by budget');
         base.inventoryConfidence=issues.size?'partial-opaque':'bounded-balanced';
         if(raw.length>2000000||authority?.length>2000000)throw Error('source projection exceeds 2 million UTF-16 units');
-        const pOrigins=projectionOrigins(raw),sOrigins=base.projectionVerified?projectionOrigins(authority):null;
+        // Exact typed origin maps avoid allocating millions of objects for
+        // large source/companion pairs. The checked projection and range
+        // ambiguity rules remain identical to the original inventory.
+        const pOrigins=compactProjectionOrigins(raw,projection),
+            sOrigins=base.projectionVerified?(authority===raw?pOrigins:compactProjectionOrigins(authority,projection)):null;
         const starts=lineStarts(projection),sourceCoords=sOrigins?sourceCoordinateMap(authority):null;
         // Compare captured document text, not the physical encoding or BOM of a file.
         // Metadata/projection alone is not independent authority for this diagnosis.
@@ -301,8 +321,8 @@ function inspectEditorHtml(html,{sourceText,sourceByteHash,sourceOrigin,reviewFr
             sourceText.startsWith('\uFEFF')?hash(sourceText.slice(1)):null;
         const currentRawStarts=currentSourceTextSha256?sourceCoords.starts:null;
         const scoreAnchor=(n,parentId)=>{
-            const start=lowerBound(pOrigins,n.pStart??0,t=>t.start);
-            const end=lowerBound(pOrigins,(n.pEnd??n.pStart??0),t=>t.start);
+            const start=lowerBound(pOrigins.starts,n.pStart??0,x=>x);
+            const end=lowerBound(pOrigins.starts,(n.pEnd??n.pStart??0),x=>x);
             const a=locate(projection,starts,start),b=locate(projection,starts,end);
             const anchor={projectionStart:start,projectionEnd:end,line:a.line,column:a.column,endLine:b.line,endColumn:b.column,
                 lineText:short(a.text),endLineText:short(b.text),textPreview:short(projection.slice(start,end)),
@@ -310,7 +330,7 @@ function inspectEditorHtml(html,{sourceText,sourceByteHash,sourceOrigin,reviewFr
             // Normalized positions are not raw source indices. Expose a
             // range at each boundary where whitespace was omitted.
             if(sOrigins){
-                const bounds=i=>[i?sOrigins[i-1].end:0,i<sOrigins.length?sOrigins[i].start:authority.length];
+                const bounds=i=>[i?sOrigins.ends[i-1]:0,i<sOrigins.length?sOrigins.starts[i]:authority.length];
                 anchor.sourceStartRange=bounds(start);anchor.sourceEndRange=bounds(end);
                 const sameStart=anchor.sourceStartRange[0]===anchor.sourceStartRange[1],sameEnd=anchor.sourceEndRange[0]===anchor.sourceEndRange[1];
                 anchor.sourceUnit='utf16-code-unit';
@@ -327,6 +347,26 @@ function inspectEditorHtml(html,{sourceText,sourceByteHash,sourceOrigin,reviewFr
             anchor.contextKey=jsonHash([anchor.key,a.previous,b.next]);
             return anchor;
         };
+        // Dense exact formatting repeats the same authored own tags
+        // thousands of times. Reuse only immutable evidence of the exact
+        // non-atomic own markup, never its children, anchor, context or
+        // source identity. Bounded to this one inspection, and give every
+        // record independent attribute summary objects.
+        const ownEvidenceCache=new Map();let ownEvidenceChars=0;
+        function tagEvidence(n,type,own,rawHtml){
+            const eligible=!type.atomic&&type.kind==='formatting'&&own.length<=4096;
+            const cached=eligible?ownEvidenceCache.get(own):null;
+            if(cached&&cached.name===n.name&&cached.open===n.open&&cached.close===n.close)
+                return {semanticHash:cached.semanticHash,rawHash:cached.rawHash,attributeSummary:cached.attributeSummary.map(a=>({...a}))};
+            const semantic=type.atomic?canonicalSubtree(n):[n.name,canonicalAttributes(n)];
+            const evidence={semanticHash:jsonHash(semantic),rawHash:hash(type.atomic?rawHtml:own),attributeSummary:summarizeAttributes(n)};
+            if(eligible&&!cached&&ownEvidenceCache.size<1024&&ownEvidenceChars+own.length<=1048576){
+                ownEvidenceCache.set(own,{name:n.name,open:n.open,close:n.close,semanticHash:evidence.semanticHash,rawHash:evidence.rawHash,
+                    attributeSummary:evidence.attributeSummary.map(a=>({...a}))});
+                ownEvidenceChars+=own.length;
+            }
+            return evidence;
+        }
         function walk(n,parentId=null){
             if(n.type==='text'||transient(n))return;
             if(n.pStart===undefined)return; // hidden subtree is represented atomically by parent
@@ -335,7 +375,7 @@ function inspectEditorHtml(html,{sourceText,sourceByteHash,sourceOrigin,reviewFr
             if(type){
                 const rawHtml=fragment.slice(n.start,n.end),atomic=type.atomic;
                 const own=n.type==='comment'?n.raw:n.open+n.close;
-                const semantic=atomic?canonicalSubtree(n):[n.name,canonicalAttributes(n)];
+                const evidence=tagEvidence(n,type,own,rawHtml);
                 const styledExplanation=type.kind==='svg'?recognizeStyledExplanation(rawHtml,id):null;
                 const typedLink=type.kind==='typed-link'?recognizeTypedLink(rawHtml,id):null;
                 const anchor=scoreAnchor(n,parentId);
@@ -350,10 +390,10 @@ function inspectEditorHtml(html,{sourceText,sourceByteHash,sourceOrigin,reviewFr
                 }
                 if(base.inventory.length>=50000)throw Error('rich inventory count exceeds analysis budget');
                 base.inventory.push({ordinal:base.inventory.length+1,...type,id,anchor,
-                    semanticHash:jsonHash(semantic),rawHash:hash(atomic?rawHtml:own),subtreeHash:hash(rawHtml),
+                    semanticHash:evidence.semanticHash,rawHash:evidence.rawHash,subtreeHash:hash(rawHtml),
                     bytes:Buffer.byteLength(rawHtml),notePreview:notePreview(n,type.kind),
                     rawHashScope:atomic?'subtree':'own-tags',editorRange:{start:n.start,end:n.end,unit:'utf16-code-unit'},
-                    attributeSummary:summarizeAttributes(n),...(styledExplanation?{styledExplanation}:{}),...(typedLink?{typedLink:{format:typedLink.format,id:typedLink.id,label:typedLink.label,target:typedLink.target,passive:typedLink.passive}}:{}),...(noteContext?{noteContext}:{}),...(mediaContext?{mediaContext}:{})});
+                    attributeSummary:evidence.attributeSummary,...(styledExplanation?{styledExplanation}:{}),...(typedLink?{typedLink:{format:typedLink.format,id:typedLink.id,label:typedLink.label,target:typedLink.target,passive:typedLink.passive}}:{}),...(noteContext?{noteContext}:{}),...(mediaContext?{mediaContext}:{})});
             }
             if(!type?.atomic)for(const ch of n.children||[])walk(ch,id||parentId);
         }
@@ -368,6 +408,7 @@ function inspectEditorHtml(html,{sourceText,sourceByteHash,sourceOrigin,reviewFr
         return base;
     }
 }
+function inspectEditorHtml(html,options){return inspectEditorHtmlInternal(html,options);}
 function itemView(a){
     return {ordinal:a.ordinal,id:a.id,kind:a.kind,category:a.category,semanticHash:a.semanticHash,rawHash:a.rawHash,subtreeHash:a.subtreeHash,rawHashScope:a.rawHashScope,editorRange:a.editorRange,
         attributeSummary:a.attributeSummary,bytes:a.bytes,notePreview:a.notePreview,...(a.styledExplanation?{styledExplanation:a.styledExplanation}:{}),...(a.typedLink?{typedLink:a.typedLink}:{}),...(a.noteContext?{noteContext:a.noteContext}:{}),...(a.mediaContext?{mediaContext:a.mediaContext}:{}),anchor:{line:a.anchor.line,column:a.anchor.column,endLine:a.anchor.endLine,
@@ -560,6 +601,30 @@ function literalDecodedBoundary(n,rawProjection,offset){
         throw Error('text position lies within an entity, scalar or normalized separator');
     return {rawHtmlOffset:n.start+boundary,decodedLength:decoded.length,decodedHash:hash(decoded)};
 }
+// A local reuse picker needs only canonical reference descriptors and
+// full-document ID counts, not expensive semantic hashes, note payloads
+// or source coordinate maps. Use the exact same inert projection parser.
+function catalogReusableReferences(fragment,plainText){
+    if(typeof fragment!=='string'||typeof plainText!=='string')throw Error('Reference catalogue snapshot unavailable.');
+    const {root,issues}=parseEditorTree(fragment),raw=projectTree(root,issues);
+    if(issues.size||raw.length>2000000||projectSource(raw)!==plainText)throw Error('Reference catalogue projection is not verified.');
+    const counts=new Map();
+    function collect(n){
+        if(n.attrs?.id)counts.set(n.attrs.id,(counts.get(n.attrs.id)||0)+1);
+        for(const child of n.children||[])collect(child);
+    }
+    collect(root);
+    function* visit(n){
+        if(n.type==='text'||transient(n)||n.pStart===undefined)return;
+        if(n.type==='root'){for(const c of n.children||[])yield* visit(c);return;}
+        const type=classification(n);
+        if(type?.kind==='typed-link'){
+            yield {id:n.attrs.id,raw:fragment.slice(n.start,n.end)};return;
+        }
+        if(!type?.atomic)for(const c of n.children||[])yield* visit(c);
+    }
+    return reusableReferenceCatalog(visit(root),counts,'editor');
+}
 function createEditorBoundaryIndex(fragment){
     if(typeof fragment!=='string')throw Error('editor snapshot must be a string');
     const {root,issues}=parseEditorTree(fragment),raw=projectTree(root,issues);
@@ -670,9 +735,23 @@ function legacyNoteIdentityOpening(raw){
 }
 // Internal read-only lexical tree for a separate sandboxed visual
 // preview. Never use this as executable browser HTML or mutation authority.
-function fidelityReviewParse(fragment,opening){
-    const parsed=parseEditorTree(fragment);
-    const rawProjection=projectTree(parsed.root,parsed.issues);
+function finalizeFidelityParse(parsed,rawProjection,opening){
     return {...parsed,rawProjection,rootAttrs:parseAttributes(opening,parsed.issues),decodeText:raw=>decodeEntities(raw,parsed.issues)};
 }
-module.exports={inspectEditorHtml,compareEditorHtml,compareInspections,compareInventories,itemView,literalSourceNodes,createEditorBoundaryIndex,legacyNoteIdentityOpening,fidelityReviewParse};
+function fidelityReviewParse(fragment,opening){
+    const parsed=parseEditorTree(fragment);
+    return finalizeFidelityParse(parsed,projectTree(parsed.root,parsed.issues),opening);
+}
+// Dedicated internal visual path for a single immutable input. The
+// semantic inspector and visual tree use the same certified lexical
+// parse, not a global cache or a public inspection payload. The visual
+// typed-tree projection is still independently reconstructed and checked.
+// On an unavailable inspection retain the prior independent parse path.
+function inspectFidelityEditorHtml(html,fragment,opening,options){
+    const capture={},inspection=inspectEditorHtmlInternal(html,options,capture);
+    if(capture.fragment!==fragment)throw Error('Exact visual editor fragment does not match its inspection.');
+    if(!inspection.analysisAvailable||!capture.root)return {inspection,parsed:fidelityReviewParse(fragment,opening)};
+    const {root,issues,rawProjection}=capture;
+    return {inspection,parsed:finalizeFidelityParse({root,issues},rawProjection,opening)};
+}
+module.exports={sourceCoordinateMap,inspectEditorHtml,compareEditorHtml,compareInspections,compareInventories,itemView,literalSourceNodes,createEditorBoundaryIndex,catalogReusableReferences,legacyNoteIdentityOpening,fidelityReviewParse,inspectFidelityEditorHtml};

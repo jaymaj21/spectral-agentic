@@ -104,9 +104,13 @@ function mapGap(evidence,at){
     const a=left?.end??0,b=right?.start??evidence.current.length;
     return a===b&&boundary(evidence.current,a)?a:null;
 }
+const MAX_NATIVE_LINES=50000;
 function rawLines(text){
     const lines=[];let start=0;
     for(const m of text.matchAll(/\r\n|\r|\n/g)){
+        // Count the final row too. Refuse before allocating unbounded
+        // per-line records on a newline-dense input.
+        if(lines.length>=MAX_NATIVE_LINES-1)return null;
         const end=m.index+m[0].length;lines.push({start,contentEnd:m.index,end,text:text.slice(start,m.index)});start=end;
     }
     lines.push({start,contentEnd:text.length,end:text.length,text:text.slice(start)});
@@ -122,7 +126,10 @@ function wholeLinePlan(evidence,base,current,version){
     const first=evidence.runs[0],last=evidence.runs.at(-1);
     if(!first||first.origin!==0||last.origin===null||last.origin+last.length!==base.length)return null;
     const old=rawLines(base),next=rawLines(current);
-    if(old.length>20000||next.length>20000||old.length*evidence.runs.length>2000000)return null;
+    // Keep the exact 2 MiB source and 2 million placement-work budgets.
+    // The old independent 20k-line ceiling excluded real 30–40k-line
+    // source units even for three-run, single-line insertions.
+    if(!old||!next||old.length*evidence.runs.length>2000000)return null;
     const oldCuts=new Set([...old.map(l=>l.start),base.length]),newCuts=new Set([...next.map(l=>l.start),current.length]);
     const byStart=new Map(next.map((l,i)=>[l.start,i]));
     let at=0;

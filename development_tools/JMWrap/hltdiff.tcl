@@ -4392,7 +4392,8 @@ proc merge-dock-hide {} {
 }
 
 proc merge-dock-destroy {} {
-    global w
+    global w g
+    unset -nocomplain g(mergeRangeProof)
     merge-dock-hide
     if {[info exists w(merge)] && [winfo exists $w(merge)]} {destroy $w(merge)}
 }
@@ -4445,6 +4446,7 @@ proc hlt:reviewPaths {} {
 
 proc hlt:beginReview {} {
     global g
+    unset -nocomplain g(mergeRangeProof)
     set g(hltMergeStyleAliases) {}
     set g(hltReviewReady) 0
     set g(diffReviewReady) 0
@@ -5367,18 +5369,20 @@ proc merge-choice-value {pos} {
 proc hlt:mergeLineShape {stream} {
     if {[llength $stream]%2} {error "Odd merge material token stream."}
     set shape {}
+    set pending ""
     foreach {key value} $stream {
         switch -- $key {
             BG - DF - P - E - S - /S {continue}
-            T {
-                if {$value eq ""} continue
-                if {[llength $shape]>=2 && [lindex $shape end-1] eq "T"} {
-                    lset shape end "[lindex $shape end]$value"
-                } else {lappend shape T $value}
+            T {append pending $value}
+            default {
+                # Coalesce only adjacent text in the material projection,
+                # without repeatedly copying the entire accumulated prefix.
+                if {$pending ne ""} {lappend shape T $pending;set pending ""}
+                lappend shape A {}
             }
-            default {lappend shape A {}}
         }
     }
+    if {$pending ne ""} {lappend shape T $pending}
     return $shape
 }
 
@@ -5387,23 +5391,77 @@ proc hlt:mergeLineShape {stream} {
 # Adjacent chunks without a terminating newline share the same row.
 proc hlt:mergeLineAdvance {stream lineVar} {
     upvar 1 $lineVar line
+    if {[llength $stream]%2} {error "Odd merge material token stream."}
     set first $line
     set last [expr {$line-1}]
-    foreach {key value} [hlt:mergeLineShape $stream] {
-        if {$key eq "A"} {
-            set last $line
-        } else {
-            set n [regexp -all {\n} $value]
-            set last [expr {$line+$n-([string index $value end] eq "\n")}]
-            incr line $n
+    # The row range depends only on nonempty text and occupied atoms.
+    # It need not allocate the coalesced material used by the independent
+    # exact shape comparison in merge-rendered-line-range.
+    foreach {key value} $stream {
+        switch -- $key {
+            BG - DF - P - E - S - /S {continue}
+            T {
+                if {$value eq ""} continue
+                set n [regexp -all {\n} $value]
+                set last [expr {$line+$n-([string index $value end] eq "\n")}]
+                incr line $n
+            }
+            default {set last $line}
         }
     }
     return [list $first $last]
 }
 
+# One bounded exact-range proof per verified automatic choice snapshot.
+# Retain only source text/style/embedded records: external path-bearing
+# or unknown HLT tokens still take the previous fresh reconstruction.
+# This never caches or skips review, side-draft, current raw or live
+# verification. No write authority is derived from a marker cache.
+proc hlt:mergeRangeProofKey {left right leftTotal raw live} {
+    global g
+    if {$g(count)>4096} {return {}}
+    if {[catch {
+        set leftData [hlt:readReviewInput $left]
+        set rightData [hlt:readReviewInput $right]
+        set kinds [list [hlt:is_file $left] [hlt:is_file $right]]
+        set dirs [list [file normalize [file dirname $left]] [file normalize [file dirname $right]]]
+        set size 0
+        foreach data [list $leftData $rightData $raw $live] {incr size [string length $data]}
+        if {$size>8388608} {error "Range proof cache size limit."}
+        foreach data [list $leftData $rightData] isHlt $kinds {
+            if {!$isHlt} continue
+            if {[llength $data]%2} {error "Unverified HLT content."}
+            foreach {k value} $data {
+                if {$k ni {BG DF P E S /S T EN EC EV EG EM EF EI}} {
+                    error "Path-dependent or unknown HLT material; use fresh proof."
+                }
+            }
+        }
+        set plan {}
+        for {set i 1} {$i<=$g(count)} {incr i} {
+            lappend plan [list $g(pdiff,$i) [merge-choice-value $i]]
+        }
+        set key [list $left $right $dirs $kinds $leftTotal $leftData $rightData $raw $live $plan]
+    }]} {return {}}
+    return $key
+}
+
+# Compare every exact list member without materializing a concatenated
+# string of multi-megabyte source/choice snapshots.
+proc hlt:sameMergeRangeProofKey {a b} {
+    if {[llength $a]!=10 || [llength $b]!=10} {return 0}
+    foreach x $a y $b {if {$x ne $y} {return 0}}
+    return 1
+}
+
 proc merge-rendered-line-range {targetPos} {
     global g w finfo
     set unavailable [list 1 0]
+    set prior {}
+    if {[info exists g(mergeRangeProof)]} {set prior $g(mergeRangeProof)}
+    # A refused/stale/currently unverified lookup must retire any prior
+    # proof even if the user later restores superficially identical bytes.
+    unset -nocomplain g(mergeRangeProof)
     if {![info exists g(count)] || !$g(count) || $targetPos<1 || $targetPos>$g(count)} {return $unavailable}
     if {![info exists g(mergeRenderedMode)] || $g(mergeRenderedMode) ne "verified" ||
         ![info exists g(mergeRawAutomatic)] || ![info exists g(mergeRenderedRaw)] ||
@@ -5418,45 +5476,59 @@ proc merge-rendered-line-range {targetPos} {
         set left $finfo(pth,1)
         set right $finfo(pth,2)
         set leftTotal [hlt:file_line_count $left]
-        set cursor 1
-        set outLine 1
-        set material {}
-        set target $unavailable
-        for {set i 1} {$i<=$g(count)} {incr i} {
-            lassign $g(pdiff,$i) header s1 e1 s2 e2 type
-            set beforeCount [expr {$type eq "a" ? $s1-$cursor+1 : $s1-$cursor}]
-            if {$beforeCount<0} {error "Nonmonotone material range."}
-            if {$beforeCount>0} {
-                set chunk [hlt:file_line_chunk $left $cursor $beforeCount]
-                lappend material {*}$chunk
-                hlt:mergeLineAdvance $chunk outLine
-                incr cursor $beforeCount
+        set proofKey [hlt:mergeRangeProofKey $left $right $leftTotal $raw $live]
+        if {[llength $proofKey] && [llength $prior]==2 &&
+            [hlt:sameMergeRangeProofKey [lindex $prior 0] $proofKey] &&
+            [llength [lindex $prior 1]]==$g(count)} {
+            # Exact raw/live/source/choice equality to a completed prior
+            # material proof, after all current guards above.
+            set target [lindex [lindex $prior 1] [expr {$targetPos-1}]]
+            set g(mergeRangeProof) $prior
+        } else {
+            set cursor 1
+            set lineCache {}
+            set outLine 1
+            set material {}
+            set target $unavailable
+            set ranges {}
+            for {set i 1} {$i<=$g(count)} {incr i} {
+                lassign $g(pdiff,$i) header s1 e1 s2 e2 type
+                set beforeCount [expr {$type eq "a" ? $s1-$cursor+1 : $s1-$cursor}]
+                if {$beforeCount<0} {error "Nonmonotone material range."}
+                if {$beforeCount>0} {
+                    set chunk [hlt:file_line_chunk $left $cursor $beforeCount "" lineCache]
+                    lappend material {*}$chunk
+                    hlt:mergeLineAdvance $chunk outLine
+                    incr cursor $beforeCount
+                }
+                set n1 [diff-size $i 1]
+                set n2 [diff-size $i 2]
+                set chosen [merge-choice-value $i]
+                set selected {}
+                switch -- $chosen {
+                    1 {set selected [hlt:file_line_chunk $left $s1 $n1 "" lineCache]}
+                    2 {set selected [hlt:file_line_chunk $right $s2 $n2 $left lineCache]}
+                    12 {set selected [concat [hlt:file_line_chunk $left $s1 $n1 "" lineCache] [hlt:file_line_chunk $right $s2 $n2 $left lineCache]]}
+                    21 {set selected [concat [hlt:file_line_chunk $right $s2 $n2 $left lineCache] [hlt:file_line_chunk $left $s1 $n1 "" lineCache]]}
+                    default {error "Unknown merge choice."}
+                }
+                lappend material {*}$selected
+                set span [hlt:mergeLineAdvance $selected outLine]
+                if {$i==$targetPos} {set target $span}
+                if {[llength $proofKey]} {lappend ranges $span}
+                incr cursor $n1
             }
-            set n1 [diff-size $i 1]
-            set n2 [diff-size $i 2]
-            set chosen [merge-choice-value $i]
-            set selected {}
-            switch -- $chosen {
-                1 {set selected [hlt:file_line_chunk $left $s1 $n1]}
-                2 {set selected [hlt:file_line_chunk $right $s2 $n2 $left]}
-                12 {set selected [concat [hlt:file_line_chunk $left $s1 $n1] [hlt:file_line_chunk $right $s2 $n2 $left]]}
-                21 {set selected [concat [hlt:file_line_chunk $right $s2 $n2 $left] [hlt:file_line_chunk $left $s1 $n1]]}
-                default {error "Unknown merge choice."}
+            if {$cursor<=$leftTotal} {
+                set tail [hlt:file_line_chunk $left $cursor [expr {$leftTotal-$cursor+1}] "" lineCache]
+                lappend material {*}$tail
             }
-            lappend material {*}$selected
-            set span [hlt:mergeLineAdvance $selected outLine]
-            if {$i==$targetPos} {set target $span}
-            incr cursor $n1
+            # Geometry must agree both with the current exact automatic raw
+            # choice stream and with the verified clean native rendered material.
+            # Any unknown/provisional or manually edited state stays unhighlighted.
+            set shape [hlt:mergeLineShape $material]
+            if {$shape ne [hlt:mergeLineShape $raw] || $shape ne [hlt:mergeLineShape $live]} {error "Rendered material geometry differs."}
+            if {[llength $proofKey]} {set g(mergeRangeProof) [list $proofKey $ranges]}
         }
-        if {$cursor<=$leftTotal} {
-            set tail [hlt:file_line_chunk $left $cursor [expr {$leftTotal-$cursor+1}]]
-            lappend material {*}$tail
-        }
-        # Geometry must agree both with the current exact automatic raw
-        # choice stream and with the verified clean native rendered material.
-        # Any unknown/provisional or manually edited state stays unhighlighted.
-        set shape [hlt:mergeLineShape $material]
-        if {$shape ne [hlt:mergeLineShape $raw] || $shape ne [hlt:mergeLineShape $live]} {error "Rendered material geometry differs."}
     }]} {return $unavailable}
     return $target
 }
@@ -5567,6 +5639,7 @@ proc merge-build-hlt-stream {} {
     }
     set leftTotal [hlt:file_line_count $left]
     set cursor 1
+    set lineCache {}
     set pieces {}
 
     for {set i 1} {$i <= $g(count)} {incr i} {
@@ -5578,7 +5651,7 @@ proc merge-build-hlt-stream {} {
             set beforeCount [expr {$s1 - $cursor}]
         }
         if {$beforeCount > 0} {
-            lappend pieces [list left [hlt:file_line_chunk $left $cursor $beforeCount]]
+            lappend pieces [list left [hlt:file_line_chunk $left $cursor $beforeCount "" lineCache]]
             incr cursor $beforeCount
         }
 
@@ -5590,21 +5663,21 @@ proc merge-build-hlt-stream {} {
         }
         switch -- $choice {
         1 {
-                lappend pieces [list left [hlt:file_line_chunk $left $s1 $leftCount]]
+                lappend pieces [list left [hlt:file_line_chunk $left $s1 $leftCount "" lineCache]]
             }
         2 {
-                lappend pieces [list right [hlt:file_line_chunk $right $s2 $rightCount $left]]
+                lappend pieces [list right [hlt:file_line_chunk $right $s2 $rightCount $left lineCache]]
             }
         12 {
-                lappend pieces [list left [hlt:file_line_chunk $left $s1 $leftCount]]
-                lappend pieces [list right [hlt:file_line_chunk $right $s2 $rightCount $left]]
+                lappend pieces [list left [hlt:file_line_chunk $left $s1 $leftCount "" lineCache]]
+                lappend pieces [list right [hlt:file_line_chunk $right $s2 $rightCount $left lineCache]]
             }
         21 {
-                lappend pieces [list right [hlt:file_line_chunk $right $s2 $rightCount $left]]
-                lappend pieces [list left [hlt:file_line_chunk $left $s1 $leftCount]]
+                lappend pieces [list right [hlt:file_line_chunk $right $s2 $rightCount $left lineCache]]
+                lappend pieces [list left [hlt:file_line_chunk $left $s1 $leftCount "" lineCache]]
             }
         default {
-                lappend pieces [list left [hlt:file_line_chunk $left $s1 $leftCount]]
+                lappend pieces [list left [hlt:file_line_chunk $left $s1 $leftCount "" lineCache]]
             }
         }
 
@@ -5614,7 +5687,7 @@ proc merge-build-hlt-stream {} {
     }
 
     if {$cursor <= $leftTotal} {
-        lappend pieces [list left [hlt:file_line_chunk $left $cursor [expr {$leftTotal - $cursor + 1}]]]
+        lappend pieces [list left [hlt:file_line_chunk $left $cursor [expr {$leftTotal - $cursor + 1}] "" lineCache]]
     }
     set plan [hlt:mergeStyledMaterial $metadata $sources $pieces]
     set g(hltMergeStyleAliases) [dict get $plan aliases]
@@ -5632,13 +5705,15 @@ proc merge-refresh-hlt-text {} {
     $w(mergeText) delete 1.0 end
     $w(mergeText) insert 1.0 $text
     if {![merge-raw-reset-history]} {return 0}
+    unset -nocomplain g(mergeRangeProof)
     set g(mergeRawAutomatic) $text
     hlt:metadataStatus
     merge-rendered-refresh
     return 1
 }
 
-proc hlt:file_line_chunk {fname startLine numLines {saveTarget ""}} {
+proc hlt:file_line_chunk {fname startLine numLines {saveTarget ""} {lineCacheVar ""}} {
+    if {$lineCacheVar eq ""} {set lineCache {}} else {upvar 1 $lineCacheVar lineCache}
     if {$numLines <= 0} {
         return ""
     }
@@ -5647,11 +5722,11 @@ proc hlt:file_line_chunk {fname startLine numLines {saveTarget ""}} {
     # token data, even if it happens to look like a valid HLT stream.
     if {![hlt:is_file $fname]} {
         set line 1
-        set text [hlt:text_lines_slice $cont $startLine [expr {$startLine+$numLines-1}] line]
+        set text [hlt:text_lines_slice $cont $startLine [expr {$startLine+$numLines-1}] line lineCache]
         if {$text eq ""} {return ""}
         return "[list T $text] "
     }
-    set chunk [hlt:extract_lines_from_stream $cont $startLine $numLines]
+    set chunk [hlt:extract_lines_from_stream $cont $startLine $numLines lineCache]
     if {$chunk eq "" && $numLines > 0} {
         # Fallback when stream->rendered line mapping yields no slice
         # (for example legacy fixtures that don't preserve HLT line mapping).
@@ -5667,8 +5742,43 @@ proc hlt:file_line_chunk {fname startLine numLines {saveTarget ""}} {
     return $chunk
 }
 
-proc hlt:text_lines_slice {txt fromLine toLine lineVar} {
+proc hlt:text_lines_slice {txt fromLine toLine lineVar {lineCacheVar ""}} {
     upvar 1 $lineVar line
+    # The merge builder and exact rendered-choice proof may slice the
+    # same long immutable text token hundreds of times. Keep at most two
+    # exact-value row tables for this synchronous operation, never across
+    # reviews. Smaller or excessively dense/large values retain the
+    # allocation-bounded original scan. No source or style authority changes.
+    if {$lineCacheVar eq ""} {set lineCache {}} else {upvar 1 $lineCacheVar lineCache}
+    set length [string length $txt]
+    if {$length >= 4096 && $length <= 2097152} {
+        set found 0
+        foreach entry $lineCache {
+            if {[lindex $entry 0] eq $txt} {
+                set rows [lindex $entry 1]
+                set found 1
+                break
+            }
+        }
+        if {!$found && [regexp -all {\n} $txt] <= 100000} {
+            set rows [split $txt "\n"]
+            set lineCache [lrange [linsert $lineCache 0 [list $txt $rows]] 0 1]
+            set found 1
+        }
+        if {$found} {
+            # split retains the final empty row; it contributes no text
+            # but preserves the count of newline transitions. A newline
+            # belongs to the preceding row, even for consecutive blanks.
+            set last [expr {[llength $rows]-1}]
+            set lo [expr {max(0,$fromLine-$line)}]
+            set hi [expr {min($last,$toLine-$line)}]
+            incr line $last
+            if {$lo>$hi} {return ""}
+            set out [join [lrange $rows $lo $hi] "\n"]
+            if {$hi<$last} {append out "\n"}
+            return $out
+        }
+    }
     set out ""
     set n [string length $txt]
     set i 0
@@ -5693,7 +5803,8 @@ proc hlt:text_lines_slice {txt fromLine toLine lineVar} {
     return $out
 }
 
-proc hlt:extract_lines_from_stream {cont startLine numLines} {
+proc hlt:extract_lines_from_stream {cont startLine numLines {lineCacheVar ""}} {
+    if {$lineCacheVar eq ""} {set lineCache {}} else {upvar 1 $lineCacheVar lineCache}
     if {[catch {set save [concat $cont]} emsg]} {
         # Fallback for malformed content: raw line slicing.
         set lines [split $cont "\n"]
@@ -5756,7 +5867,7 @@ proc hlt:extract_lines_from_stream {cont startLine numLines} {
                 }
             }
         T {
-                set piece [hlt:text_lines_slice $v $startLine $endLine line]
+                set piece [hlt:text_lines_slice $v $startLine $endLine line lineCache]
                 if {$piece ne ""} {
                     if {!$started} {
                         set started 1
@@ -8666,20 +8777,54 @@ proc hlt:popup_text {title txt} {
     $win.t configure -state disabled
 }
 
-proc hlt:show_file_popup {ftype fname} {
-    if {[file exists $fname]} {
-        set txt [hlt:read_utf8_file $fname]
-        hlt:popup_text "$ftype $fname" $txt
-    } else {
-        hlt:popup_text "$ftype missing" "Referenced file not found:\n$fname"
+# Review popups are literal and deliberately bounded independently of
+# the complete HLT atom. They are not executable attachments or a save
+# projection. A large/binary/unavailable payload stays fully recoverable
+# in the original atom rather than freezing a native Text widget.
+proc hlt:popupTextLimit {} {return 262144}
+proc hlt:literalPopupBytes {bytes {origin embedded}} {
+    set retained [expr {$origin eq "reference" ? "Original reference retained; file not embedded or copied." : "Full original payload retained."}]
+    set n [string length $bytes]
+    if {$n>[hlt:popupTextLimit]} {
+        return "Text preview unavailable: $n bytes exceeds the 256 KiB preview limit.\n$retained"
     }
+    if {[catch {set text [::spectral_tk_source_guard::decode $bytes]}] ||
+        [regexp {[\x01-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]} $text]} {
+        return "Text preview unavailable: payload is not supported UTF-8 text ($n bytes).\n$retained Nothing executed."
+    }
+    return [::spectral_tk_source_guard::logical $text]
 }
-
+proc hlt:show_file_popup {ftype fname} {
+    # A referenced file is read only on the user's explicit button
+    # activation. Never treat an unresolved relative path, UNC path,
+    # symlink, directory, device or FIFO as a normal text attachment.
+    set title "$ftype [string range $fname 0 511]"
+    if {[string length $fname]>512} {append title " ..."}
+    if {[string length $fname]>8192 || $fname eq "" || [file pathtype $fname] ne "absolute" || [regexp {^[\\/]{2}} $fname]} {
+        hlt:popup_text $title "Text preview unavailable: reference is not a supported named, absolute non-UNC file.\nOriginal reference retained."
+        return
+    }
+    if {[catch {file lstat $fname st}] || $st(type) ne "file"} {
+        hlt:popup_text $title "Text preview unavailable: referenced file is missing, inaccessible or not a regular file.\nOriginal reference retained."
+        return
+    }
+    set limit [hlt:popupTextLimit]
+    if {$st(size)>$limit} {
+        hlt:popup_text $title "Text preview unavailable: referenced file exceeds the 256 KiB preview limit ($st(size) bytes).\nOriginal reference retained."
+        return
+    }
+    # Reuse the bounded binary snapshot, including final-component and
+    # parent identity checks, nonblocking Unix open and exact byte count.
+    if {[catch {set snap [::spectral_tk_source_guard::rawSnapshot $fname 0 $limit]}]} {
+        hlt:popup_text $title "Text preview unavailable: referenced file could not be read consistently.\nOriginal reference retained."
+        return
+    }
+    hlt:popup_text $title [hlt:literalPopupBytes [dict get $snap bytes] reference]
+}
 proc hlt:show_embedded_popup {btn ftype} {
     global hlt_embedded_payload
-    set txt ""
-    catch {set txt $hlt_embedded_payload($btn)}
-    hlt:popup_text "$ftype embedded" $txt
+    if {![info exists hlt_embedded_payload($btn)]} {return}
+    hlt:popup_text "$ftype embedded" [hlt:literalPopupBytes $hlt_embedded_payload($btn)]
 }
 
 proc hlt:image_target_height {w} {

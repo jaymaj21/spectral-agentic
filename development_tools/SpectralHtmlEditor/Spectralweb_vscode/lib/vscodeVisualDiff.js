@@ -17,7 +17,7 @@ const {openFidelityDiffPanel}=require('./vscodeFidelityDiff');
 const {createNativeRenderedLanePager,handleRenderedLanePageRequest}=require('./renderedLanePaging');
 const shared=require('./vscodeReviewInputs');
 const {sortedDiffChanges,createDiffChangePager,handleDiffPageRequest,createDiffContextPager,handleContextPageRequest}=require('./diffChangePaging');
-const {openSourceSnapshot,snapshotInputs,verifySnapshots,dirtyInput,fileOverview,sourceDifference,selectInputs,selectConventionalPairs,MAX_HTML,hash,exact,err}=shared;
+const {openSourceSnapshot,snapshotInputs,verifySnapshots,dirtyInput,fileOverview,sourceDifference,selectInputs,selectConventionalPairs,confirmConventionalPairs,explorerSelection,localPath,MAX_HTML,hash,exact,err}=shared;
 const sides=['left','right'],labels={left:'Left / earlier',right:'Right / later'};
 const MAX_CHANGE=180,MAX_AMBIGUOUS=40,MAX_AMBIGUOUS_ITEMS=12,MAX_CONTEXT=180;
 const strongMethods=new Set(['identical-fragment','stable-id','exact-subtree-and-anchor','exact-content-and-anchor']);
@@ -236,4 +236,15 @@ async function openPairedVisualDiffReview(vscode,context){
         if(selected)return openDiffReviewPanel(vscode,context,selected.files,selected.input,'paired');
     }catch(e){vscode.window.showWarningMessage('Spectral Paired Diff: '+(e?.message??'Review could not be opened.'));}
 }
-module.exports={openVisualDiffReview,openPairedVisualDiffReview,openDiffReviewPanel,buildVisualDiff,contextDifferences,navigationOffset,resolveDiffNavigation};
+async function openExplorerPairedDiff(vscode,context,primary,selected){
+    try{
+        if(vscode.workspace.isTrusted===false)throw Error('Open a trusted local workspace to review saved pairs.');
+        const ordered=explorerSelection(primary,selected),files={};
+        for(const [i,side] of sides.entries()){
+            const source=ordered[i];files[side]={source,html:vscode.Uri.file(localPath(source)+'.html')};
+        }
+        const approved=await confirmConventionalPairs(vscode,files,sides,labels,{distinct:true});
+        if(approved)return openDiffReviewPanel(vscode,context,approved.files,approved.input,'paired');
+    }catch(e){vscode.window.showWarningMessage('Spectral Diff: '+(e?.message??'Selected pair comparison unavailable.'));}
+}
+module.exports={openExplorerPairedDiff,openVisualDiffReview,openPairedVisualDiffReview,openDiffReviewPanel,buildVisualDiff,contextDifferences,navigationOffset,resolveDiffNavigation};

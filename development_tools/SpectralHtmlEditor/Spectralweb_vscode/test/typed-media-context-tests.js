@@ -26,6 +26,17 @@ module.exports=test=>{
       if(kind==='png')assert.equal(require('../lib/reviewPngThumbnail').previewPngThumbnail(fragment,a).state,'raster');
     }
  });
+ test('visual review PNG and WAV capture evidence is bounded literal metadata, no raw payload or authority',()=>{
+    const {createFidelityReviewTree}=require('../lib/fidelityReviewTree'),s='x;';
+    const h=(t,f)=>'<html><body><div id="editor">'+f+'</div><script id="spectralweb-metadata" type="application/json">'+JSON.stringify({format:'spectralweb-vscode-html',version:1,plainText:t})+'</script></body></html>';
+    const im=capturedMediaMarkup(image.markup,declareMediaContext(hash(s),'image','png',image.markup)),au=capturedMediaMarkup(audio.markup,declareMediaContext(hash(s),'audio','wav',audio.markup));
+    const original=createFidelityReviewTree(s,h(s,s+im+au));assert.ok(original.verified);
+    const captures=original.records.map(r=>r.captureEvidence);assert.deepEqual(captures.map(c=>c.kind),['img','audio']);
+    for(const c of captures){assert.equal(c.canonicalPayload,'verified');assert.equal(c.sourceText,'matches-declaration');assert.equal(c.identityPayload,'matches-declaration');}
+    assert.doesNotMatch(JSON.stringify(captures),/base64|SHA|data:image|data:audio/);
+    const next='y;',changed=createFidelityReviewTree(next,h(next,next+im+au));assert.ok(changed.verified);
+    for(const r of changed.records){assert.equal(r.captureEvidence.sourceText,'differs-from-declaration');assert.equal(r.captureEvidence.identityPayload,'matches-declaration');}
+ });
  test('separate raster/audio review queue accounts every flag and rare payload drift; complete diff and disjoint merge retain exact captures',()=>{
     const {buildRasterAudioContextQueue}=require('../lib/noteContextReview'),{buildDiffAnnotationAudit}=require('../lib/diffAnnotationReviewAudit'),
       {reviewCombined}=require('../lib/semanticCombinedReview'),{buildAnnotationReviewAudit}=require('../lib/annotationReviewAudit');

@@ -143,6 +143,7 @@ if(!optionalOnly){
     run('Tk HLT visible-style Save and UTF-16-coordinate restore',jm,tcl,['test_sip_tk_style_save.tcl'],{SPECTRAL_TEST_HLT_COORDINATES:'utf16'},180000);
     run('Tk literal attachment UI callbacks (headless model)',jm,tcl,['test_tk_literal_callbacks.tcl']);
     run('Tk exact rich search formatting span (headless Text model)',jm,tcl,['test_tk_search_format_span.tcl']);
+    run('Tk bounded double-click whole-word highlighting (headless Text model)',jm,tcl,['test_tk_doubleclick_bulk.tcl']);
     run('Tk current document search arrow navigation (headless Text model)',jm,tcl,['test_tk_search_navigation.tcl']);
     run('Tk original document search result action guard (headless Text model)',jm,tcl,['test_tk_search_result_binding.tcl']);
     run('Tk actual local note revision guard (headless model)',jm,tcl,['test_tk_local_note_guard.tcl']);
@@ -165,7 +166,12 @@ if(!optionalOnly){
     run('HLT embedded merge preview lifecycle (headless Tk geometry model)',jm,tcl,['test_hltdiff_merge_dock.tcl']);
     run('HLT current diff orange outline (headless Tk geometry model)',jm,tcl,['test_hltdiff_current_outline.tcl']);
     run('HLT exact Find span and pane search history (headless Text model)',jm,tcl,['test_hltdiff_find.tcl']);
-    run('HLT exact rendered merge choice material location (headless model)',jm,tcl,['test_hltdiff_rendered_choice_location.tcl']);
+    // This suite deliberately repeats the uncached 128-hunk path twelve
+    // times and compares the 35k-token reference shape. On a throttled
+    // cloud runner the unchanged test passed all 1145 assertions in
+    // 179s after two observed 120s timeouts. Keep every assertion and
+    // a finite suite-specific ceiling; timings are informational.
+    run('HLT exact rendered merge choice material location (headless model)',jm,tcl,['test_hltdiff_rendered_choice_location.tcl'],{},360000);
     run('HLT passive reference semantic evidence and guarded review (headless model)',jm,tcl,['test_hltdiff_passive_reference_review.tcl']);
 } else skipMessages.push('SKIPPED core (explicit --optional-only)');
 if (flags.includes('--browser')) {
@@ -205,6 +211,8 @@ if (flags.includes('--tk')) {
         virtual?['-a',tcl,'test_tk_source_guard.tcl','--native']:['test_tk_source_guard.tcl','--native']);
     run('Native Tk exact rich search formatting span',jm,virtual?'xvfb-run':tcl,
         virtual?['-a',tcl,'test_tk_search_format_span.tcl','--native']:['test_tk_search_format_span.tcl','--native']);
+    run('Native Tk bounded double-click whole-word highlighting',jm,virtual?'xvfb-run':tcl,
+        virtual?['-a',tcl,'test_tk_doubleclick_bulk.tcl','--native']:['test_tk_doubleclick_bulk.tcl','--native']);
     run('Native Tk current document search arrow navigation',jm,virtual?'xvfb-run':tcl,
         virtual?['-a',tcl,'test_tk_search_navigation.tcl','--native']:['test_tk_search_navigation.tcl','--native']);
     run('Native Tk original document search result action guard',jm,virtual?'xvfb-run':tcl,

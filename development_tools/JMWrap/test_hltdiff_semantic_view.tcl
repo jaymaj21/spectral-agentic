@@ -14,7 +14,7 @@ proc loadActual {name {required 1}} {
     error "Incomplete $name"
 }
 foreach n {hlt:segment_plain hlt:segment_hlt hlt:placeholder hlt:to_plain_for_diff hlt:window_tokens_from_widget hlt:get_file_button_payload hlt:get_embedded_payload hlt:file_token_from_payload hlt:embedded_token_from_payload hlt:relativize_path hlt:save hlt:resetRenderedStyles hlt:materialTokens hlt:renderedSerialization hlt:nativeStyleSpec hlt:reconcileRenderedMetadata hlt:renderReviewAtom hlt:renderPassiveReference hlt:recoverReviewAtom hlt:restore hlt:validate_span_structure hlt:resolve_path hlt:insert_file_button hlt:insert_embedded_button hlt:insert_thumbnail_image hlt:insert_image_file hlt:read_utf8_file hlt:write_utf8_file hlt:revisionContext hlt:historicalPathTokens hlt:historicalReviewBlocked hlt:is_file hlt:file_line_count hlt:file_line_chunk hlt:extract_lines_from_stream hlt:text_lines_slice diff-size merge-is-hlt-mode merge-build-hlt-stream merge-write-file merge-rendered-live merge-rendered-can-replace merge-confirm-raw-replace merge-confirm-abandon merge-confirm-exit hlt:reviewPaths hlt:documentMetadata hlt:captureMetadata hlt:metadataReviewPlan hlt:metadataChanged hlt:metadataPending hlt:metadataStatus hlt:verifyMetadataEvidence hlt:metadataRequireResolution hlt:chosenMetadata hlt:attachMetadata hlt:stylePriorities hlt:effectiveActiveStyle hlt:mergeStyledMaterial hlt:wholeMaterial merge-select-document-metadata hlt:beginReview hlt:verifyReviewInputs hlt:reviewSnapshot hlt:readReviewInput hlt:reviewTempInput hlt:materializeReviewBytes hlt:verifyEffectiveInputs hlt:paddingCount hlt:paddingRanges hlt:plainSideProjection hlt:sealReview hlt:bindMergeTarget hlt:verifySideDrafts hlt:capturedReferenceDeps hlt:verifyMergePrecommit hlt:commitMerge hlt:sideData hlt:verifySidePrecommit hlt:commitSide save-panel hlt:previewRecoveryStream hlt:recoverMalformedList merge-rendered-refresh merge-sync-rendered-to-raw merge-sync-raw-to-rendered merge-raw-reset-history merge-refresh-hlt-text merge-select-version popup-merge do-new-diff} {loadActual $n}
-foreach n {hlt:atomToken hlt:atomOrigin hlt:referenceToken hlt:rebaseStream hlt:projectionIdentity hlt:insert_opaque_button hlt:show_opaque_popup hlt:decodeEmbedded hlt:insert_embedded_record hlt:rememberOriginal hlt:insert_image_record hlt:show_image_at hlt:tagOptions hlt:parseTagSpec hlt:configureTag hlt:tagSpecification hlt:validate_style_consistency hlt:heal_span_structure hlt:to_review_projection} {loadActual $n 0}
+foreach n {hlt:atomToken hlt:atomOrigin hlt:referenceToken hlt:rebaseStream hlt:projectionIdentity hlt:insert_opaque_button hlt:show_opaque_popup hlt:popupTextLimit hlt:literalPopupBytes hlt:show_file_popup hlt:show_embedded_popup hlt:decodeEmbedded hlt:insert_embedded_record hlt:rememberOriginal hlt:insert_image_record hlt:show_image_at hlt:tagOptions hlt:parseTagSpec hlt:configureTag hlt:tagSpecification hlt:validate_style_consistency hlt:heal_span_structure hlt:to_review_projection} {loadActual $n 0}
 proc beginTestReview {target} {
     set ::g(ancfileset) 0
     set ::g(mergefileset) 0
@@ -128,8 +128,6 @@ proc hlt:image_target_height {w} {return 30}
 proc hlt:image_thumbnail {img height} {image create photo -data [$img data -format png]}
 proc hlt:popup_text {title text} {set ::fixture::popup [list $title $text]}
 proc hlt:show_image_popup {img title} {set ::fixture::popup [list $img $title]}
-proc hlt:show_file_popup args {}
-proc hlt:show_embedded_popup args {}
 proc hltdiff_is_internal_tag {tag} {expr {[string first hlt_image_ $tag]==0 || [string first hltdiff_ $tag]==0}}
 proc lremove {listVar value} {
     upvar 1 $listVar values
@@ -903,4 +901,88 @@ try {
     .review tag delete unused
     check {[save-panel right] && [getBytes $finfo(pth,2)] eq [encoding convertto utf-8 [list DF {Courier 12} T Yside]]} {actual intentional native unused tag deletion persisted}
 } finally {file delete -force $renderMetaDir}
+# Actual button callbacks for a bounded, inert Unicode note preview.
+# Preserve both the native material token and the referenced disk bytes.
+set popupDir [file normalize [file join [pwd] "hlt-popup-fixture-[pid]-[clock clicks]"]]
+file mkdir $popupDir
+try {
+    set doc [file join $popupDir view.hlt]
+    set filename {note [error NOT_EVAL] with spaces.txt}
+    set filepath [file join $popupDir $filename]
+    set note "  \u09ac\u09be\u0982\u09b2\u09be \u03b1\r\n\t"
+    append note [encoding convertfrom utf-8 [binary decode hex f09fa689]] { [error NOT_EVAL] ; $x <script>} "\r\n  tail  "
+    set noteBytes [encoding convertto utf-8 $note]
+    set expectedNote [string map [list "\r\n" "\n" "\r" "\n"] $note]
+    writeBytes $filepath $noteBytes
+    set embedded [binary encode base64 $noteBytes]
+    set binaryPayload [binary decode hex 0001ff]
+    set fileAtom [list F bin [binary encode base64 $binaryPayload]]
+    set stream [list T before N $filename T middle EN $embedded T after EF $fileAtom]
+    set ::fixture::cells {}
+    hlt:restore .review $stream loadingFromFile $doc
+    set buttonIds {}
+    foreach cell $::fixture::cells {if {[lindex $cell 0] eq "window"} {lappend buttonIds [lindex $cell 1]}}
+    lassign $buttonIds external internal binaryButton
+    set before [hlt:segment_hlt .review 1.0 end-1c]
+    check {$before eq $stream && [llength $buttonIds]==3} {popup native raw material exact before any click}
+    $external invoke
+    check {[lindex $::fixture::popup 1] eq $expectedNote && [lindex $::fixture::popup 0] eq "N $filepath"} {actual local note popup displays literal Unicode including indents and line breaks}
+    $internal invoke
+    check {[lindex $::fixture::popup 1] eq $expectedNote && [lindex $::fixture::popup 0] eq {N embedded}} {actual embedded UTF8 note correctly decoded rather than byte mojibake}
+    $binaryButton invoke
+    check {[string match {*not supported UTF-8 text*3 bytes*Full original payload retained*} [lindex $::fixture::popup 1]]} {actual binary attachment gives truthful inert preview status}
+    check {[hlt:segment_hlt .review 1.0 end-1c] eq $before && [getBytes $filepath] eq $noteBytes} {actual popup never edits raw atoms or referenced file}
+    # Exact preview capacity and malformed/control bytes.
+    set cap [hlt:popupTextLimit]
+    check {$cap==262144 && [hlt:literalPopupBytes [string repeat a $cap]] eq [string repeat a $cap]} {exact byte cap accepts valid literal UTF8}
+    check {[string match {*exceeds*limit*} [hlt:literalPopupBytes [string repeat a [expr {$cap+1}]]]]} {embedded over limit refused with clear bound}
+    foreach malformed {c0af eda080 f4908080 00 1b 80 c2} {
+        check {[string match {*not supported UTF-8 text*} [hlt:literalPopupBytes [binary decode hex $malformed]]]} {malformed or nontext bytes never coerced}
+    }
+    check {[hlt:literalPopupBytes {}] eq {}} {valid empty note remains empty}
+    set huge [file join $popupDir huge.txt];writeBytes $huge [string repeat x [expr {$cap+1}]]
+    set bin [file join $popupDir bin.dat];writeBytes $bin $binaryPayload
+    set absent [file join $popupDir absent.txt]
+    rename ::spectral_tk_source_guard::rawSnapshot ::spectral_tk_source_guard::popupActualSnapshot
+    set ::popupReads 0
+    proc ::spectral_tk_source_guard::rawSnapshot {path missing limit} {
+        incr ::popupReads
+        return [::spectral_tk_source_guard::popupActualSnapshot $path $missing $limit]
+    }
+    try {
+        foreach rejected [list $absent $popupDir $huge {relative.txt} {//not-a-local-host/ignored} {\\server\share\note.txt}] {
+            hlt:show_file_popup N $rejected
+            check {[string match {*Text preview unavailable*Original reference retained*} [lindex $::fixture::popup 1]]} {ineligible reference produces bounded error}
+        }
+        hlt:show_file_popup N "[file join $popupDir [string repeat x 9000]]"
+        check {[string length [lindex $::fixture::popup 0]]<530 && [string match {*preview unavailable*} [lindex $::fixture::popup 1]]} {overlong hostile path and title bounded before disk read}
+        check {$::popupReads==0} {ineligible references are refused before snapshot read}
+        if {$::tcl_platform(platform) eq "unix"} {
+            set link [file join $popupDir link.txt]
+            if {![catch {file link -symbolic $link $filepath}]} {
+                hlt:show_file_popup N $link
+                check {$::popupReads==0 && [string match {*not a regular file*} [lindex $::fixture::popup 1]]} {symlink refused before content read}
+            }
+            if {[auto_execok mkfifo] ne ""} {
+                set fifo [file join $popupDir pipe]
+                exec {*}[auto_execok mkfifo] $fifo
+                hlt:show_file_popup N $fifo
+                check {$::popupReads==0 && [string match {*not a regular file*} [lindex $::fixture::popup 1]]} {FIFO refused without opening or blocking}
+            }
+        }
+        hlt:show_file_popup F $bin
+        check {$::popupReads==1 && [string match {*not supported UTF-8 text*Original reference retained; file not embedded or copied*} [lindex $::fixture::popup 1]]} {binary regular file read within byte budget then refused as text; no claim payload copied}
+        rename ::spectral_tk_source_guard::rawSnapshot {}
+        proc ::spectral_tk_source_guard::rawSnapshot args {error {simulated input drift}}
+        hlt:show_file_popup N $filepath
+        check {[string match {*could not be read consistently*Original reference retained*} [lindex $::fixture::popup 1]]} {late snapshot failure gives truthful popup without data loss}
+    } finally {
+        rename ::spectral_tk_source_guard::rawSnapshot {}
+        rename ::spectral_tk_source_guard::popupActualSnapshot ::spectral_tk_source_guard::rawSnapshot
+    }
+    set prior $::fixture::popup
+    hlt:show_embedded_popup missingWidget N
+    check {$::fixture::popup eq $prior} {stale embedded callback cannot show another payload}
+    check {[hlt:segment_hlt .review 1.0 end-1c] eq $before && [getBytes $filepath] eq $noteBytes} {all unexpected popup outcomes leave original source evidence intact}
+} finally {file delete -force $popupDir}
 puts "HLT diff review guard and semantic projection: $checks assertions."

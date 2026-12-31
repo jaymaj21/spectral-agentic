@@ -60,6 +60,68 @@ async function fixture(fn){
     finally{for(const p of panels)p.dispose();await fsp.rm(dir,{recursive:true,force:true});}
 }
 module.exports=test=>{
+    test('Explorer paired source comparison uses right-clicked primary as left, zero pickers, exact modal and rendered review',()=>fixture(async f=>{
+        const command=f.commands.get('spectralweb.openExplorerPairedDiff');
+        const pkg=require('../package.json');
+        for(const id of ['spectralweb.openExplorerPairedDiff','spectralweb.openExplorerStandaloneDiff']){
+            assert.ok(pkg.activationEvents.includes('onCommand:'+id));
+            assert.ok(pkg.contributes.commands.some(c=>c.command===id));
+            assert.ok(pkg.contributes.menus['explorer/context'].some(c=>c.command===id&&c.when.includes('!explorerResourceIsFolder')));
+        }
+        await command(f.files.right.source,[f.files.left.source,f.files.right.source]);
+        assert.equal(f.dialogs.length,0);assert.equal(f.modals.length,1);assert.equal(f.panels.length,1);
+        const detail=f.modals[0].options.detail;
+        assert.ok(detail.indexOf(JSON.stringify(f.files.right.source.fsPath))<detail.indexOf(JSON.stringify(f.files.left.source.fsPath)));
+        for(const side of ['left','right'])for(const kind of ['source','html'])assert.ok(detail.includes(sha(fs.readFileSync(f.files[side][kind].fsPath)).slice(0,12)));
+        const data=unpack(f.panels[0].webview.html).data;
+        assert.equal(data.branches.left.sourcePreview,f.source.right);assert.equal(data.branches.right.sourcePreview,f.source.left);
+        assert.equal(data.branches.left.richItems[0].notePreview,'right explanation');assert.equal(f.warnings.length,0);f.unchanged();
+    }));
+    test('Explorer standalone HTML comparison has zero pickers, explicit logical-source scope and preserves rendered order',()=>fixture(async f=>{
+        await f.commands.get('spectralweb.openExplorerStandaloneDiff')(f.files.right.html,[f.files.left.html,f.files.right.html]);
+        assert.equal(f.dialogs.length,0);assert.equal(f.modals.length,1);assert.equal(f.panels.length,1);
+        assert.match(f.modals[0].options.detail,/no independent source files are assumed or written/);
+        assert.ok(f.modals[0].options.detail.indexOf(JSON.stringify(f.files.right.html.fsPath))<f.modals[0].options.detail.indexOf(JSON.stringify(f.files.left.html.fsPath)));
+        const page=f.panels[0].webview.html;
+        const data=JSON.parse(/id="fidelity-data">([\s\S]*?)<\/script>/.exec(page)[1]);
+        assert.equal(data.verifiedCorrespondence,true);assert.equal(data.left.sourceAuthority,'derived-logical-text');
+        assert.equal(data.left.tree[0].text,f.source.right);assert.equal(data.right.tree[0].text,f.source.left);
+        assert.equal(f.warnings.length,0);f.unchanged();
+    }));
+    test('Explorer comparison refuses missing primary, malformed selection, nonlocal URI, directory and dirty source before modal',()=>fixture(async f=>{
+        const a=f.files.left.source,b=f.files.right.source,c=f.files.base.source;
+        const command=f.commands.get('spectralweb.openExplorerPairedDiff');
+        for(const [primary,selection] of [[a,undefined],[a,[a]],[a,[a,b,c]],[c,[a,b]],[a,[a,a]],[a,[a,{scheme:'vscode-remote',authority:'remote',fsPath:b.fsPath}]],[a,[a,f.uri(f.dir)]]]){
+            await command(primary,selection);
+            assert.equal(f.panels.length,0);assert.equal(f.modals.length,0);assert.equal(f.dialogs.length,0);
+        }
+        f.textDocuments.push({uri:b,isDirty:true});await command(a,[a,b]);assert.match(f.warnings.at(-1),/unsaved changes/);
+        f.textDocuments.length=0;f.trust(false);await command(a,[a,b]);assert.match(f.warnings.at(-1),/trusted local workspace/);
+        assert.equal(f.panels.length,0);assert.equal(f.modals.length,0);f.unchanged();
+    }));
+    test('Explorer comparison refuses physical aliases and mixed file roles before confirmation',()=>fixture(async f=>{
+        const src=f.files.left.source,h=f.files.left.html;
+        const paired=f.commands.get('spectralweb.openExplorerPairedDiff'),standalone=f.commands.get('spectralweb.openExplorerStandaloneDiff');
+        await standalone(h,[h,src]);assert.match(f.warnings.at(-1),/two saved .html or .htm/);
+        if(process.platform!=='win32'){
+            const alias=f.uri(path.join(f.dir,'alias.js'));
+            fs.linkSync(src.fsPath,alias.fsPath);fs.linkSync(h.fsPath,alias.fsPath+'.html');
+            await paired(src,[src,alias]);assert.match(f.warnings.at(-1),/physical file aliases/);
+            const htmlAlias=f.uri(alias.fsPath+'.html');await standalone(h,[h,htmlAlias]);assert.match(f.warnings.at(-1),/physical file aliases/);
+        }
+        assert.equal(f.panels.length,0);assert.equal(f.modals.length,0);assert.equal(f.dialogs.length,0);f.unchanged();
+    }));
+    test('Explorer comparison decline and post-confirmation drift never reopen newer originals',()=>fixture(async f=>{
+        const a=f.files.left.source,b=f.files.right.source,h=f.files.left.html,i=f.files.right.html;
+        const paired=f.commands.get('spectralweb.openExplorerPairedDiff'),standalone=f.commands.get('spectralweb.openExplorerStandaloneDiff');
+        f.approve(false);await paired(a,[a,b]);await standalone(h,[h,i]);
+        assert.equal(f.panels.length,0);assert.equal(f.modals.length,2);assert.equal(f.warnings.length,0);f.unchanged();
+        f.approve(true);f.onConfirm(()=>fs.appendFileSync(b.fsPath,'changed'));
+        await paired(a,[a,b]);assert.equal(f.panels.length,0);assert.match(f.warnings.at(-1),/changed during confirmation/);
+        f.onConfirm(()=>fs.appendFileSync(i.fsPath,'changed'));await standalone(h,[h,i]);
+        assert.equal(f.panels.length,0);assert.match(f.warnings.at(-1),/changed/);assert.equal(f.dialogs.length,0);
+        assert.deepEqual(fs.readFileSync(a.fsPath),f.original[2]);assert.deepEqual(fs.readFileSync(h.fsPath),f.original[3]);
+    }));
     test('actual paired diff command uses two source pickers and native confirmation bound to exact conventional companion snapshots',()=>fixture(async f=>{
         const p=await f.open();
         assert.equal(f.dialogs.length,2);assert.ok(f.dialogs.every(d=>d.canSelectFiles&&!d.canSelectFolders&&!d.canSelectMany&&d.openLabel==='Select source'));

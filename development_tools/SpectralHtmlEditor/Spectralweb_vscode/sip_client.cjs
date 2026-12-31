@@ -4,7 +4,7 @@
 // selection, credential argument, legacy wire fallback or automatic retry.
 const fs=require('node:fs');
 const net=require('node:net');
-const {createHash}=require('node:crypto');
+const {createHash,randomBytes}=require('node:crypto');
 const {MAX_FRAME_BYTES,readJson,parseRequest,isResponse,canonical}=require('./lib/sipProtocol');
 const DEFAULT_TIMEOUT_MS=30000;
 class ClientError extends Error {
@@ -18,19 +18,22 @@ function usage(){
     return [
         'SIP/1 structured command client (loopback only).',
         'Usage: node sip_client.cjs <port> --json <request.json|-> [--timeout-ms N]',
+        '       node sip_client.cjs --check-json <request.json|->',
         '       node sip_client.cjs --help',
         'One UTF-8 JSON object, no token field; "-" means stdin.',
-        'Set SPECTRAL_SESSION_TOKEN through a trusted local environment.',
-        'Exit 0 matching success; 2 matching protocol error;',
+        'Set SPECTRAL_SESSION_TOKEN through a trusted local environment for live sends.',
+        'Check-only: local template parser; no port, session token, connection or live document/authorization check.',
+        'Exit 0 matching success (or local check-only success); 2 matching protocol error;',
         '     3 input/connection failure before send; 4 uncertain after send.',
         'No retry, executable commands or legacy fallback.'
     ].join('\n');
 }
 function parseArgs(argv){
     if(argv.length===1&&['-h','--help'].includes(argv[0]))return {help:true};
+    if(argv.length===2&&argv[0]==='--check-json'&&argv[1])return {checkOnly:true,input:argv[1]};
     if(![3,5].includes(argv.length)||argv[1]!=='--json'||!argv[2]||
        (argv.length===5&&argv[3]!=='--timeout-ms'))
-        throw local('Expected port --json <file|-> [--timeout-ms N].');
+        throw local('Expected port --json <file|-> [--timeout-ms N], or --check-json <file|->.');
     if(!/^[1-9][0-9]{0,4}(?![\s\S])/.test(argv[0])||Number(argv[0])>65535)
         throw local('Port must be a decimal integer from 1 to 65535.');
     if(argv.length===5&&(!/^[1-9][0-9]{0,4}(?![\s\S])/.test(argv[4])||Number(argv[4])<100||Number(argv[4])>60000))
@@ -202,6 +205,14 @@ async function main(argv=process.argv.slice(2),env=process.env,io={stdin:process
     try{
         const options=parseArgs(argv);
         if(options.help){await writeText(io.stdout,usage()+'\n');return 0;}
+        if(options.checkOnly){
+            // Use the SAME schema and canonical wire-size validator as a
+            // live send. A fresh synthetic token is never returned or sent;
+            // the actual session secret and transport are not accessed.
+            prepareRequest(await readTemplate(options.input,io.stdin),randomBytes(32).toString('base64url'));
+            await writeText(io.stdout,JSON.stringify({ok:true,mode:'offline-template-check',sent:false,authorizationChecked:false,documentChecked:false})+'\n');
+            return 0;
+        }
         // Check the secret before reading anything or opening a socket.
         const token=env.SPECTRAL_SESSION_TOKEN;
         if(!validToken(token))throw local('A valid local SPECTRAL_SESSION_TOKEN is required.');

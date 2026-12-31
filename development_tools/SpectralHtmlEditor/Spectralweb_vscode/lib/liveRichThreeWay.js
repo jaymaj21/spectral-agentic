@@ -4,7 +4,7 @@
 // This module is a read-only review planner; it has no VS Code, network,
 // script evaluation, source/companion publication or SIP capabilities.
 const {createHash}=require('node:crypto');
-const {editHunks,projectSource,reconcileSourceEdit,projectionOrigins}=require('./sourceProjection');
+const {editHunks,projectSource,reconcileSourceEdit,compactProjectionOrigins}=require('./sourceProjection');
 const {sourceGroups,choicesFor}=require('./semanticMergeReview');
 const {reconcileRichLayer,reconcileNativeLineOrigins}=require('./reconcileRichLayer');
 const {mapRange,mapGap}=require('./nativeEditOrigins');
@@ -178,11 +178,17 @@ function verifyLiveNativeLineMarkup(oldSource,oldFragment,newSource,newFragment,
     if(inventories[0].length!==inventories[1].length||inventories[0].length*plan.evidence.runs.length>2000000)
         throw Error('Native line identity inventory changed or exceeded budget.');
     const rawBoundary=(range)=>Array.isArray(range)&&range.length===2&&range[0]===range[1]&&Number.isSafeInteger(range[0])?range[0]:null;
-    const newOrigins=projectionOrigins(newSource),projectionAt=new Map();
-    for(let i=0;i<=newOrigins.length;i++){
-        const a=i?newOrigins[i-1].end:0,b=i<newOrigins.length?newOrigins[i].start:newSource.length;
-        if(a===b)projectionAt.set(a,i);
-    }
+    // The former per-character object map and raw->projected Map were
+    // expensive for 1–2 MiB source. Exact checked monotone typed origins
+    // give the same unique boundary proof, queried only at atom endpoints.
+    const newOrigins=compactProjectionOrigins(newSource,parsed[1].projection);
+    const projectionAt=raw=>{
+        if(!Number.isSafeInteger(raw)||raw<0||raw>newSource.length)return null;
+        let lo=0,hi=newOrigins.length;
+        while(lo<hi){const m=(lo+hi)>>>1;if(newOrigins.starts[m]<raw)lo=m+1;else hi=m;}
+        const a=lo?newOrigins.ends[lo-1]:0,b=lo<newOrigins.length?newOrigins.starts[lo]:newSource.length;
+        return a===raw&&b===raw?lo:null;
+    };
     // The observed candidate must retain the entire raw atom and its
     // original parent. Unique projected/raw boundaries are verified
     // independently; hidden formatting gaps and touched zero-width
@@ -206,9 +212,10 @@ function verifyLiveNativeLineMarkup(oldSource,oldFragment,newSource,newFragment,
             const moved=mapRange(plan.evidence,start,end);
             expectedStart=moved?.start??null;expectedEnd=moved?.end??null;
         }
-        if(expectedStart===null||expectedEnd===null||!projectionAt.has(expectedStart)||!projectionAt.has(expectedEnd))
+        const ps=projectionAt(expectedStart),pe=projectionAt(expectedEnd);
+        if(ps===null||pe===null)
             throw Error('Native line annotation identity or context boundary changed; review required.');
-        const k=token(a,expectedStart,expectedEnd,projectionAt.get(expectedStart),projectionAt.get(expectedEnd));
+        const k=token(a,expectedStart,expectedEnd,ps,pe);
         const statuses=observed.get(k)||[],old=localStatus(a);
         const matching=statuses.findIndex(now=>old.every((value,i)=>value!=='matches-declaration'||now[i]===value));
         if(matching<0)throw Error('Native line identity moved, changed, or lost its verified local context.');
@@ -218,9 +225,14 @@ function verifyLiveNativeLineMarkup(oldSource,oldFragment,newSource,newFragment,
     return inventories[0].length;
 }
 function reconcileLiveSourcePreview(fragment,oldSource,newSource,eol,appendProof=false,nativePlan=null){
-    const original=reconcileRichLayer(fragment,oldSource,newSource);
+    // A successful exact native line proof never consumes the ordinary
+    // textual candidate. Defer that expensive whole-document fallback until
+    // the native path actually needs it. The append route retains its
+    // previous ordinary-first policy.
+    let original;
+    const ordinary=()=>original??=reconcileRichLayer(fragment,oldSource,newSource);
     const clean=r=>r.html!==null&&r.unresolved===0&&!(r.conflicts||[]).some(c=>c.status==='retained-needs-review');
-    if(!clean(original)&&appendProof){
+    if(appendProof&&!clean(ordinary())){
         try{
             const candidate=reconcileRichLayer(fragment,oldSource,newSource,0,true);
             if(clean(candidate)){
@@ -258,7 +270,7 @@ function reconcileLiveSourcePreview(fragment,oldSource,newSource,eol,appendProof
                 // guess bypass a changed identity or declared neighborhood.
                 if(error.code==='NATIVE_SPLICE_REVIEW_REQUIRED')
                     return {html:null,retained:0,unresolved:1,conflicts:[],reason:error.message};
-                if(clean(original)){
+                if(clean(ordinary())){
                     try{
                         verifySplice(oldSource,fragment,newSource,original.html,nativePlan.evidence);
                         return {...original,verifiedNativeSplice:true};
@@ -269,6 +281,7 @@ function reconcileLiveSourcePreview(fragment,oldSource,newSource,eol,appendProof
             }
         }
     }
+    ordinary();
     if(original.html!==null||original.reason!=='saved HTML projection does not match companion source')return original;
     try{
         const before=projectSource(oldSource),after=projectSource(newSource);

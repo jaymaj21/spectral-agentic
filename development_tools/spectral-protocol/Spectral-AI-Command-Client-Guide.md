@@ -72,6 +72,34 @@ no automatic retry. The **experimental Tcl/Tk editor listener** is now a default
 Do not use legacy `cmd_client.tcl` -c/-f modes for SIP requests.
 Use the installed dedicated client, not an arbitrary duplicate.
 
+### Check a template offline, before touching the listener
+
+Use the dedicated clients to check the token-free request file locally:
+
+```text
+node sip_client.cjs --check-json request.json
+node sip_client.cjs --check-json -
+tclsh sip_client.tcl --check-json request.json
+tclsh sip_client.tcl --check-json -
+```
+
+The dash reads a single request object from standard input. This is
+the same bounded strict UTF-8, JSON, request-shape and wire-size
+validation used before live sending (plus Tcl's implemented local
+subset and its fixed digest helper for source proposals). It uses a
+synthetic placeholder internally; **no port or session token is needed,
+the client does not read the actual session credential, and no socket
+opens**. It does not send or apply a request. Success is a fixed,
+payload-free local status: `{"ok":true,"mode":"offline-template-check","sent":false,"authorizationChecked":false,"documentChecked":false}`
+and exit 0. A locally invalid request exits 3 with a bounded error.
+Do not confuse this result with a correlated SIP/1 server receipt.
+It does not validate the actual editor identity, source revision,
+granted capability, index/anchor existence, media content policy or
+that the credential is absent from arbitrary request text. Continue
+to omit credentials everywhere in the template. Actual authorization
+must come from the human and live hello/receipt; don't retry or send
+a validated request automatically.
+
 **Local operator setup:** open a named local rich editor in VS Code and
 choose **Spectral Web: Start SIP Note Session** in the Command Palette.
 The default command grants note insertion only. If persistence is

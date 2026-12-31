@@ -12,7 +12,7 @@ const {prepareMediaItem,LARGER_STAGED_WAV}=require('./sipInlineMedia');
 const {prepareStyledText}=require('./sipStyledText');
 const {previewStaticRichBatch}=require('./sipStaticSvgPreview');
 const {createSourceAnchorPlanner}=require('./sipSourceAnchors');
-const {createEditorBoundaryIndex}=require('./semanticRichDiff');
+const {createEditorBoundaryIndex,catalogReusableReferences}=require('./semanticRichDiff');
 const {planPassiveLinks,verifyPassiveLinkReceipt}=require('./sipLinkTransaction');
 // Only host-computed serializable anchors reach the webview. All offsets
 // belong to the same immutable, freshly authenticated snapshot.
@@ -150,6 +150,16 @@ function createSipEditorAdapter({document,identity,name,bridge,enqueueEdit,getHo
     return {
         getState({signal}){return enqueueEdit(async()=>{
             prior=await snapshot(signal);return prior.state;
+        });},
+        // Local native picker only. Existing SIP wire operations never
+        // enumerate or retrieve authored reference data.
+        getReusablePassiveReferences({signal}){return enqueueEdit(async()=>{
+            const observed=await snapshot(signal);
+            const catalog=catalogReusableReferences(observed.s.editorHtml,observed.s.plainText);
+            confirm(observed.h,observed.s);
+            if(signal?.aborted)throw Error('Local reference picker stopped.');
+            prior=observed;
+            return {revision:observed.state.revision,...catalog};
         });},
         ...(typeof saveBoundDocument==='function'?{
             saveCurrent({expectedRevision,signal}){return enqueueEdit(async()=>{

@@ -8,10 +8,10 @@ const cli=path.join(__dirname,'sip_client.tcl');
 const hello={v:1,id:'hello',op:'hello'},json=o=>Buffer.from(JSON.stringify(o),'utf8'),frame=o=>Buffer.concat([json(o),Buffer.from([0])]);
 const token=()=>randomBytes(32).toString('base64url');
 let checks=0;
-function run(args,t,input,cwd=__dirname){
+function run(args,t,input,cwd=__dirname,script=cli){
     return new Promise((resolve,reject)=>{
         const env={...process.env};delete env.SPECTRAL_SESSION_TOKEN;if(t!==undefined)env.SPECTRAL_SESSION_TOKEN=t;
-        const p=spawn(process.env.TCLSH||'tclsh',[cli,...args],{env,cwd,windowsHide:true});
+        const p=spawn(process.env.TCLSH||'tclsh',[script,...args],{env,cwd,windowsHide:true});
         let stdout='',stderr='';const timeout=setTimeout(()=>{p.kill();reject(Error('Tcl client hung'));},10000);
         p.stdout.setEncoding('utf8');p.stderr.setEncoding('utf8');p.stdout.on('data',c=>stdout+=c);p.stderr.on('data',c=>stderr+=c);
         p.stdin.on('error',()=>{});p.stdin.end(input);
@@ -40,6 +40,37 @@ function request(doc,rev,id='batch'){
 }
 async function main(){
     const dir=await fs.mkdtemp(path.join(os.tmpdir(),'spectral-tcl-sip-'));
+    // Actual offline CLI contract: same parser/support checks without any
+    // port or credential. The exact fixed status is deliberately not a SIP
+    // response (no doc/revision/grant and no claim of a live insertion).
+    const offlineArgs=['--check-json','-'],offlineExpected={ok:true,mode:'offline-template-check',sent:false,authorizationChecked:false,documentChecked:false},fake=token();
+    const offlineTemplate=request('d','r0'),offlineFile=path.join(dir,'check request.json');
+    await fs.writeFile(offlineFile,json(offlineTemplate));
+    try{
+        for(const [args,secret,input] of [[offlineArgs,undefined,json(hello)],[offlineArgs,'not-a-session-token',json(offlineTemplate)],[['--check-json',offlineFile],fake,undefined],
+            [offlineArgs,undefined,json({v:1,id:'s',op:'save',doc:'d',baseRevision:'r0'})]]){
+            assert.deepEqual(verify(await run(args,secret,input),secret,0),offlineExpected);
+        }
+        const examples=require(path.join(web,'test/fixtures/sip-v1.examples.json')),proposal={...examples.find(e=>e.request.op==='source.propose').request};delete proposal.token;
+        assert.deepEqual(verify(await run(offlineArgs,undefined,json(proposal)),undefined,0),offlineExpected);
+        assert.deepEqual(await fs.readFile(offlineFile),json(offlineTemplate));
+        // Load the actual client, then make any actual credential read or
+        // socket opening fail. Offline main must still work.
+        const wrapper=path.join(dir,'offline guard.tcl');
+        await fs.writeFile(wrapper,`source [lindex $argv 0]
+proc rejectCredentialRead args {error {unexpected session credential read}}
+trace add variable ::env(SPECTRAL_SESSION_TOKEN) read rejectCredentialRead
+rename socket originalSocket
+proc socket args {error {unexpected socket invocation}}
+exit [::spectral_sip_client::main [list --check-json [lindex $argv 1]]]
+`);
+        assert.deepEqual(verify(await run([cli,offlineFile],fake,undefined,dir,wrapper),fake,0),offlineExpected);
+        for(const input of [json({...hello,token:fake}),json({...hello,op:'eval'}),json({...hello,port:123}),Buffer.from([0xc0,0xaf]),Buffer.from('{"v":1,"id":"x","id":"y","op":"hello"}'),Buffer.alloc(1048577,32),
+            json({v:1,id:'inspect',op:'inspect',doc:'d',view:'source'}),json({...offlineTemplate,items:[{target:{kind:'editor-edge',at:'end'},payload:{kind:'rich-html',html:'x'}}]})]){
+            verify(await run(offlineArgs,fake,input),fake,3);
+        }
+        for(const args of [['--check-json'],['--check-json','-','--timeout-ms','100'],['123','--check-json','-']])verify(await run(args,fake,json(hello)),fake,3);
+    }catch(e){await fs.rm(dir,{recursive:true,force:true});throw e;}
     let notes=[],revision='r0',saves=0;
     const source='\tconst owl = "🦉";\r\n',sourceHash=createHash('sha256').update(source).digest('hex');
     const adapter={getState:()=>({documentIdentity:'bound',revision,sourceHash,name:'fixture🦉.js'}),

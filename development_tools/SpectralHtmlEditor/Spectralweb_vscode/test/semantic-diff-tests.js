@@ -17,6 +17,31 @@ function layer(source,markup,extra=''){
 const note=(text,id='')=>'<button class="note-button"'+(id?' id="'+id+'"':'')+' data-message="'+Buffer.from(text).toString('base64')+'">N</button>';
 const svg=(id,width)=>'<svg id="'+id+'" width="'+width+'"><text>diagram</text></svg>';
 module.exports=function(test){
+
+    test('exact repeated formatting tag evidence does not alias summaries, subtree, context or source identity, including cache bounds',()=>{
+        const a='<span class="foo bar" style="color:red">',b='<span style="color:red" class="bar foo">',close='</span>';
+        const source='first\nsecond\nthird\nfourth';
+        const html=layer(source,a+'first'+close+'<br>'+a+'second'+close+'<br>'+b+'third'+close+'<br>'+a+'fourth'+close);
+        const inv=inspectEditorHtml(html,{sourceText:source,sourceByteHash:hash(source)});
+        assert.ok(inv.projectionVerified);assert.equal(inv.inventory.length,4);
+        const [one,two,three,four]=inv.inventory;
+        const expected=hash(JSON.stringify(['span',[['class','bar foo'],['style','color:red']]]));
+        for(const r of inv.inventory)assert.equal(r.semanticHash,expected);
+        assert.equal(one.rawHash,hash(a+close));assert.equal(two.rawHash,one.rawHash);assert.equal(four.rawHash,one.rawHash);assert.equal(three.rawHash,hash(b+close));assert.notEqual(three.rawHash,one.rawHash);
+        assert.equal(one.subtreeHash,hash(a+'first'+close));assert.equal(two.subtreeHash,hash(a+'second'+close));assert.notEqual(one.subtreeHash,two.subtreeHash);
+        assert.notEqual(one.anchor.key,two.anchor.key);assert.notEqual(one.anchor.contextKey,two.anchor.contextKey);assert.equal(two.anchor.line,2);
+        assert.notEqual(one.attributeSummary,two.attributeSummary);assert.notEqual(one.attributeSummary[0],two.attributeSummary[0]);
+        const saved=two.attributeSummary[0].hash;one.attributeSummary[0].hash='altered';assert.equal(two.attributeSummary[0].hash,saved);
+        // Exceed memo-entry bound; evidence for the cold tail and first
+        // repeated spelling remains exact, not an approximate signature.
+        const rows=Array.from({length:1050},(_,i)=>'v'+i),opens=rows.map((_,i)=>'<span style="color:#'+i.toString(16).padStart(6,'0')+'">');
+        const bigSource=rows.join('\n')+'\nlast',big=inspectEditorHtml(layer(bigSource,rows.map((r,i)=>opens[i]+r+close).join('<br>')+'<br>'+opens[0]+'last'+close),{sourceText:bigSource,sourceByteHash:hash(bigSource)});
+        assert.ok(big.projectionVerified);assert.equal(big.inventory.length,1051);
+        for(const i of [0,1023,1024,1049]){const r=big.inventory[i];assert.equal(r.rawHash,hash(opens[i]+close));assert.equal(r.subtreeHash,hash(opens[i]+rows[i]+close));assert.equal(r.anchor.line,i+1);}
+        assert.equal(big.inventory.at(-1).rawHash,big.inventory[0].rawHash);assert.notEqual(big.inventory.at(-1).subtreeHash,big.inventory[0].subtreeHash);
+        const again=inspectEditorHtml(layer('new',a+'new'+close),{sourceText:'new',sourceByteHash:hash('new')});
+        assert.equal(again.inventory[0].semanticHash,expected);assert.equal(again.inventory[0].subtreeHash,hash(a+'new'+close));assert.equal(again.inventory[0].attributeSummary[0].hash,saved);
+    });
     test('semantic diff separates note/style/media changes from identical declared source',()=>{
         const old='let n = 1;';
         const L=layer(old,'let <b id="marked" style="color:red">n</b> = 1;'+note('old','n1')+svg('chart',100));
@@ -243,6 +268,64 @@ module.exports=function(test){
         assert.deepEqual(a.sourceByteStartRange,[5,5]); // four UTF-8 bytes for emoji plus x
         assert.deepEqual(a.sourceStartLocation,{line:1,column:2}); // Unicode scalar column
         assert.equal(a.sourceMappingUnique,true);
+    });
+
+    test('direct UTF-8 byte/line coordinate scan exactly matches Node scalar encoding, including malformed surrogate evidence',()=>{
+        const {sourceCoordinateMap}=require('../lib/semanticRichDiff');
+        let seed=0x983f42;const rand=n=>(seed=(Math.imul(seed,1664525)+1013904223)>>>0)%n;
+        const tokens=['a','\0','\r','\n','\r\n','\t','\u007f','\u0080','\u07ff','\u0800','λ','\u2028','\ufeff','\uffff','😀','🦉','\ud800','\udbff','\udc00','\udfff'];
+        for(let trial=0;trial<4096;trial++){
+            const source=Array.from({length:rand(100)},()=>tokens[rand(tokens.length)]).join('');
+            const bytes=new Int32Array(source.length+1).fill(-1);bytes[0]=0;let n=0,at=0;
+            for(const char of source){at+=Buffer.byteLength(char,'utf8');n+=char.length;bytes[n]=at;}
+            const starts=[0];for(const m of source.matchAll(/\r\n|\r|\n/g))starts.push(m.index+m[0].length);
+            const coords=sourceCoordinateMap(source);
+            assert.deepEqual(coords.starts,starts);
+            assert.deepEqual(coords.bytes,bytes);
+            assert.equal(coords.bytes.at(-1),Buffer.byteLength(source,'utf8'));
+        }
+    });
+
+    test('compact inventory origin boundaries equal independent object map for mixed hidden whitespace, Unicode and CRLF',()=>{
+        const {projectionOrigins}=require('../lib/sourceProjection');
+        const tokens=['  ','λ','😀','x','\t','\n','\n','\u200d','\u00a0','<','&','\u3000','tail'];
+        let seed=0x124c,rand=n=>(seed=(Math.imul(seed,1664525)+1013904223)>>>0)%n;
+        const escape=t=>t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+        for(let trial=0;trial<96;trial++){
+            const pieces=Array.from({length:12+rand(32)},()=>tokens[rand(tokens.length)]),raw=pieces.join(''),source=raw.replace(/\n/g,'\r\n');
+            let rawAt=0,markup='',cuts=[];
+            for(const [i,piece] of pieces.entries()){
+                cuts.push(rawAt);markup+=note('literal','cut'+i)+escape(piece);rawAt+=piece.length;
+            }
+            const r=inspectEditorHtml('',{sourceText:source,sourceByteHash:hash(source),reviewFragment:markup});
+            assert.equal(r.projectionVerified,true,r.warnings.join(';'));
+            const po=projectionOrigins(raw),so=projectionOrigins(source);
+            for(const [i,at] of cuts.entries()){
+                const anchor=r.inventory.find(x=>x.id==='cut'+i).anchor;
+                let pos=po.findIndex(o=>o.start>=at);if(pos<0)pos=po.length;
+                const range=[pos?so[pos-1].end:0,pos<so.length?so[pos].start:source.length];
+                const bytes=range.map(k=>k>0&&k<source.length&&/[\ud800-\udbff]/.test(source[k-1])&&/[\udc00-\udfff]/.test(source[k])?null:Buffer.byteLength(source.slice(0,k)));
+                assert.equal(anchor.projectionStart,pos);
+                assert.equal(anchor.projectionEnd,pos);
+                assert.deepEqual(anchor.sourceStartRange,range);
+                assert.deepEqual(anchor.sourceEndRange,range);
+                assert.deepEqual(anchor.sourceByteStartRange,bytes);
+                assert.deepEqual(anchor.sourceByteEndRange,bytes);
+            }
+        }
+    });
+
+    test('compact inventory supports megabyte source with deterministic distributed rich annotations',()=>{
+        const line='\tλ😀 code <&>  \r\n',count=66000,source=line.repeat(count);
+        const esc='\tλ😀 code &lt;&amp;&gt;  <br>';
+        let fragment='';for(let i=0;i<count;i++)fragment+=esc+(i%4096===0?note('literal','large'+i):'');
+        const r=inspectEditorHtml('',{sourceText:source,sourceByteHash:hash(source),reviewFragment:fragment});
+        assert.equal(r.projectionVerified,true,r.warnings.join(';'));
+        assert.equal(r.inventory.length,Math.ceil(count/4096));
+        assert.equal(r.inventory[0].anchor.line,2);
+        assert.equal(r.inventory.at(-1).id,'large65536');
+        assert.equal(r.inventory.at(-1).anchor.line,65538);
+        assert.equal(r.sourceHash,hash(source));
     });
 
     test('untrusted editor scripts are never evaluated and malformed tags fail closed',async()=>{

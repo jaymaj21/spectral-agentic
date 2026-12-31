@@ -1,7 +1,8 @@
 'use strict';
 
-// Current note inspection uses exactly two explicitly selected saved local
-// files. All authority lives in the host, never paths or offsets from the UI.
+// Current explanation inspection uses explicitly picked saved files, or a
+// separately confirmed conventional active-document pair. All authority
+// lives in the host, never paths or offsets from the UI.
 const fs=require('node:fs'),path=require('node:path'),{randomBytes}=require('node:crypto');
 const {buildSingleNoteContextAudit,noteContextAuditView,buildSingleExplanationContextAudit,explanationContextAuditView}=require('./singleNoteContextAudit');
 const {renderSingleNoteContextHtml,renderSingleExplanationContextHtml}=require('./singleNoteContextPage');
@@ -24,13 +25,15 @@ function navigationOffset(view,target,sourceLength){
         throw err('No proven source position for this displayed annotation.');
     return record.sourceOffset;
 }
-function openContextPanel(vscode,context,files,explanations){
+function openContextPanel(vscode,context,files,explanations,capturedInput=null){
     const subject=explanations?'explanation':'note',capital=explanations?'Explanation':'Note',plural=explanations?'Explanations':'Notes';
     const commandPrefix='Single'+capital,statusType=explanations?'singleExplanationStatus':'singleNoteStatus';
     const build=explanations?buildSingleExplanationContextAudit:buildSingleNoteContextAudit;
     const asView=explanations?explanationContextAuditView:noteContextAuditView;
     const render=explanations?renderSingleExplanationContextHtml:renderSingleNoteContextHtml;
-    const input=snapshotInputs(vscode,files,sides),pair=distinctPair(input);
+    const input=capturedInput??snapshotInputs(vscode,files,sides);
+    if(capturedInput)verifySnapshots(vscode,input.snapshots);
+    const pair=distinctPair(input);
     const audit=build(pair);
     // Do not display a complete inspection that cannot emit its full JSON.
     serializeAudit(audit);
@@ -116,4 +119,38 @@ async function openInspection(vscode,context,suggestedUri,explanations){
 }
 function openSingleNoteInspection(vscode,context,uri){return openInspection(vscode,context,uri,false);}
 function openSingleExplanationInspection(vscode,context,uri){return openInspection(vscode,context,uri,true);}
-module.exports={openSingleNoteInspection,openSingleNotePanel,openSingleExplanationInspection,openSingleExplanationPanel,navigationOffset};
+function activeSavedSource(vscode,provider){
+    if([...provider.htmlFirstPanels.values()].some(c=>c.panel.active))
+        throw err('Save the HTML-only editor as a source/HTML pair first, or use the explicit two-file inspection.');
+    const active=[...provider.panelsByDocument.values()].filter(p=>p.active);
+    if(active.length){
+        const controls=[...provider.sipControls.values()].filter(c=>c.panel===active[0]&&c.current());
+        if(active.length!==1||controls.length!==1)throw err('Focus a single ready Spectral rich editor.');
+        return controls[0].document;
+    }
+    return vscode.window.activeTextEditor?.document;
+}
+async function openActiveExplanationInspection(vscode,context,provider){
+    try{
+        if(vscode.workspace.isTrusted===false)throw err('Open the local project in a trusted workspace.');
+        const document=activeSavedSource(vscode,provider);
+        if(!document||document.isUntitled||document.isDirty)
+            throw err('Focus a named, saved source or rich editor with no unsaved source edits.');
+        const filename=localPath(document.uri);
+        const companion=vscode.Uri.file(filename+'.html');
+        if(!fs.existsSync(companion.fsPath))
+            throw err('No conventional source + .html companion. Use Spectral Web: Inspect Captured Explanations to select files explicitly.');
+        const files={current:{source:document.uri,html:companion}};
+        const input=snapshotInputs(vscode,files,sides);
+        distinctPair(input);
+        const [s,h]=input.snapshots;
+        const approved=await vscode.window.showWarningMessage('Inspect the saved explanation pair?',{
+            modal:true,detail:'Read-only inspection of saved files, not unsaved rich drafts. No source or companion is written.\n\nSource: '+JSON.stringify(s.filename)+'\nSHA-256: '+s.sha256+'\n\nCompanion: '+JSON.stringify(h.filename)+'\nSHA-256: '+h.sha256
+        },'Inspect saved pair');
+        if(approved!=='Inspect saved pair')return;
+        // Confirmation covers these exact captures, never a later re-read
+        // with changed file identity or content.
+        return openContextPanel(vscode,context,files,true,input);
+    }catch(e){vscode.window.showWarningMessage('Spectral Saved Explanations: '+(e?.message??'Inspection could not be opened.'));}
+}
+module.exports={openSingleNoteInspection,openSingleNotePanel,openSingleExplanationInspection,openSingleExplanationPanel,openActiveExplanationInspection,navigationOffset};

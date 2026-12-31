@@ -263,6 +263,32 @@ module.exports=function(test){
             assert.equal(r.ok,false);assert.equal(m.c.undoStack.length,1);
         }finally{bridge.dispose();}
     });
+    test('actual local reference reuse catalogue is revision-bound, creates independent identity, and never changes source',async()=>{
+        const m=indexedWebview(),host={plainText:m.source,editorHtml:m.snapshot().editorHtml},doc={getText:()=>m.source,version:1};
+        let bridge;bridge=createSipEditorBridge({async postMessage(msg){bridge.receive(m.handle(msg));return true;}});
+        const adapter=createSipEditorAdapter({document:doc,identity:'reuse-local',name:'idx.js',bridge,enqueueEdit:fn=>Promise.resolve().then(fn),
+            getHostState:()=>host,projectSource,isCurrent:()=>true,acceptSnapshot:(_h,s)=>{host.editorHtml=s.editorHtml;host.sipEpoch=s.epoch;}});
+        const item={target:{kind:'editor-edge',at:'end'},payload:{kind:'link',id:'original',label:'Review <&> 🦉',target:{kind:'editor-id',id:'asset'}}};
+        try{
+            const before=await adapter.getState({});await adapter.insertPassiveLinks({expectedRevision:before.revision,items:[item]});
+            const original=m.snapshot(),proof=await adapter.getReusablePassiveReferences({});
+            assert.equal(proof.total,1);assert.deepEqual(proof.references,[{id:'original',label:item.payload.label,target:item.payload.target}]);
+            assert.deepEqual(m.snapshot(),original);assert.equal(m.c.undoStack.length,1);
+            const p=proof.references[0],reused={target:{kind:'editor-edge',at:'end'},payload:{kind:'link',label:p.label,target:p.target}};
+            const result=await adapter.insertPassiveLinks({expectedRevision:proof.revision,items:[reused]});
+            assert.match(result.insertedIds[0],/^spectral-link-[0-9a-f]{32}$/);assert.notEqual(result.insertedIds[0],p.id);
+            assert.equal(m.c.undoStack.length,2);assert.equal(m.raw(),m.source.replace(/\r\n/g,'\n'));
+            const twice=await adapter.getReusablePassiveReferences({});assert.equal(twice.total,2);assert.deepEqual(twice.references.map(r=>r.target),[p.target,p.target]);
+            assert.equal(m.snapshot().editorHtml.slice(0,original.editorHtml.length),original.editorHtml);
+            const after=m.snapshot();doc.version++;
+            await assert.rejects(adapter.insertPassiveLinks({expectedRevision:twice.revision,items:[reused]}),/changed/);
+            assert.deepEqual(m.snapshot(),after);
+            // The authenticated wire grammar remains closed: no enumeration op.
+            const session=await createNoteSession(adapter,{positionKinds:['index'],indexSpaces:['source'],allowPassiveLinksOnly:true}),hello=await run(session,h(session));
+            const bad=await run(session,{v:1,id:'read-catalog',op:'getReusablePassiveReferences',token:session.token,doc:hello.result.doc});
+            assert.equal(bad.ok,false);assert.equal(m.c.undoStack.length,2);
+        }finally{bridge.dispose();}
+    });
     test('separate locally granted passive-reference TCP session permits only inert indexed links and exact idempotent receipts',async()=>{
         const m=indexedWebview(),host={plainText:m.source,editorHtml:m.snapshot().editorHtml},doc={getText:()=>m.source,version:1};
         let bridge,listener;bridge=createSipEditorBridge({async postMessage(msg){bridge.receive(m.handle(msg));return true;}});

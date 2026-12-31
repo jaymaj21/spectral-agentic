@@ -687,6 +687,36 @@ async function run() {
                 // collision preservation in the standalone editor.
                 clearCursorSpans();cursors=[];
                 editor.innerHTML='fo<b>o</b><svg class="cursor-marker" xmlns="http://www.w3.org/2000/svg"><g class="cursor"><text>foo diagram</text></g></svg> foo<br>😀';
+                {
+                    const previousHtml=editor.innerHTML;
+                    editor.innerHTML=Array(4200).fill('alpha beta').join('<br>');
+                    const expected=standaloneExactProjection(editor);
+                    if(highlightRegexRobust('alpha',0,false)!==4200||standaloneExactProjection(editor)!==expected||
+                        editor.querySelectorAll('.highlight').length!==4200)throw Error('Standalone large persistent highlight exact-source smoke failed');
+                    if(highlightRegexRobust('beta',1,true)!==4200||standaloneExactProjection(editor)!==expected||
+                        editor.querySelectorAll('.highlight1').length!==4200)throw Error('Standalone large regex highlight exact-source smoke failed');
+                    const results=()=>document.querySelectorAll('#searchResults1listing a');
+                    const pager=()=>document.querySelector('#searchResults1 .standalone-result-pager');
+                    if(results().length!==200||!editor.querySelector(results()[0].getAttribute('href'))||!pager().textContent.includes('1–200 of 4200'))throw Error('Standalone large listing lost a page or exact anchor');
+                    pager().querySelectorAll('button')[1].click();
+                    if(results().length!==200||!pager().textContent.includes('201–400'))throw Error('Standalone result next page failed');
+                    results()[0].click();
+                    if(getSelection().toString()!=='beta')throw Error('Standalone page result selected wrong text');
+                    pager().querySelectorAll('button')[2].click();
+                    if(results().length!==4200)throw Error('Standalone Show all did not restore all results');
+                    pager().querySelectorAll('button')[2].click();
+                    if(results().length!==200||!pager().textContent.includes('201–400'))throw Error('Standalone page view did not restore page');
+                    if(highlightRegexRobust('(?=alpha)',0,false)!==0||standaloneExactProjection(editor)!==expected)throw Error('Standalone zero-width highlight smoke failed');
+                    const oldNext=pager().querySelectorAll('button')[1];
+                    editor.innerHTML='new document<button class="note-button" data-message="bm90ZQ==">N</button>';
+                    const noteResults=searchnotes('note',{colid:1,showResults:true});
+                    if(noteResults.length!==1||pager()||results().length!==1)throw Error('Standalone note-search did not replace old pager');
+                    oldNext.click();
+                    if(pager()||results().length!==1)throw Error('Stale standalone pager repopulated replaced note results');
+                    clearStandaloneHighlightResults(document.getElementById('searchResults1listing'));
+                    document.getElementById('searchResults1').style.display='none';
+                    editor.innerHTML=previousHtml;
+                }
                 const regexCursorBefore=standaloneExactProjection(editor),regexCursorSvg=editor.querySelector('svg').outerHTML;
                 if(addCursorsAtRegex('foo',false,true)!==2||standaloneExactProjection(editor)!==regexCursorBefore||editor.querySelector('svg').outerHTML!==regexCursorSvg)throw Error('Standalone source regex cursor projection or rich control drift');
                 const regexPrevious=cursors;
@@ -798,6 +828,32 @@ async function run() {
                     if(!ok||standaloneExactProjection(editor)!==SpectralStandaloneSourceAuthority.normalizeEol(exactRaw))
                         throw Error('Standalone exact source did not preserve logical source');
                     const note=document.createElement('button');note.className='note-button';note.textContent='N';editor.appendChild(note);
+                    const ref=SpectralStandaloneTypedLink.createTypedLinkNode(document,{kind:'link',label:'Read <literal> & 🦉',target:{kind:'https',url:'https://example.invalid/x?a=1&b=2'}},'standalone-ref');
+                    editor.appendChild(ref);const refBefore=ref.outerHTML,detail=standalonePassiveReferenceDetail(editor,ref);
+                    if(detail?.status!=='verified'||!detail.text.includes('Read <literal> & 🦉')||!detail.text.includes('https://example.invalid/x?a=1&b=2'))throw Error('Canonical standalone reference inspector failed native DOM');
+                    const popupBefore=document.getElementById('textPopup').style.display;ref.click();
+                    if(document.getElementById('textPopup').style.display!==popupBefore||ref.outerHTML!==refBefore)throw Error('Synthetic standalone reference click opened or altered document');
+                    const bad=ref.cloneNode(true);bad.id='bad-ref';bad.setAttribute('onclick','globalThis.__spectralPassiveBad=true');editor.appendChild(bad);globalThis.__spectralPassiveBad=false;bad.click();
+                    if(globalThis.__spectralPassiveBad)throw Error('Malformed reserved reference click executed authored handler');
+                    bad.remove();delete globalThis.__spectralPassiveBad;
+                    const duplicate=ref.cloneNode(true);editor.appendChild(duplicate);
+                    if(standalonePassiveReferenceDetail(editor,ref)?.status!=='ambiguous'||standalonePassiveReferenceDetail(editor,duplicate)?.status!=='ambiguous')throw Error('Duplicate copied reference not diagnosed');
+                    const duplicateCatalog=SpectralStandaloneTypedLink.localReusableReferences(editor);
+                    if(duplicateCatalog.references.some(r=>r.id===ref.id)||duplicateCatalog.unavailable<2)throw Error('Duplicate copies are incorrectly reusable');
+                    duplicate.remove();
+                    const reuseCatalog=SpectralStandaloneTypedLink.localReusableReferences(editor);
+                    const reuseRef=reuseCatalog.references.find(r=>r.id===ref.id);if(!reuseRef||reuseRef.label!=='Read <literal> & 🦉'||reuseRef.target.url!=='https://example.invalid/x?a=1&b=2')throw Error('Actual reference reuse catalogue lost literal descriptor');
+                    if(standalonePassiveReferenceDetail(editor,ref)?.status!=='verified'||ref.outerHTML!==refBefore)throw Error('Removing duplicate did not preserve original exact reference');
+                    const conflictingRoot=SpectralStandaloneTypedLink.createTypedLinkNode(document,{kind:'link',label:'Root ID',target:{kind:'https',url:'https://example.invalid/'}},'editor');
+                    editor.appendChild(conflictingRoot);if(standalonePassiveReferenceDetail(editor,conflictingRoot)?.status!=='ambiguous')throw Error('Root ID collision not refused');conflictingRoot.remove();
+                    if(standaloneExactProjection(editor)!==SpectralStandaloneSourceAuthority.normalizeEol(exactRaw))throw Error('Standalone reference leaked into source');
+                    document.getElementById('insertPassiveReferenceButton').click();
+                    if(document.getElementById('standalonePassiveReferenceDialog').open)throw Error('Synthetic toolbar click opened local passive dialog');
+                    const insertionRange=document.createRange();insertionRange.setStart(editor.firstChild,1);insertionRange.setEnd(editor.firstChild,6);
+                    const context=captureStandaloneMediaAction('Passive reference native proof',insertionRange);
+                    const created=SpectralStandaloneTypedLink.createTypedLinkNode(document,{kind:'link',label:'Guarded reference',target:{kind:'https',url:'https://example.invalid/guarded'}},'standalone-insert-ref');
+                    const exactTarget=claimStandaloneMediaAction(context);
+                    if(!exactTarget||!insertStandaloneImportedMedia(created,exactTarget,context,{exactRich:true})||standaloneExactProjection(editor)!==SpectralStandaloneSourceAuthority.normalizeEol(exactRaw)||!SpectralStandaloneTypedLink.recognizeTypedLink(created.outerHTML,created.id))throw Error('Native strict passive insertion altered compiler source or canonical node');
                     let blob=null;URL.createObjectURL=b=>{blob=b;return 'blob:test';};HTMLAnchorElement.prototype.click=function(){};
                     verifiedStandaloneSourceDownload();
                     if(!blob||new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await blob.arrayBuffer())!==exactRaw)
@@ -806,9 +862,9 @@ async function run() {
                     if(!blob)throw Error('Exact bound companion download unavailable');
                     const companionText=await blob.text(),parsed=new DOMParser().parseFromString(companionText,'text/html');
                     const metadata=JSON.parse(parsed.querySelector('#spectralweb-metadata').textContent);
-                    if(metadata.plainText!==exactRaw||metadata.sourceFileName!=='exact.js'||!parsed.querySelector('#editor .note-button')||editor.getAttribute('data-source-file')==='exact.js')
+                    if(metadata.plainText!==exactRaw||metadata.sourceFileName!=='exact.js'||!parsed.querySelector('#editor .note-button')||parsed.querySelector('#standalone-ref')?.outerHTML!==refBefore||parsed.querySelector('#standalone-insert-ref')?.outerHTML!==created.outerHTML||editor.getAttribute('data-source-file')==='exact.js')
                         throw Error('Standalone exact companion did not preserve source and rich metadata without changing live editor');
-                    editor.firstChild.data=editor.firstChild.data.replace('owl','hawk');blob=null;
+                    const codeNode=[...editor.childNodes].find(n=>n.nodeType===Node.TEXT_NODE&&n.data.includes('owl'));if(!codeNode)throw Error('Exact word after guarded insertion unavailable');codeNode.data=codeNode.data.replace('owl','hawk');blob=null;
                     verifiedStandaloneSourceDownload();
                     const dialog=Array.from(document.querySelectorAll('dialog')).find(n=>n.open&&n.textContent.includes('Review changed source'));
                     const button=Array.from(dialog?.querySelectorAll('button')??[]).find(n=>n.textContent==='Download this verified source');

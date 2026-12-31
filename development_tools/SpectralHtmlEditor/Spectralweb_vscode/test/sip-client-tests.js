@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),net=require('node:net'),fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
 const {spawn}=require('node:child_process'),{randomBytes,createHash}=require('node:crypto');
 const {createNoteSession}=require('../lib/sipSession'),{startSipLoopback}=require('../lib/sipLoopback');
-const {parseArgs,prepareRequest,validateReply}=require('../sip_client.cjs');
+const {parseArgs,prepareRequest,validateReply,main}=require('../sip_client.cjs');
 const {MAX_FRAME_BYTES}=require('../lib/sipProtocol');
 const cli=path.join(__dirname,'../sip_client.cjs'),alias=path.join(__dirname,'../cmd_client.js');
 const token=()=>randomBytes(32).toString('base64url');
@@ -66,6 +66,37 @@ module.exports=function(test){
         for(const x of [{...hello,token:t},{...hello,token:'A'.repeat(43)},{...hello,id:t},{...hello,op:'eval'},{...hello,unknown:'x'}])
             assert.throws(()=>prepareRequest(json(x),t),e=>e.exitCode===3&&!e.message.includes(t));
         const noncanonical=t.slice(0,-1)+'B';assert.throws(()=>prepareRequest(json(hello),noncanonical),e=>e.exitCode===3);
+    });
+    test('offline template check runs actual CLI without port or token and never emits request content',async()=>{
+        const expected={ok:true,mode:'offline-template-check',sent:false,authorizationChecked:false,documentChecked:false};
+        const args=['--check-json','-'],secret=token(),r=note('d','r0'),dir=await fs.mkdtemp(path.join(os.tmpdir(),'spectral-check-json-'));
+        const examples=require('./fixtures/sip-v1.examples.json'),proposal={...examples.find(e=>e.request.op==='source.propose').request};delete proposal.token;
+        try{
+            const file=path.join(dir,'literal file.json');await fs.writeFile(file,json(r));
+            for(const [a,t,input] of [[args,undefined,json(hello)],[args,'invalid-env-token',json(r)],[['--check-json',file],secret,undefined],[args,undefined,json(proposal)],[args,undefined,json({v:1,id:'save-x',op:'save',doc:'d',baseRevision:'r0'})]]){
+                const out=await run(a,t,input);assert.deepEqual(safeResult(out,t??secret,0),expected);
+                assert.ok(!out.stdout.includes('test_note')&&!out.stdout.includes('revision'));
+            }
+            assert.deepEqual(await fs.readFile(file),json(r));
+            for(const input of [json({...hello,token:secret}),json({...hello,op:'eval'}),json({...hello,port:123}),Buffer.from([0xc0,0xaf]),Buffer.from('{"v":1,"id":"x","id":"y","op":"hello"}'),Buffer.alloc(MAX_FRAME_BYTES+1,32)]){
+                safeResult(await run(args,secret,input),secret,3);
+            }
+            for(const a of [['--check-json'],['--check-json','-','--timeout-ms','100'],['123','--check-json','-']])
+                safeResult(await run(a,secret,json(hello)),secret,3);
+        }finally{await fs.rm(dir,{recursive:true,force:true});}
+    });
+    test('offline in-process command never reads the real environment or calls the transport',async()=>{
+        const {Readable,Writable}=require('node:stream');
+        let stdout='',stderr='',envReads=0,socketCalls=0;
+        const env=new Proxy({}, {get(){envReads++;throw Error('no environment allowed');}});
+        const sink=fn=>new Writable({write(chunk,encoding,done){fn(chunk.toString());done();}});
+        const saved=net.createConnection;
+        net.createConnection=()=>{socketCalls++;throw Error('no network allowed');};
+        try{
+            const code=await main(['--check-json','-'],env,{stdin:Readable.from([json(hello)]),stdout:sink(x=>stdout+=x),stderr:sink(x=>stderr+=x)});
+            assert.equal(code,0);assert.equal(envReads,0);assert.equal(socketCalls,0);assert.equal(stderr,'');
+            assert.deepEqual(JSON.parse(stdout),{ok:true,mode:'offline-template-check',sent:false,authorizationChecked:false,documentChecked:false});
+        }finally{net.createConnection=saved;}
     });
     test('client validates every published request/response pair and rejects inconsistent insertion, Save and asset receipts',()=>{
         const examples=require('./fixtures/sip-v1.examples.json');

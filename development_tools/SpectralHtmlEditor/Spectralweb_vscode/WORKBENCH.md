@@ -26,7 +26,10 @@ present). The compiler sees the source, not the rich markup. Add notes,
 formatted text, diagrams, images or audio with the editor's local tools.
 **Record audio explanation** invokes the existing locally authorized
 microphone path. Rich Ctrl+S uses the existing guarded source/companion
-save. **Save rich HTML layer** is an explicit guarded rich companion
+save. **Inspect saved explanations for active pair** confirms the current
+saved source and conventional .html companion without file pickers. This
+inspects saved bytes only; use **Inspect captured explanations** for explicit
+file selection. **Save rich HTML layer** is an explicit guarded rich companion
 save action. Ordinary plain-editor Ctrl+S saves source without overwriting
 the existing rich companion. Reopening can reconcile saved source with
 preserved enrichments; unresolved material remains recoverable rather than

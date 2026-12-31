@@ -86,6 +86,41 @@ module.exports=test=>{
         const after=base+'\nnew',a=evidence(base,[insertion(base.length,'\nnew')],after);
         assert.equal(O.wholeLinePlan(a,base,after,2),null);
     });
+    test('35k-line exact native replay preserves the original duplicate note without a textual ordinal guess',()=>{
+        const lines=['head',...Array(35000).fill('repeat'),'tail'];
+        const source=lines.join('\r\n'),noteLine=18000,cutLine=17000;
+        const markup=lines.map((line,i)=>i===noteLine?'re'+note+'peat':line).join('<br>');
+        const cut=lines.slice(0,cutLine).join('\r\n').length+2;
+        const insert='repeat\r\n',next=source.slice(0,cut)+insert+source.slice(cut);
+        const e=evidence(source,[insertion(cut,insert)],next),plan=O.wholeLinePlan(e,source,next,2);
+        assert.ok(plan);assert.equal(plan.placements[noteLine],noteLine+1);
+        const result=P.reconcileLiveSourcePreview(markup,source,next,'\r\n',false,plan);
+        assert.equal(result.verifiedNativeLines,true,result.reason);
+        assert.equal(result.unresolved,0);
+        assert.equal(result.html.split('<br/>')[noteLine+1],'re'+note+'peat');
+        assert.equal(P.verifyLiveNativeLineMarkup(source,markup,next,result.html,plan),1);
+        const ambiguous=P.reconcileLiveSourcePreview(markup,source,next,'\r\n');
+        assert.ok(ambiguous.unresolved>0,'text alone must not license occurrence identity');
+        // Deleting the actual annotated occurrence cannot be rescued by a
+        // surviving equal line, even at this enlarged bounded source size.
+        const at=lines.slice(0,noteLine).join('\r\n').length+2;
+        const deleted=source.slice(0,at)+source.slice(at+'repeat\r\n'.length);
+        const lost=evidence(source,[deletion(at,'repeat\r\n'.length)],deleted),lostPlan=O.wholeLinePlan(lost,source,deleted,2);
+        assert.equal(lostPlan.placements[noteLine],null);
+        assert.equal(P.reconcileLiveSourcePreview(markup,source,deleted,'\r\n',false,lostPlan).html,null);
+    });
+    test('expanded native line proof retains explicit line count and work limits',()=>{
+        const source='head\n'+'x\n'.repeat(50000)+'tail',next='head\nnew\n'+source.slice(5),e=evidence(source,[insertion(5,'new\n')],next);
+        assert.ok(e);assert.equal(O.wholeLinePlan(e,source,next,2),null);
+        const bounded='head\n'+'x\n'.repeat(40000)+'tail';
+        const changes=Array.from({length:40},(_,i)=>insertion(5+2*(i+1)*900,'n\n'));
+        let target='',cursor=0;
+        for(const c of changes){target+=bounded.slice(cursor,c.rangeOffset)+c.text;cursor=c.rangeOffset;}
+        target+=bounded.slice(cursor);
+        const busy=evidence(bounded,changes,target);
+        assert.ok(busy&&busy.runs.length>50);assert.equal(O.wholeLinePlan(busy,bounded,target,2),null);
+    });
+
     test('native evidence rejects split CRLF and scalar boundaries, and can replay independent version steps',()=>{
         const base='a\r\n🦉\r\nend',v=O.capture(base,1);
         assert.equal(O.replay(v,[insertion(2,'x')],base.slice(0,2)+'x'+base.slice(2),2),null);

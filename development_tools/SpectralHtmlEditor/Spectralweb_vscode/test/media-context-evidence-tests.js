@@ -83,6 +83,60 @@ module.exports=test=>{
         const renamed=a.replace('id="diagram"','id="newid"'),w=rec(inspect(s,s+renamed),'newid');
         assert.equal(w.mediaContext.identityAndPayload,'differs-from-declaration');assert.equal(w.mediaContext.canonicalPayloadVerified,true);
     });
+    test('visual layout exports only bounded capture observations, standalone never claims independent source context',()=>{
+        const {createFidelityReviewTree,createFidelityReviewPair}=require('../lib/fidelityReviewTree'),{standaloneLayout}=require('../lib/vscodeStandaloneHtmlDiff');
+        const {declareNoteContext}=require('../lib/noteContextEvidence'),{declareNoteAnchorContext}=require('../lib/noteAnchorContext');
+        const {declareMediaAnchorContext}=require('../lib/mediaContextEvidence');
+        const g=declareNoteContext(sha(s),'note','explain'),local=declareNoteAnchorContext(g,s,s.length),
+            note=nativeNoteMarkup('note','explain',g,local);
+        const m=declaration(d,'svg'),ml=declareMediaAnchorContext(m,s,s.length),media=capturedMediaMarkup(d.markup,m,ml);
+        const original=wrap(s,s+note+media),left=createFidelityReviewTree(s,original);
+        assert.ok(left.verified);
+        const noteEvidence=left.records.find(r=>r.kind==='note').captureEvidence;
+        assert.deepEqual(noteEvidence,{kind:'note',sourceAuthority:'verified-source-file',declaration:'present',sourceText:'matches-declaration',identityPayload:'matches-declaration',
+            local:{declaration:'present',binding:'matches-declaration',neighborhood:'matches-declaration',shifted:false}});
+        const mediaEvidence=left.records.find(r=>r.kind==='svg').captureEvidence;
+        assert.equal(mediaEvidence.label,diagramPayload('diagram').alt);assert.equal(mediaEvidence.canonicalPayload,'verified');assert.equal(mediaEvidence.local.neighborhood,'matches-declaration');
+        const changed='other;',right=createFidelityReviewTree(changed,wrap(changed,changed+note+media));
+        assert.equal(right.records.find(r=>r.kind==='svg').captureEvidence.sourceText,'differs-from-declaration');
+        assert.equal(right.records.find(r=>r.kind==='svg').captureEvidence.identityPayload,'matches-declaration');
+        assert.doesNotMatch(JSON.stringify(left.records.map(r=>r.captureEvidence)),/Sha256|bindingSha256|capturedUtf16Offset|data-spectral/);
+        const standalone=standaloneLayout(original);
+        const pair=createFidelityReviewPair(standalone.source,original,standalone.source,original,{left:standalone,right:standalone});
+        assert.ok(pair.verifiedCorrespondence);
+        for(const e of pair.left.records.map(r=>r.captureEvidence)){assert.equal(e.sourceAuthority,'derived-logical-text');assert.equal(e.sourceText,'unverified');assert.equal(e.local.neighborhood,'unverified');assert.equal(e.identityPayload,'matches-declaration');}
+        const malformed=createFidelityReviewTree(s,wrap(s,s+note.replace(g,'bad')+d.markup));
+        assert.equal(malformed.records.find(r=>r.kind==='note').captureEvidence.declaration,'malformed');
+        assert.equal(malformed.records.find(r=>r.kind==='svg').captureEvidence.declaration,'absent');
+    });
+    test('visual capture advisories expose new whole-source drift with local match without counting unchanged rich content as changes',()=>{
+        const {createFidelityReviewPair}=require('../lib/fidelityReviewTree'),{declareNoteContext}=require('../lib/noteContextEvidence'),{declareNoteAnchorContext}=require('../lib/noteAnchorContext'),{standaloneLayout}=require('../lib/vscodeStandaloneHtmlDiff');
+        const base='start;\nmid1;\nmid2;\nmid3;\nend;',next=base.replace('start','START');
+        const g=declareNoteContext(sha(base),'same-note','Explanation'),local=declareNoteAnchorContext(g,base,base.length),n=nativeNoteMarkup('same-note','Explanation',g,local);
+        const m=declareMediaContext(sha(base),d.id,'svg',d.markup),l=require('../lib/mediaContextEvidence').declareMediaAnchorContext(m,base,base.length);
+        const material=n+capturedMediaMarkup(d.markup,m,l)+nativeNoteMarkup('manual','No declaration');
+        const L=wrap(base,base+material),R=wrap(next,next+material),p=createFidelityReviewPair(base,L,next,R);
+        assert.ok(p.verifiedCorrespondence);assert.equal(p.totalCaptureReviewStops,2);assert.equal(p.omittedCaptureReviewStops,0);
+        assert.equal(p.reviewStops.filter(s=>s.kind==='rich').length,0);assert.equal(p.totalStops,1);
+        for(const stop of p.captureReviewStops){
+            assert.equal(stop.advisory,'capture');assert.match(stop.navigation.label,/capture review \(advisory\)/);
+            const a=p.left.records.find(r=>r.ordinal===stop.left),b=p.right.records.find(r=>r.ordinal===stop.right);
+            assert.equal(a.rawHash,b.rawHash);assert.equal(b.captureEvidence.sourceText,'differs-from-declaration');
+            assert.equal(b.captureEvidence.local.neighborhood,'matches-declaration');assert.equal(b.captureEvidence.identityPayload,'matches-declaration');
+        }
+        assert.equal(createFidelityReviewPair(next,R,next,R).totalCaptureReviewStops,0,'same risk does not become a fresh advisory');
+        const left=standaloneLayout(L),right=standaloneLayout(R);
+        assert.equal(createFidelityReviewPair(left.source,L,right.source,R,{left,right}).totalCaptureReviewStops,0,'standalone derived source cannot prove new independent capture risk');
+    });
+    test('capture advisory cap is independent from actual changes and truthfully accounts omitted exact pairs',()=>{
+        const {createFidelityReviewPair}=require('../lib/fidelityReviewTree'),{declareNoteContext}=require('../lib/noteContextEvidence');
+        const base='start;\nmid1;\nmid2;\nmid3;\nend;',next=base.replace('start','START');
+        const many=Array.from({length:1002},(_,i)=>{const id='capture-'+i,t='n';return nativeNoteMarkup(id,t,declareNoteContext(sha(base),id,t));}).join('');
+        const p=createFidelityReviewPair(base,wrap(base,base+many),next,wrap(next,next+many));
+        assert.ok(p.verifiedCorrespondence);assert.equal(p.totalCaptureReviewStops,1002);assert.equal(p.captureReviewStops.length,1000);assert.equal(p.omittedCaptureReviewStops,2);
+        assert.equal(p.totalStops,1);assert.equal(p.reviewStops[0].kind,'source');assert.equal(p.omittedStops,0);
+        assert.equal(new Set(p.captureReviewStops.map(x=>x.right)).size,1000);
+    });
     test('complete diff/merge media capture observations bind records, retain exact source projection and count only SVG/styled annotations',()=>{
         const f=stamp(d,'svg')+stamp(p,'styled-text')+'<svg id="legacy" width="1" height="1"></svg>'+nativeNoteMarkup('note','manual');
         const l=input(s,s+f),r=input('changed;','changed;'+f),a=buildDiffAnnotationAudit({left:l,right:r});

@@ -229,7 +229,17 @@ Only the exact whole and optional local grammar-validated suffix at the fixed ge
 
 ### Inspect all captured explanations in a single saved file pair
 
-Use **Spectral Web: Inspect Captured Explanations** in VS Code, or the same local CLI with explicit scope:
+For a conventional saved pair (such as `prog.java` and `prog.java.html`),
+focus the named source or its ready rich editor and invoke **Spectral Web:
+Inspect Saved Explanations for Active Pair** (also under Workbench → Edit &
+explain). There are no file pickers: confirm the exact saved filenames and
+SHA-256 digests once. The inspection uses those captured bytes, never a
+later substitute or the unsaved rich draft. Dirty source/companion inputs,
+missing pairs, aliases, unready or HTML-only editors and changed snapshots
+refuse without writing. A stale or unverifiable companion is not falsely
+declared current; reconcile/save the pair first. For different filenames or
+explicitly chosen saved versions, use **Spectral Web: Inspect Captured
+Explanations**, or the same local CLI with explicit scope:
 
 ```sh
 node spectral-note-context-audit.cjs prog.java.html --source prog.java --explanations > explanation-audit.json
@@ -238,7 +248,7 @@ node spectral-note-context-audit.cjs prog.java.html --source prog.java --explana
 
 The original `spectral-single-captured-explanations-audit-v1` binds native note and SVG/styled records. The current distinct v2 format `spectral-single-captured-explanations-audit-v2` binds the same exact two input fingerprints, complete inventory diagnostics, derived summaries and every classified native note, SVG/styled, image and audio annotation record (including unknown legacy and unchanged captures). V2 retains per-kind image/audio/SVG counts and actual kind with every flagged row; video/formatting/other annotations remain excluded. V1 remains readable with its original scope and digest, and note-only v1 remains unchanged. It retains source mapping, observed styled text and media whole/local advisory evidence, never raw image/audio payload or any executable content. The original note-only CLI (no flag), JSON format and palette command are unchanged, with their own inspection and record identity domain. The complete combined audit refuses more than 10,000 combined records or the existing 32 MiB complete report limit rather than emitting a partial audit. No author or semantic correctness claim.
 
-The native and offline pages independently cap each flagged queue at 120, retain rare causes, show complete overlapping counts, omitted flags, and separate local-vs-global scope. The native command uses explicit two-file local saved selection and refuses changed/dirty/ambiguous input. Source navigation is offered only to verified mapped displayed row of the corresponding note or SVG kind, never a client-supplied path or offset. **Save complete explanation inspection** exclusively creates a new JSON via native picker, with exact original snapshot/digest rechecks before and after writing. No source/companion edits or human review decisions. The offline CLI emits to stdout, never writes the originals; exit 0 is verified snapshot evidence, not approval. Reopen/re-run after an original changes.
+The native and offline pages independently cap each flagged queue at 120, retain rare causes, show complete overlapping counts, omitted flags, and separate local-vs-global scope. Both native commands bind the exact two local saved files and refuse changed/dirty/ambiguous inputs. Source navigation is offered only to verified mapped displayed row of the corresponding note or SVG kind, never a client-supplied path or offset. **Save complete explanation inspection** exclusively creates a new JSON via native picker, with exact original snapshot/digest rechecks before and after writing. No source/companion edits or human review decisions. The offline CLI emits to stdout, never writes the originals; exit 0 is verified snapshot evidence, not approval. Reopen/re-run after an original changes.
 
 
 ### Typed raster and audio capture and current v2 inspection

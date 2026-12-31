@@ -803,3 +803,371 @@ Use a disposable copy of a 1–2 MB source file (30,000–40,000 lines); open th
 
 ### Large-source highlighting responsiveness
 On a disposable SmSurface.cpp copy (or similar 30,000–40,000 line input), double-click a common identifier or keyword such as if, const, or double. All matches should be highlighted persistently; check source bytes remain unchanged and ordinary editing/caret navigation works. Use a search box for the regex \bif\b (Show Search Results off, then on). With listings enabled, the total remains unchanged and rows are paged (200 at a time), Previous/Next and row selection work; note/SVG content and existing formatting remain intact. Save explicitly from Rich Editor and reopen to verify highlights persist and source stays byte-exact. Compare interaction latency to the prior build; no native timing is claimed by cloud DOM-model tests.
+
+### Large source/HTML semantic review
+For two disposable rich companions of a 1–2 MB source, use Compare Conventional Source/HTML Pairs. Annotate different lines in each companion and verify the same source changes, preserved rich annotations, exact source navigation and byte coordinates as the prior build; measure responsiveness when opening the comparison. Headless inspector timings are not native rendering measurements. In the extension directory, optional read-only `node --expose-gc test/benchmark-rich-inventory.cjs path/to/source.cpp` prints only operation timings and complete-inspection hash.
+
+### Large plain-to-rich refresh
+On a disposable rich companion for a 30,000–40,000-line source, insert a distinct comment in the middle in plain editor, save, and observe safe rich refresh or use Ctrl+Alt+Shift+R. Verify unaffected annotations and exact compiler source, and unresolved duplicate/changed anchors remain reviewable rather than guessed. Compare native refresh timing; cloud host measurements exclude webview rendering. Optional `node --expose-gc test/benchmark-plain-to-rich-reconcile.cjs path/to/source.cpp` measures read-only in-memory reconciliation.
+
+### Large source exact native line identity
+On a disposable rich copy of 30,000–40,000 lines, annotate one occurrence of a repeated line, then insert an identical complete line before that occurrence in the native plain editor and save. With exact versioned native change evidence, the note should follow the original occurrence instead of being reassigned; exact original and new source projection remain verified. Deleting the annotated occurrence should request review, never move its note to another equal line. Timing may be several seconds for large exact proof; compare quality and actual responsiveness. Ordinary reopen without verified native history stays conservative. Optional read-only `node --expose-gc test/benchmark-native-line-proof.cjs path/to/source.cpp` uses synthetic note fixtures, no writes.
+
+### Large source proof coordinates after CPU-path optimization
+Repeat large native line-preservation and semantic rich review tests. Verify line/column and raw byte navigation for CRLF, supplementary Unicode, and ordinary ASCII code; repeated notes must retain proven identities and touched notes must require review. Host profile/coordinate scan benchmarks measure exact computation, not native UI.
+
+### Standalone browser large-source highlight
+Open spectralMultiCursor.html independently of VS Code, load a disposable large C++ source. Search a common identifier/word, try double-click and regex search with and without results. All actual nonempty matches should persist in rich HTML, plain projected source remains unchanged; a note/attachment label is not overwritten. Verify repeated matches in an SVG text label and navigation to the one anchor per listed SVG match. Invalid regex and zero-width regex must return without hanging or inserting empty spans. Standalone results remain complete (not paginated); native responsiveness should be tested. Optional read-only planner benchmark: from the extension folder, `node --expose-gc test/benchmark-standalone-highlight.cjs path/to/source.cpp`.
+
+### Standalone large result listings
+Search a common word in a disposable large rich document with Show Search Results. All highlights remain persistent; listing initially shows 200 rows with absolute count. Next/Previous moves between pages; click a result for exact selected highlight. Show all restores complete-list popup Find/copy/read-aloud, Page view returns to prior page. A changed or detached highlight should report rerun rather than select another document; note-search in same color replaces the pager. Check native responsiveness and byte-exact source.
+
+### Large native HLT merge material selection
+With two disposable source-sized HLT files (roughly 35,000 logical rows and
+many separated changes), choose Left/Right/Both on multiple hunks and use
+Locate current in the lower rendered preview. Confirm exact raw material,
+style spans, later location after earlier inserted/removed rows, and that
+a manually edited or stale/unverified draft still refuses a verified marker.
+Compare native responsiveness; the headless model measures material assembly,
+not physical Tk rendering or actual Windows save latency.
+
+### Highly formatted large HLT merge geometry
+Test a disposable 30,000–40,000-row pair with many short styled spans and
+embedded note/media controls. Choose several merge hunks and Locate current;
+verify exact later rendered row after preceding inserts/removals. Empty text,
+styles and note metadata must not create extra material rows; visually
+occupied controls do. Manual raw edits and stale review inputs still refuse
+verified markers. Measure native responsiveness separately; the synthetic
+headless geometry shape benchmark does not measure Tk layout.
+
+### Native highlighter large result list
+In spectral_on_barebones.tk load a disposable source-sized file with
+thousands of matches. Search a common identifier with a highlighter;
+verify every persistent match and each exact result row, same final location,
+selection-limited search and no-match viewport stability. Click a later row;
+after editing source or adding an embedded control, old result actions must
+refuse until rerun. Keep ordinary rich save and compiler-visible source
+unchanged. Compare native responsiveness; headless counts only demonstrate
+elimination of redundant viewport and result-widget operations.
+
+### Native double-click large whole-word highlight
+Open a disposable native rich source with thousands of repeated words.
+Double-click one; every whole-word literal occurrence should get persistent
+highlighting, excluding substring identifiers, retaining case and
+multiword/hyphenated options and neighboring styles/links. Save rich and
+verify original plain/source bytes. Repeat with an embedded note control
+near a match and verify native exact count and unchanged glyph/source.
+Compare actual native timing; headless operation counts are not a Windows
+GUI benchmark. Optional native test now includes real Tk Text paired ranges.
+
+### Passive references alongside notes in visual review
+Use two disposable saved rich documents with the same canonical passive
+reference ID but changed label and HTTPS/editor-ID target. Open the rich
+layout comparison and select the reference change; Compare selected
+references should show two literal labels and targets, no active link, with
+a visible fixed popup. Click a reference even when unchanged; weak/one-sided
+references must show only the original side. Find a unique label or target
+and verify exact matching field evidence. Escape/Close restores focus without
+scrolling or saving, and branch/merged shared popup behaves consistently.
+
+### Visual capture evidence in notes and media
+In a disposable rich companion insert a typed note, SVG, PNG or WAV with a
+captured source context. Edit native source, open visual review and inspect
+the note or selected changed media; compare whole-source declaration,
+identity/payload and nearby raw lines independently. A manually authored
+item without declaration must say unknown; standalone HTML must not claim
+verified compiler-source context. Click image/SVG for inert details and
+check audio control remains playable, never hijacked by inspection.
+Close/Escape should not alter either source or rich companion.
+
+### Capture review separate from actual changes
+Capture an explanatory note/diagram on a later source row, then make a
+distant same-length plain source edit and keep the annotation raw unchanged.
+In a conventional saved-pair visual comparison, All changes remains a
+code/content change list; Show > Capture review reveals advisory evidence
+with amber dashed cues, separate counts and Find fields. Inspect the
+matched note/media: whole-source declaration differs but local/payload
+may match. Identical already-flagged risk and standalone-derived source
+must not fabricate a new independent warning. Switching back to All
+changes restores ordinary exact navigation and merge choices. No source
+or rich content is changed by these controls.
+
+### Four-pane merge capture review summary
+Open a verified combined merge whose branch and output capture observations
+differ. Confirm separate Left → Right and Ancestor → merged advisory totals,
+distinct from unresolved source/rich choices and explicit omitted counts.
+Use each row's Review capture advisories action: only that row changes
+navigation/filter, no conflict choice, no save, no export. Before a
+verified output exists, output card says unavailable, never zero. Switching
+to an exact conflict locate still reveals the original actual change.
+
+### Standalone passive reference interoperability
+Open a disposable rich HTML exported from SpectralWeb containing a typed
+passive reference. In standalone spectralMultiCursor.html, click the button:
+read-only popup shows literal label and exact target, reports unique internal
+editor-ID presence or ambiguous/absent target without navigating. Synthetic
+or modifier clicks should not open the popup; malformed reserved link
+buttons must not execute their click handler. Copy/export using verified
+existing source binding; inspect the resulting companion in VS Code
+semantic review, exact typed ID/label/target retained and compiler source
+bytes unchanged. This is not a general imported-HTML sanitizer.
+
+### Portable standalone insert passive reference
+In a disposable exact-source-bound standalone document select some code,
+click **+ Reference**, enter label and HTTPS or #unique-editor-ID. Insert
+after selection; original code and other rich annotations remain byte-exact,
+new canonical source-neutral button inspectable read-only. Undo once should
+restore original rich view, source unchanged. Try an invalid URL, duplicate
+or absent target, Cancel; edit/switch source while dialog pending (or let
+expire) and ensure no stale insertion. Test exact companion download and
+VS Code rich diff; label/ID/target survive and source bytes unchanged.
+Do not open a link target; no remote listener implied.
+
+### Passive reference copied identity diagnostics
+
+In a disposable rich document, create a passive reference, copy its rich
+HTML so two buttons share the same ID, then click each. Both should explain
+that the identity is ambiguous and not open anything; removing the redundant
+copy should restore the original click without changing its ID. Recreate
+an intended separate reference using the normal insert command rather than
+renaming authored IDs. Test an internal reference whose target has been
+deleted, duplicated, or is the root/reference itself; VS Code explains
+the reason without navigating, and standalone inspection reports the
+target status with no navigation. A normal VS Code HTTPS reference still
+requires a native modal confirmation; cancel leaves the document unchanged.
+
+### Reuse a passive reference (independent annotation identity)
+
+In a disposable source/rich pair, create a passive reference at one source
+location. In VS Code run **Spectral Web: Reuse Passive Reference**; choose it
+in the list, optionally edit prefilled literal label and target, and supply a
+different source index. In portable standalone select a new caret, click
+**+ Reference**, choose the existing reference in the reuse dropdown, then
+Insert reference. The original retains its exact ID, target and label; the
+new button has a distinct ID and unchanged compiler-visible source. Undo
+removes only the newly inserted reference. Duplicated or missing-target
+references are omitted, with counts shown rather than arbitrary reassignment.
+No URL is opened; cancel or concurrent document change must not insert.
+
+### Native HLT reference reuse
+
+Open a disposable named verified source in spectral_on_barebones.tk, insert a
+passive reference through the local Ref menu, then put the caret at a new
+source location and open Insert passive reference. Click **Load existing
+references** and select its literal label/target from the read-only picker.
+The existing reference is not modified. The label, target kind and target
+prefill while source index and affinity stay as chosen. Edit fields if
+needed and Insert reference. Two N carriers should represent independent
+identities, with unchanged compiler-visible source. Undo latest passive
+reference removes only the newest window and retains sidecar recovery.
+An ordinary N note is not reusable here; duplicate/unverified typed carrier
+inventory should refuse; a native editor-ID target is literal, not a
+resolved DOM location. No URL opens, and Ctrl+S remains explicit.
+
+### Locate a passive reference target in visual diff/merge
+
+Compare two disposable Spectral HTML/source pairs containing a typed
+editor-ID reference to a known uniquely ID-labelled annotation or source
+span away from the button. Click a reference in either rendered pane or
+select its change and Compare selected references. Its read-only detail
+shows target status. Click **Locate exact target in this pane**. Only that
+pane scrolls; a blue dashed target outline (not an orange diff selection)
+appears, with Return to selected change. Return or Esc restores the diff
+position and clears the blue cue. No URL opens or merge choice changes.
+Try a missing target, a copied duplicate (including a duplicate ID inside
+an SVG) and a target hidden by layout: do not guess a location. External
+HTTPS remains literal-only. Verify the same controls in four-pane merge.
+
+### Rich review repaint performance
+
+On a large two-way and four-pane visual diff with many dense code/enrichment
+changes, scroll both directions, including over wrapped blocks; verify the
+orange active outline, overview rail and connector still follow measured
+positions, and linked scroll behaves as before. Resize the window or scroll
+a nested diagram/overflow control, then immediately use Pick change. It
+must hit the *current* geometry, not stale earlier coordinates. Locate a
+passive reference target and Return to selected change; its separate blue
+outline must remain precisely clipped. Record whether scrolling feels
+smoother on Windows; headless operation counts are not native timings.
+
+### Large rich review Find and paired note lookup
+
+In a large rich review, enter a literal term into Find, switch category
+filters (including Capture review and Unpaired), repeat with different
+letter case, and use Enter/Shift+Enter. Counts, source-ordered jump
+options, exact selected change, and matching-preview evidence must stay
+correct. Select a verified paired note/reference on either side; compare
+both literal branches. An unpaired or ambiguous note must not fabricate
+an opposite branch. Repeated selection, scrolling, and Find category
+changes should avoid needless lookup work; native GUI latency is still
+to be measured on Windows.
+
+### HLTdiff repeated exact merged material location
+
+With a large path-independent HLT or plain-source merge, make mixed left/
+right and both-side choices, then navigate several different diffs and use
+Locate in merged rich view. Each highlight should cover precisely the
+selected logical rows; no empty/omitted choice invents a marker. Repeated
+Locate on unchanged choices can reuse the exact span proof, but must
+refuse if either input, raw draft, rich draft, live side, or merged choice
+has changed. A new accepted choice or fresh comparison must not reuse an
+old proof. External path-dependent HLT references still use a fresh
+material proof. No save or source change occurs.
+
+### Large code visual alignment and source hunk cues
+
+Compare two large conventional source/HTML pairs (e.g. tens of thousands
+of physical lines with a few code changes). Where raw projection matches
+exact source modulo EOL, both visual source change markers and up to 256
+sampled unchanged-line scroll anchors should now be available even beyond
+500k UTF-16 units. Verify the exact changed text, selected marker/connector,
+linked scrolling before and after a changed line, and no highlighting of
+rich-only note labels or explicitly hidden text. Try CRLF, a supplementary
+Unicode character, and ordinary source surrounded by notes; a structural
+gap without source text is not a guessed marker. Legacy lossy layouts may
+remain unplaced. The read-only diff has not widened remote insertion or
+save limits. Actual native timing and render density limits remain to be
+tested on Windows; test on copies, never your only source.
+
+### Dense rich linked scroll
+
+Open a large annotated visual comparison, scroll both original panes,
+resize and scroll inside an overflowing diagram, then scroll the source
+again. Linked context should update after the nested geometry changes
+without bouncing or jumping on the nested event itself. In a sparse
+review, all verified rich pairs remain available to the scroll map; in a
+dense review, bounded samples cover the full document and prioritise
+notes/media (all if within their available budget), with unchanged-source
+samples measured separately. Every exact change must still be selectable
+and show its existing actual markers, irrespective of sampling. Toggle
+Link scrolling off/on and verify no jump until the next real root scroll.
+Native physical performance remains to be measured on Windows.
+
+### Dense rich review transport
+Open a rich two-way comparison with many thousands of style spans and
+a verified four-pane merge preview large enough to use the compact
+display format. The source and enrichment changes, original colors,
+notes, reference details, selected change and conflict choices must
+match the previous full typed representation. Test a sparse large
+source pair too: it retains the ordinary JSON route to avoid packing
+cost. If a display cannot be decoded, the panel should report that
+and direct you to the source-aligned review; no file was written or
+choice applied. Decoded, media and node budgets are unchanged.
+Physical webview timing is not yet certified; compact is a payload-size
+optimization for dense/near-budget cases, not a guaranteed speedup.
+
+### Large exact text-heavy styled comparisons
+Compare a tens-of-thousands-of-lines source/HTML pair with dense simple
+color/style spans, notes and a small source edit. Verified exact raw/EOL
+layouts can now exceed the ordinary 85k node limit within a separate
+120k predominantly simple-source budget; a two-pane extended text-heavy
+comparison may use compact transport while respecting independent
+complex-node and packed page limits. Both source cues, full formatting
+and note identities and linked scrolling must remain available. A
+legacy lossy or highly complex document must retain the ordinary limits
+and refuse safely instead of guessing. Record native render/scroll
+responsiveness; the larger capacity does not yet certify native speed.
+
+### Reused exact visual lexical snapshot
+Open a dense rich source comparison and a standalone HTML diff, including
+notes, SVG, tables/formatting and CRLF. Verify source and rich markers,
+counts, exact note content and source-aligned evidence are unchanged.
+Change a saved input and reopen; an old lexical snapshot must never be
+reused across file revisions. Stale companion and unsupported layout
+refuse as before. Only redundant host parsing is removed, not independent
+rendered projection or source checks.
+
+### Repeated style evidence in dense review
+Compare two dense styled files with repeated identical formatting
+around different source lines and a few code/media edits. Verify each
+formatted block still has its own correct source/line context and
+change status, even if styles are identical or attributes are serialized
+in a different order. Native timing may vary; the verified performance
+change removes redundant hashing without changing rendered content,
+source, merge decisions or note/media evidence.
+
+### Inspect saved explanations for active pair
+With the saved kdtree.js / kdtree.js.html walkthrough, focus its plain
+source and run **Spectral Web: Inspect Saved Explanations for Active
+Pair**; one native confirmation (paths/digests) should replace both
+file pickers. Cancel once and ensure no panel opens. Approve, verify
+the same inspection as the explicit two-file command; repeat while
+the corresponding ready rich tab is active. Existing note/media
+context records should be unchanged. If an unsaved source or companion
+edit exists, or another process changes either saved file while the
+confirmation is open, inspection must refuse. The rich draft itself is
+not inspected by this saved-only action. Verify the optional new JSON
+export does not alter either input.
+
+### HLTdiff note and attachment text previews
+Compare a pair with an embedded note and a relative referenced note
+whose resolved filename contains spaces. Click each note; Unicode,
+leading indentation and line breaks should be readable, with no
+external applications launched. Test a missing reference, a binary
+attachment and a text attachment over 256 KiB; each should show
+specific bounded text-preview-unavailable information without hanging
+or changing any raw HLT atom. Close the popup and verify ordinary
+review, save/export, and image thumbnail interactions remain intact.
+
+### Offline AI request validation (Node and Tcl)
+With an ordinary UTF-8 token-free SIP hello or note JSON template and
+no running listener, run `node sip_client.cjs --check-json request.json`
+or `tclsh sip_client.tcl --check-json request.json` from the respective
+client directory. Exit 0 means only the local format is accepted;
+there must be no connection, no document/revision/grant result and no
+token requirement. Repeat with malformed JSON and with a token field:
+exit 3, no payload/secret output. Then use the normal human-granted
+session/hello and actual live client only if authorized.
+
+### Standalone verified pair ZIP
+Open the standalone HTML file locally, use Source file → Open exact
+source for a disposable UTF-8/CRLF source; add a note, then choose
+Download verified pair (ZIP). Extract the one ZIP into a separate
+folder and open the plain/HTML pair in VS Code; compiler-visible bytes
+must match the initial source exactly. Make a deliberate code edit in
+the rich editor and request the pair again: Cancel once, then approve
+after review, confirm the exact changed code and rich note in both
+archive members. Modify the rich/source draft while the confirmation
+is open if possible; stale confirmation must refuse. The app never
+claims a download overwrote either source or HTML. Separate source and
+companion controls must still behave as before.
+
+### Actual Windows rich-highlighting performance diagnostics
+Open the rich view of a disposable large source (e.g. SmSurface.cpp).
+Ctrl+B → Options → Start performance diagnostics. Double-click a
+common code word and use normal regex highlighting; pause about a
+second after each action. Options → Stop performance diagnostics →
+Show performance report. The JSON must contain only bounded counts,
+fixed operation names and elapsed ms, with no source text/search
+term/path/file identity. Null two-frame values are fine when hidden
+or stopped; they are approximate animation frame opportunities, not
+actual paint. Existing rich highlights and source bytes must remain
+unchanged by diagnostics. Copy report manually if sharing desired.
+Start again and verify prior records cleared; no recording by default.
+
+### Three issues reported 31 Dec: modified marker, double-click and large opening
+Open a normal saved source with companion. Change a note or apply
+formatting without changing the plain source. The always-visible
+Spectral rich badge should immediately show **● Unsaved rich changes**,
+and rich tab title should mark after native host acknowledgement.
+Ctrl+S from the rich view: badge and Spectral title marker should clear
+after confirmation, and both source and .html exact contents can be
+checked. Git M may remain; it does not prove an unsaved buffer. Try
+undo to exact saved view, cancel/conflict and a later edit while a save
+is pending; no premature clean badge. Ordinary source Save must not
+overwrite the dirty companion.
+
+For SmSurface.cpp or similar, double-click an ordinary visible word
+several times (including immediately after selection changes); one
+double-click per highlight, no triple click needed. Click empty space
+and note controls; no guessed code word. Verify phrase/punctuation/
+hyphen modes and SVG text as before. Open a new large plain source
+without companion; loading indication, exact projection, no source
+change merely from opening. Native latency still requires actual
+desktop measurement. If slow, use Ctrl+B → Options → Start
+performance diagnostics; perform double-click/search, wait briefly,
+Stop → Show performance report and copy voluntarily.
+
+### Explorer two-file visual review (native pending)
+
+Select the two source files in the showcase Explorer with Ctrl+click, right-click the intended left source, and choose **Spectral Web: Compare Selected Source Pairs**. Verify no pickers, the actual left/right paths in the native confirmation, and the rendered diff with the correct earlier/later order. Repeat for the two HTML companions using **Spectral Web: Compare Selected HTML Files**. Decline and repeat after editing one selected file without saving; neither case should open a review or write any files. Existing palette workflows must still work.

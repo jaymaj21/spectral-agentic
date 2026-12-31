@@ -535,3 +535,23 @@ Correct raw HLT and refresh to return to verified editable rendering.
 
 ### Find text reliably
 Choose **Find...** and the pane, direction, exact or regular expression mode, and case preference. Selection uses the native Tk match length under those same options, so case-insensitive and supported multiline matches are selected correctly. Switching pane or changing query/options starts a new search in the chosen direction; reversing direction continues from the current match. Empty or invalid searches do not replace your selection or change either file. Find is navigation only, not a merge choice.
+
+### Literal note and attachment popups
+
+Click an N, F, M, C, V or G review button to inspect its literal text
+where supported; these are previews, not actions to execute an attached
+script, open a program or play media. Embedded UTF-8 notes now decode
+as Unicode, with indentation and ordinary line breaks preserved in the
+read-only popup. The text display has a 256 KiB byte budget, independent
+of the retained raw HLT atom. Binary, malformed, nontext or over-budget
+payloads report why text preview is unavailable rather than populating
+a massive or corrupt Text widget. Full embedded payload and exact raw
+atom remain available for verified serialization. For external data,
+only the original reference is preserved; the file is not copied into
+HLT. Referenced files are read on explicit click only when the resolved
+name identifies a bounded regular absolute non-UNC file, using the
+existing exact bounded snapshot checks. Relative/unresolved, missing,
+nonregular, final symlink, overlong, inconsistent or UNC references
+show unavailable status. Image thumbnails and passive reference
+inspection use their existing separate review paths. No new source or
+attachment mutation authority is provided.

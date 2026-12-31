@@ -14883,6 +14883,14 @@ proc searchString {dir id color args} {
        
        
        # Avoid dispatching file-open/edit events during a rich formatting pass.
+       # Scrolling and rebuilding the bottom status widgets for every hit
+       # performs thousands of redundant native layout commands. Remember
+       # the final viewport, and batch identical-tag result rows while
+       # retaining each exact bound row/span separately.
+       set last_view "";
+       set resultBatch "";
+       set batchRows 0;
+       try {
        while 1 {
            if {$use_regex} {
                if {$case_sensitive} {
@@ -14913,7 +14921,7 @@ proc searchString {dir id color args} {
                continue;
            }
            lappend last_positions($id) $cur
-           change_yview $cur;
+           set last_view $cur;
             if {$sel_only || [hasSelection]} {
                 set curtag [.t tag names $cur];
                 if {[lsearch $curtag "sel"] != -1} {
@@ -14948,11 +14956,23 @@ proc searchString {dir id color args} {
             set theCol [lindex  $curParts 1];
             set theText [.t get "$theLine.0" "$theLine.end"]
             set resultRow "($theLine):($theCol):${string}:\t$theText";
-            $resultsWindow.results insert end "$resultRow\n" resultHyperlink;
+            append resultBatch $resultRow "\n";
+            incr batchRows;
             spectralRecordSearchResult $resultsWindow $resultRow $cur $next $string;
+            if {$batchRows>=128 || [string length $resultBatch]>=65536} {
+                set readyRows $resultBatch;
+                set resultBatch "";
+                set batchRows 0;
+                $resultsWindow.results insert end $readyRows resultHyperlink;
+            }
             if {[.t compare $next <= $cur]} {break}
             set cur $next;
            } 
+       } finally {
+           if {$resultBatch ne ""} {
+               $resultsWindow.results insert end $resultBatch resultHyperlink;
+           }
+       }
            # while 1
            if { $did_change } {
               .t edit separator;
@@ -14966,6 +14986,8 @@ proc searchString {dir id color args} {
                 .t tag remove highlight2 1.0 end;
                 .t tag add highlight2 $final_sel_pos "$final_sel_pos + 1 char";
                
+           } elseif {$last_view ne ""} {
+                change_yview $last_view;
            }
     }
 
@@ -16884,7 +16906,9 @@ proc highlightCurrentBarebones {textwidget pos} {
     global multiword_mode
 	global hyphenated_word_mode;
 
-    catch {
+    set occurrence_count 0
+    set attempted 0
+    set failure [catch {
         if {$textwidget eq ".t" && [winfo exists .t.t]} {
             set textwidget .t.t
         }
@@ -16924,31 +16948,57 @@ proc highlightCurrentBarebones {textwidget pos} {
             catch {$textwidget tag configure $tagname -foreground $foreground}
         }
 
-        set len [string length $current_word]
         set cur 1.0
-        set occurrence_count 0
-        while 1 {
-            if {$case_sensitive} {
-                set cur [$textwidget search -exact -- $current_word $cur end]
-            } else {
-                set cur [$textwidget search -nocase -exact -- $current_word $cur end]
+        set ranges {}
+        # Exact native search count describes the matched range, including
+        # where a rich control occupies an editor index. Keep the old
+        # overlapping literal search/ASCII boundary rule, but apply
+        # persistent tags in bounded paired-index calls rather than one
+        # widget command per hit. No nested event dispatch or text write.
+        try {
+            while 1 {
+                set scanStart $cur
+                if {$case_sensitive} {
+                    set cur [$textwidget search -exact -count matchCount -- $current_word $cur end]
+                } else {
+                    set cur [$textwidget search -nocase -exact -count matchCount -- $current_word $cur end]
+                }
+                if {$cur eq "" || [$textwidget compare $cur < $scanStart]} {break}
+                set next [$textwidget index "$cur + 1 char"]
+                if {[$textwidget compare $next <= $cur]} {break}
+                if {$matchCount>0} {
+                    set matchEnd [$textwidget index "$cur + $matchCount char"]
+                    if {[$textwidget compare $matchEnd > $cur] &&
+                            [_is_whole_word_at $textwidget $cur $matchCount]} {
+                        lappend ranges $cur $matchEnd
+                        if {[llength $ranges]>=256} {
+                            set ready $ranges
+                            set ranges {}
+                            set attempted 1
+                            $textwidget tag add $tagname {*}$ready
+                            incr occurrence_count [expr {[llength $ready]/2}]
+                        }
+                    }
+                }
+                set cur $next
             }
-            if {$cur eq ""} {
-                break
+        } finally {
+            if {[llength $ranges]} {
+                set attempted 1
+                $textwidget tag add $tagname {*}$ranges
+                incr occurrence_count [expr {[llength $ranges]/2}]
             }
-            if {[_is_whole_word_at $textwidget $cur $len]} {
-                $textwidget tag add $tagname $cur "$cur + $len char"
-                incr occurrence_count
-            }
-            set cur [$textwidget index "$cur + 1 char"]
         }
+    } msg]
+    # Even if a widget rejects a batch, some ranges may have been
+    # applied. Never retry an uncertain batch or hide a possible edit.
+    if {$attempted} {markTextModified $textwidget}
+    if {$failure} {
+        # Return from the no-widget/blank-word cases remains normal.
+        if {$failure==2} {return}
+        addToStatus "highlight error after $occurrence_count verified occurrences: $msg"
+    } else {
         addToStatus "\n${occurrence_count} occurrences\n"
-        if {$occurrence_count > 0} {
-            markTextModified $textwidget
-        }
-    } msg
-    if {$msg ne ""} {
-        addToStatus "highlight error: $msg"
     }
 }
 

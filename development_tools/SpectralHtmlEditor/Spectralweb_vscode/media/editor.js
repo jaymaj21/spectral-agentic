@@ -90,26 +90,64 @@
     const pendingDocumentSaves = new Map();
     let jsCommandHistoryIndex = -1;
 
-    editor.innerHTML = initialState.initialEditorHtml || '';
-    hydrateEditorControls(editor);
-    hydrateEmbeddedVideoSources(editor);
+    const richPersistenceElement=document.getElementById('rich-persistence-status');
+    const richPersistence=initialState.richPersistenceFeedback===true&&richPersistenceElement&&globalThis.SpectralRichPersistence?
+        SpectralRichPersistence(status=>{
+            const labels={checking:'Checking rich save state…',clean:'Rich layer saved',dirty:'● Unsaved rich changes',review:'● Rich preview needs review / Save',
+                'source-only':'Source open · rich companion not yet saved',saving:'Saving rich view…',unconfirmed:'● Rich save not confirmed; keep the draft open'};
+            richPersistenceElement.hidden=false;richPersistenceElement.dataset.state=status;
+            richPersistenceElement.textContent=labels[status]||labels.checking;
+        }):null;
+    const openingStatus=document.getElementById('spectral-opening-status');
+    if(openingStatus)openingStatus.textContent='Opening and verifying rich source…';
+    // For a newly opened, companion-absent source the host generates
+    // literal escaped source+BR markup. Recheck the exact generator
+    // before taking the plain-only fast path; arbitrary companion
+    // markup still goes through all hydration/verification.
+    const openingMarkup=initialState.initialEditorHtml||'';
+    const generatedPlain=initialState.generatedPlainOpening===true&&
+        typeof initialState.sourceText==='string'&&openingMarkup===textToSpectralHtml(initialState.sourceText);
+    editor.innerHTML=openingMarkup;
+    let openingPlain=generatedPlain?projectGeneratedPlainOpening(editor):null;
+    let openingPlainOnly=openingPlain!==null,openingMismatch=false;
+    if(!openingPlainOnly){hydrateEditorControls(editor);hydrateEmbeddedVideoSources(editor);openingPlain=getPlainText();}
     setStatus(`${initialState.sourceFileName || 'source'} -> ${initialState.richLayerFileName || 'rich layer'}`);
-    if (typeof initialState.sourceText === 'string' &&
-        getPlainText() !== cleanInvisibleChars(initialState.sourceText)) {
-        // Do not trust saved metadata alone: old versions could pair current
-        // metadata with stale rich markup. Notify the host before any edits.
-        vscode.postMessage({ type: 'initialProjectionMismatch' });
-        editor.innerHTML = textToSpectralHtml(initialState.sourceText);
+    // This is the actual live DOM projection, not the expected source.
+    // Reuse it in the immutable readiness snapshot; previously large
+    // fresh opens traversed the complete source twice synchronously.
+    if(typeof initialState.sourceText==='string'&&openingPlain!==cleanInvisibleChars(initialState.sourceText)){
+        // Never trust metadata alone. Preserve stale rich data on host.
+        openingMismatch=true;
+        vscode.postMessage({type:'initialProjectionMismatch'});
+        editor.innerHTML=textToSpectralHtml(initialState.sourceText);
+        openingPlain=projectGeneratedPlainOpening(editor);openingPlainOnly=openingPlain!==null;
+        if(!openingPlainOnly)openingPlain=getPlainText();
         setStatus('Stale rich markup detected; opened current source.');
     }
 
-    let sipEpoch = 0;
-    const sipObserver = new MutationObserver(records => { if (records.length) sipEpoch++; });
-    sipObserver.observe(editor, { subtree: true, childList: true, attributes: true, characterData: true });
-    // Replay only the immutable opening snapshot, never a later edited DOM.
-    // A hidden/suspended webview can miss a readiness message or resume late.
+    let sipEpoch=0;
+    const sipObserver=new MutationObserver(records=>{if(records.length)sipEpoch++;});
+    sipObserver.observe(editor,{subtree:true,childList:true,attributes:true,characterData:true});
     const openingRefreshGeneration=richRefreshGeneration;
-    let openingRefreshSnapshot=openingRefreshGeneration?captureSipSnapshot():null;
+    // Exact rendered HTML is still independently captured. The generated
+    // plain-only tree contains no transients/media to clone or strip.
+    let openingRefreshSnapshot=openingRefreshGeneration?{epoch:currentSipEpoch(),plainText:openingPlain,
+        editorHtml:openingPlainOnly?editor.innerHTML:getEditorHtmlForSave()}:null;
+    if(openingStatus)openingStatus.hidden=true;
+    if(openingRefreshSnapshot)richPersistence?.initialize({...openingRefreshSnapshot,generation:richRefreshGeneration},
+        openingMismatch?'review':initialState.richPersistenceStatus||'checking');
+    function projectGeneratedPlainOpening(root){
+        // Independently verify the browser's actual flat text+BR tree.
+        // No CSS selector walk, clone, layout read or second projection.
+        // A surprising element/attributed BR falls back to generic proof.
+        const parts=[];
+        for(const child of root.childNodes){
+            if(child.nodeType===Node.TEXT_NODE)parts.push(child.textContent);
+            else if(child.nodeType===Node.ELEMENT_NODE&&child.tagName.toUpperCase()==='BR'&&child.attributes.length===0)parts.push('\n');
+            else return null;
+        }
+        return cleanInvisibleChars(parts.join(''));
+    }
     function announceRichViewReady(){
         if(openingRefreshSnapshot&&richRefreshGeneration===openingRefreshGeneration)
             vscode.postMessage({type:'richViewReady',generation:openingRefreshGeneration,snapshot:openingRefreshSnapshot});
@@ -443,16 +481,34 @@
 
     editor.addEventListener('click', handleUuidPickClick, true);
     editor.addEventListener('click', handleSvgTextEditClick, true);
-    editor.addEventListener('click', event => {
-        if(event.isTrusted!==true||typeof SIPTypedLink==='undefined')return;
+    function handlePassiveTypedLinkClick(event) {
         const button=event.target?.closest?.('button.spectral-typed-link');
-        if(!button||!editor.contains(button))return;
-        event.preventDefault();event.stopPropagation();
-        const intent=SIPTypedLink.localLinkIntent(editor,button,event.isTrusted);
-        if(!intent){setStatus('Unverified or ambiguous passive reference.');return;}
-        if(intent.kind==='editor-id'){intent.target.scrollIntoView({block:'center'});return;}
-        vscode.postMessage({type:'openPassiveTypedLink',id:intent.id,raw:intent.raw,generation:richRefreshGeneration,epoch:currentSipEpoch()});
-    },true);
+        if(!button||!editor.contains(button))return false;
+        // Reserved carriers must never fall through to authored handlers,
+        // including malformed/synthetic clicks. A prior picker can consume
+        // the gesture, but cannot authorize reference navigation.
+        const consumed=event.defaultPrevented;
+        event.preventDefault();event.stopImmediatePropagation?.();
+        if(consumed||event.isTrusted!==true||(event.button!==undefined&&event.button!==0)||
+            event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return true;
+        if(typeof SIPTypedLink==='undefined'){setStatus('Passive reference support unavailable.');return true;}
+        const detail=SIPTypedLink.inspectLocalLink(editor,button);
+        if(detail.status!=='verified'){
+            const messages={
+                invalid:'This is not a verified canonical passive reference.',
+                'ambiguous-reference':'Reference identity is ambiguous (possibly copied). No target opened. Preserve the original and recreate any intended copy with a new reference.',
+                'reserved-target':'The reference points to itself or the reserved editor root.',
+                'missing-target':'Referenced editor ID is absent from this document.',
+                'ambiguous-target':'Referenced editor ID is duplicated; no target opened.'
+            };
+            setStatus(messages[detail.status]||'Unverified passive reference.');return true;
+        }
+        const p=detail.reference;
+        if(p.target.kind==='editor-id'){detail.target.scrollIntoView({block:'center'});return true;}
+        vscode.postMessage({type:'openPassiveTypedLink',id:p.id,raw:p.html,generation:richRefreshGeneration,epoch:currentSipEpoch()});
+        return true;
+    }
+    editor.addEventListener('click', handlePassiveTypedLinkClick,true);
     editor.addEventListener('input', scheduleSend);
     editor.addEventListener('copy', handleEditorCopy);
     editor.addEventListener('paste', handleEditorPaste);
@@ -468,6 +524,24 @@
     });
     editor.addEventListener('focus', saveEditorRange);
     editor.addEventListener('dblclick', handleEditorDoubleClick);
+    // Local operator explicitly enables these timings. The read-only
+    // popup can be copied manually; no automatic transmission or source
+    // metadata collection. Default off for ordinary editing.
+    document.getElementById('local-perf-toggle')?.addEventListener('click',event=>{
+        const meter=globalThis.SpectralLocalPerformance;
+        if(!meter)return setStatus('Local performance diagnostics unavailable.');
+        if(meter.isEnabled())meter.stop();else meter.start();
+        const enabled=meter.isEnabled(),button=event.currentTarget;
+        button.setAttribute('aria-pressed',String(enabled));
+        button.textContent=enabled?'Stop performance diagnostics':'Start performance diagnostics';
+        setStatus(enabled?'Local performance timing enabled. No code, search text or file identity recorded.':'Local performance timing stopped. Show the report to inspect the collected counters.');
+    });
+    document.getElementById('local-perf-report')?.addEventListener('click',()=>{
+        const meter=globalThis.SpectralLocalPerformance;
+        if(!meter)return setStatus('Local performance diagnostics unavailable.');
+        if(textPopup&&textPopup.style.display!=='none'&&typeof textPopupCallback==='function')return setStatus('Finish or cancel the current note/text edit before opening performance diagnostics.');
+        showTextPopup(JSON.stringify(meter.report(),null,2),'Local performance report (no source, query or file identity)');
+    });
 
     document.addEventListener('keydown', event => {
         if ((event.ctrlKey || event.metaKey) && event.altKey && event.shiftKey && event.key.toLowerCase()==='r') {
@@ -498,15 +572,14 @@
             diffnotes();
         } else if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 's') {
             event.preventDefault();
+            if(textPopup&&textPopup.style.display==='block'&&typeof textPopupCallback==='function'){
+                setStatus('Finish or cancel the note/text edit before saving the rich view.');return;
+            }
             window.clearTimeout(sendTimer);
-            vscode.postMessage({
-                type: 'saveAll',
-                intent: 'rich-commit',
-                generation: richRefreshGeneration,
-                sipEpoch: currentSipEpoch(),
-                plainText: getPlainText(),
-                editorHtml: getEditorHtmlForSave()
-            });
+            const snapshot={type:'saveAll',intent:'rich-commit',generation:richRefreshGeneration,
+                sipEpoch:currentSipEpoch(),plainText:getPlainText(),editorHtml:getEditorHtmlForSave()};
+            richPersistence?.beginSave(snapshot);
+            vscode.postMessage(snapshot);
         } else if (event.ctrlKey && event.altKey && event.key === 'K') {
             event.preventDefault();
             keepHighlightLines();
@@ -634,7 +707,13 @@
             openingRefreshSnapshot=null; // do not repeatedly send a large rich DOM on focus
         } else if(message.type==='richViewReadyRequest' && message.generation===richRefreshGeneration) {
             announceRichViewReady();
+        } else if(message.type==='richPersistenceResult'){
+            if(richPersistence&&message.external===true&&message.status==='saved'&&message.generation===richRefreshGeneration&&message.sipEpoch===currentSipEpoch()){
+                const snapshot=captureSipSnapshot();
+                if(snapshot.epoch===message.sipEpoch)richPersistence.initialize({...snapshot,generation:richRefreshGeneration},'clean');
+            }else richPersistence?.result(message,richRefreshGeneration,currentSipEpoch());
         } else if (message.type === 'externalTextChanged') {
+            richPersistence?.review();
             setStatus('Plain source changed outside rich editor; save source to attempt safe reconciliation. Rich edits are preserved.');
         } else if (message.type === 'richVersionAdopted' && message.generation===richRefreshGeneration) {
             setStatus('Rich version adopted in source buffer. Review and save from rich editor when ready.');
@@ -677,6 +756,7 @@
     // Hydrating a saved view is not a user edit. Do not send a synthetic
     // changed message at startup, which would mark harmless DOM normalization dirty.
     function scheduleSend() {
+        if(typeof richPersistence!=='undefined')richPersistence?.edited();
         window.clearTimeout(sendTimer);
         sendTimer = window.setTimeout(sendChangeNow, 300);
     }
@@ -1105,14 +1185,14 @@
     }
 
     function sendChangeNow() {
-        window.clearTimeout(sendTimer);
-        vscode.postMessage({
-            type: 'changed',
-            generation: richRefreshGeneration,
-            sipEpoch: currentSipEpoch(),
-            plainText: getPlainText(),
-            editorHtml: getEditorHtmlForSave()
-        });
+        const meter=globalThis.SpectralLocalPerformance,ticket=meter?.begin('rich-change-serialization');
+        try{
+            window.clearTimeout(sendTimer);
+            const snapshot={type:'changed',generation:richRefreshGeneration,sipEpoch:currentSipEpoch(),
+                plainText:getPlainText(),editorHtml:getEditorHtmlForSave()};
+            if(typeof richPersistence!=='undefined')richPersistence?.observed(snapshot);
+            vscode.postMessage(snapshot);
+        }finally{meter?.finish(ticket);}
     }
 
     // Fixed-purpose SIP bridge: never calls the legacy evaluator or
@@ -1183,6 +1263,7 @@
                 },
                 accept:generation=>{
                     richRefreshGeneration=generation;
+                    if(typeof richPersistence!=='undefined')richPersistence?.review();
                     openingRefreshSnapshot=null;
                     window.clearTimeout(sendTimer);sendTimer=null;
                     // Prior rich undo/ranges describe the old source.
@@ -1413,6 +1494,7 @@
             redoStack = [];
             window.clearTimeout(sendTimer);
             committed = true;
+            if(typeof richPersistence!=='undefined')richPersistence?.edited();
             reply(true,{snapshot:after,insertedIds:inserted.map(n=>n.id)});
             setStatus('SIP/1 rich items inserted. Use Ctrl+S when ready to save.');
         } catch (_) {
@@ -10182,16 +10264,17 @@
     }
 
     function handleEditorDoubleClick(event) {
-        const word = getDoubleClickHighlightText(event);
-        if (!word) {
-            return;
-        }
-
-        const count = highlightRegexRobust(word, 0, false);
-        if (count > 0) {
-            setStatus(`${count} occurrence${count === 1 ? '' : 's'} highlighted for "${word}"`);
-            scheduleSend();
-        }
+        const meter=globalThis.SpectralLocalPerformance,ticket=meter?.begin('double-click-highlight');
+        let count=null;
+        try{
+            const word = getDoubleClickHighlightText(event);
+            if (!word) {count=0;return;}
+            count = highlightRegexRobust(word, 0, false);
+            if (count > 0) {
+                setStatus(`${count} occurrence${count === 1 ? '' : 's'} highlighted for "${word}"`);
+                scheduleSend();
+            }
+        }finally{meter?.finish(ticket,count);}
     }
 
     const doubleClickTokenOptionIds = [
@@ -10221,52 +10304,62 @@
     });
 
     function getDoubleClickHighlightText(event) {
-        const selected = getSelectedTextInsideEditor().trim();
-        const multiwordMode = document.getElementById('doubleClickMultiwordMode')?.checked;
-        const punctuationTokenMode = document.getElementById('doubleClickPunctuationTokenMode')?.checked;
-        const hyphenatedMode = document.getElementById('doubleClickHyphenatedMode')?.checked;
-        if (doubleClickWordBridge === null && !multiwordMode && !punctuationTokenMode && !hyphenatedMode) {
-            return selected;
+        const target=event?.target;
+        const scope=target?.nodeType===Node.TEXT_NODE?target.parentElement:target;
+        if(cursorInsertMode||event?.detail>2||!scope||!editor.contains(scope)||
+            scope.closest?.('button,a,textarea,#textPopup,.cursor,.cursor-marker,.line-number,.spectral-attachment'))return '';
+        const multiwordMode=document.getElementById('doubleClickMultiwordMode')?.checked;
+        const punctuationTokenMode=document.getElementById('doubleClickPunctuationTokenMode')?.checked;
+        const hyphenatedMode=document.getElementById('doubleClickHyphenatedMode')?.checked;
+        const mode=doubleClickWordBridge!==null?'custom':multiwordMode?'phrase':punctuationTokenMode?'punctuation':hyphenatedMode?'hyphen':'word';
+        const selection=window.getSelection(),range=selection?.rangeCount?selection.getRangeAt(0):null;
+        const selected=range&&!range.collapsed&&editor.contains(range.commonAncestorContainer)?selection.toString().trim():'';
+        const pointer=event.isTrusted!==false&&Number.isFinite(event.clientX)&&Number.isFinite(event.clientY);
+        if(!pointer&&mode==='word'&&selected)return selected; // existing explicit synthetic/local selection workflow
+        // Native WebView selection may be empty, a collapsed caret, or
+        // the previous word when dblclick arrives. For actual clicks,
+        // prove the hit in the editor, never choose a random first
+        // descendant text node or an unrelated old selection.
+        let hit=null;
+        if(pointer)try{hit=rangeFromPoint(event.clientX,event.clientY);}catch{/* no point support */}
+        let textNode=getTextNodeForDoubleClickRange(hit,null),offsetRange=hit;
+        const svgScope=scope.closest?.('svg');
+        const selectedHere=selected&&!selected.includes('\n')&&(!pointer||doubleClickRangeContainsPoint(range,event)||Boolean(svgScope&&svgScope.contains(range.commonAncestorContainer)));
+        if(!textNode&&selectedHere){textNode=getTextNodeForDoubleClickRange(range,event);offsetRange=range;}
+        const parent=textNode?.parentElement;
+        if(textNode&&parent&&editor.contains(textNode)&&!parent.closest('button,a,textarea,#textPopup,.cursor,.cursor-marker,.line-number,.spectral-attachment')){
+            const offset=getDoubleClickTextOffset(textNode,offsetRange);
+            const token=getDoubleClickTokenAtOffset(textNode.nodeValue||'',offset,mode);
+            if(token){
+                const tokenRange=document.createRange();tokenRange.setStart(textNode,token.start);tokenRange.setEnd(textNode,token.end);
+                if(!pointer||doubleClickRangeContainsPoint(tokenRange,event)){
+                    // Keep a verified native selection spanning adjacent
+                    // formatting nodes, or a non-ASCII browser word.
+                    if(mode==='word'&&selectedHere&&!/\s/.test(selected)&&selected.includes(token.text)&&selected.length>token.text.length)
+                        return selected;
+                    return token.text;
+                }
+            }
         }
-
-        const selection = window.getSelection();
-        const range = selection && selection.rangeCount ? selection.getRangeAt(0) : null;
-        const textNode = getTextNodeForDoubleClickRange(range, event);
-        if (!textNode) {
-            return selected;
-        }
-
-        const offset = getDoubleClickTextOffset(textNode, range);
-        let expanded = '';
-        if (doubleClickWordBridge !== null) {
-            expanded = getTokenSequenceAtTextOffset(textNode.nodeValue || '', offset, 'custom');
-        } else if (multiwordMode) {
-            expanded = getTokenSequenceAtTextOffset(textNode.nodeValue || '', offset, 'phrase');
-        } else if (punctuationTokenMode) {
-            expanded = getTokenSequenceAtTextOffset(textNode.nodeValue || '', offset, 'punctuation');
-        } else {
-            expanded = getTokenSequenceAtTextOffset(textNode.nodeValue || '', offset, 'hyphen');
-        }
-        return expanded || selected;
+        // Preserve genuine selected Unicode/punctuation words (including
+        // SVG text) when browser caret-hit APIs cannot furnish a text node.
+        // Synthetic/local programmatic double-clicks retain selection use.
+        return selectedHere&&(mode!=='word'||!/\s/.test(selected))?selected:'';
     }
 
-    function getTextNodeForDoubleClickRange(range, event) {
-        if (range) {
-            if (range.startContainer && range.startContainer.nodeType === Node.TEXT_NODE) {
-                return range.startContainer;
-            }
-            if (range.commonAncestorContainer && range.commonAncestorContainer.nodeType === Node.TEXT_NODE) {
-                return range.commonAncestorContainer;
-            }
+    function doubleClickRangeContainsPoint(range,event){
+        if(!range)return false;
+        try{
+            return Array.from(range.getClientRects()).some(r=>r.width>0&&r.height>0&&
+                event.clientX>=r.left-1&&event.clientX<=r.right+1&&event.clientY>=r.top-1&&event.clientY<=r.bottom+1);
+        }catch{return false;}
+    }
+    function getTextNodeForDoubleClickRange(range,event) {
+        if(range){
+            if(range.startContainer?.nodeType===Node.TEXT_NODE)return range.startContainer;
+            if(range.commonAncestorContainer?.nodeType===Node.TEXT_NODE)return range.commonAncestorContainer;
         }
-        if (event?.target?.nodeType === Node.TEXT_NODE) {
-            return event.target;
-        }
-        if (event?.target) {
-            const walker = document.createTreeWalker(event.target, NodeFilter.SHOW_TEXT);
-            return walker.nextNode();
-        }
-        return null;
+        return event?.target?.nodeType===Node.TEXT_NODE?event.target:null;
     }
 
     function getDoubleClickTextOffset(textNode, range) {
@@ -10276,28 +10369,26 @@
         return 0;
     }
 
-    function getTokenSequenceAtTextOffset(text, offset, mode) {
-        const source = String(text || '');
-        if (!source) return '';
-        const safeOffset = Math.max(0, Math.min(offset, Math.max(0, source.length - 1)));
-        const connectors = mode === 'custom' ? doubleClickWordBridge
-            : mode === 'phrase' ? ' -'
-            : mode === 'punctuation' ? '-.,/:+*&' : '-';
-        // Hex escapes keep supplied characters literal inside the character class.
-        const connectorClass = Array.from(new Set((connectors || '').split('')))
-            .map(character => String.fromCharCode(92) + 'u' + character.charCodeAt(0).toString(16).padStart(4, '0'))
-            .join('');
-        const tokenPattern = new RegExp('[A-Za-z0-9_]+' +
-            (connectorClass ? '(?:[' + connectorClass + ']+[A-Za-z0-9_]+)*' : ''), 'g');
+    function getDoubleClickTokenAtOffset(text,offset,mode) {
+        const source=String(text||'');
+        if(!source||!Number.isInteger(offset)||offset<0||offset>source.length)return null;
+        // Match the same code identifier boundaries as whole-word
+        // highlighting, preserving the explicit connector modes.
+        const connectors=mode==='word'?'':mode==='custom'?doubleClickWordBridge:
+            mode==='phrase'?' -':mode==='punctuation'?'-.,/:+*&':'-';
+        const connectorClass=Array.from(new Set((connectors||'').split('')))
+            .map(character=>String.fromCharCode(92)+'u'+character.charCodeAt(0).toString(16).padStart(4,'0')).join('');
+        const word='[A-Za-z0-9_$]+',tokenPattern=new RegExp(word+(connectorClass?'(?:['+connectorClass+']+'+word+')*':''),'g');
         let match;
-        while ((match = tokenPattern.exec(source)) !== null) {
-            const start = match.index;
-            const end = start + match[0].length;
-            if (safeOffset >= start && safeOffset <= end) {
-                return match[0].trim();
-            }
+        while((match=tokenPattern.exec(source))!==null){
+            const start=match.index,end=start+match[0].length;
+            if(offset>=start&&offset<=end)return {text:match[0],start,end};
+            if(start>offset)break;
         }
-        return '';
+        return null;
+    }
+    function getTokenSequenceAtTextOffset(text,offset,mode) {
+        return getDoubleClickTokenAtOffset(text,offset,mode)?.text??'';
     }
 
     // Keep small-document cleanup, but avoid a whole-document layout-dependent
@@ -10345,6 +10436,12 @@
     }
 
     function highlightPattern(pattern, colid, explicitFlags) {
+        const meter=globalThis.SpectralLocalPerformance,ticket=meter?.begin('regex-search-highlight');
+        let count=null;
+        try{count=highlightPatternImpl(pattern,colid,explicitFlags);return count;}
+        finally{meter?.finish(ticket,count);}
+    }
+    function highlightPatternImpl(pattern, colid, explicitFlags) {
         const source = String(pattern || '').trim();
         if (!source) {
             return 0;

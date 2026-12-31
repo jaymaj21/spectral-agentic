@@ -571,3 +571,67 @@ media are omitted with diagnostics; ambiguous/malformed editor boundaries
 are refused. Open files with unsaved edits are refused; changing the selected
 files invalidates the frozen review on file notifications or when the panel
 becomes visible. Reopen the command to compare freshly saved copies.
+
+### Compare passive reference details
+
+In the rich-layout two-way review or either pair in multi-pane merge review,
+select a changed canonical Spectral passive reference, then **Compare selected
+references** (or **Read selected reference** for a one-sided change). The
+same fixed read-only popup displays literal labels and full exact HTTPS or
+editor-ID targets. Clicking an unchanged reference also opens its details;
+only a unique strong verified rendered counterpart supplies a second card.
+Weak, duplicate, unpaired or mixed note/reference matches cannot manufacture
+a counterpart. Older target-only evidence remains one-sided. Neither the
+child document nor the parent popup navigates or opens a URL; controls use
+literal text only. Find now includes canonical displayed reference labels and
+exact targets, showing which field matched. Close/Escape restores focus
+without changing review position.
+
+### Advisory capture context in the rich-layout popup
+
+Note details now include the bounded source-text, identity/payload and
+local-neighbourhood capture observations computed by the host, where a
+declaration exists. Missing declarations mean unknown context, not a proven
+error. The source observation and local matching are independent: a whole
+file may change while nearby raw lines remain the same. A standalone HTML
+comparison has no independent compiler source, so source and local checks
+remain explicitly unverified even if the derived text matches. The current
+payload/declaration and local binding observations remain separate.
+
+Select a changed SVG/styled card, image or audio item and choose **Compare
+selected media contexts** or **Read selected media context**. Click a
+diagram/image directly for its details, including unchanged items; audio
+controls still retain their ordinary playback action. The popup shows only
+bounded literal label previews and closed context statuses, not raw media or
+capture hashes. Unique strong same-kind correspondence is required for a
+paired popup. These are advisory observations, not proof of correctness,
+authorship or permission to save. The existing technical review remains
+the complete capture queue; capture drift is not a content change.
+
+
+### Capture review: newly changed advisory evidence
+
+Choose **Capture review** in the faithful viewer's Show filter. New/changed
+capture risk in a strongly and uniquely matched same-kind note/media record
+is surfaced here even if its raw enrichment content has not changed. For
+example, a distant code edit can leave a diagram's local neighbourhood and
+identity intact but change its whole-source capture observation. The default
+All changes list and exact merge choice navigation retain their original
+indices and counts. Capture advisories have their own amber dashed cues,
+review labels, Find evidence and omitted count (up to 1,000 advisory stops);
+they are not read/write controls or a correctness verdict. Identical old
+risk, unpaired or mixed-kind records, missing declarations and standalone
+derived-only source cannot manufacture a new independent advisory. The
+complete technical capture review remains available for all flags, including
+preexisting and unpaired evidence.
+
+The four-pane merge view also has a **Capture review (advisory, separate
+from conflicts)** section above its actual merge choices. It gives separate
+directional counts for Left → Right and Ancestor → verified merged output,
+including omissions. The output card explicitly remains unavailable before
+a verified output rather than reporting zero. **Review branch capture
+advisories** and **Review merged output capture advisories** open their own
+row's Capture review filter and scroll/focus that row, without calling the
+merge choice bridge. A later navigation supersedes a pending earlier one;
+closed/unavailable rows refuse. Counts do not contribute to unresolved
+conflict counts or authorize Save/export.

@@ -9,7 +9,8 @@ const CATEGORIES=Object.freeze([
         action('Open rich editor','Current source','Open the selected source with its Spectral HTML companion. Reconciliation may retain a recovery copy.','spectralweb.openRichEditor','source'),
         action('Inspect captured explanations','Read-only review','Inspect saved note, diagram, styled text or media context; optional new audit from the review.','spectralweb.inspectCapturedExplanations'),
         action('Record audio explanation','Edit rich layer','Record from the microphone after local confirmation; source remains plain.','spectralweb.insertAudioRecording','rich'),
-        action('Save rich HTML layer','Current companion','Explicitly save the current rich companion through the ordinary guarded save path.','spectralweb.saveRichLayer','rich')
+        action('Save rich HTML layer','Current companion','Explicitly save the current rich companion through the ordinary guarded save path.','spectralweb.saveRichLayer','rich'),
+        action('Inspect saved explanations for active pair','Confirm current saved pair','Use the focused source or rich editor and its conventional .html companion; unsaved drafts are not included.','spectralweb.inspectActiveExplanations','activePair')
     ]),
     category('Review & merge','Compare saved files or Git history','Review source and explanation changes separately; originals stay untouched during review.',[
         action('Visual diff · two saved versions','Review; optional new audit','Select two saved source/HTML pairs, compare code and enrichments.','spectralweb.openVisualDiffReview'),
@@ -85,6 +86,12 @@ async function openSpectralWorkbench(vscode,provider){
         const current=activeRich(provider);
         if(!originalRich||!current||current[0]!==originalRich[0]||current[1]!==originalRich[1]){
             vscode.window.showInformationMessage('Spectral: Focus the intended named rich editor, then reopen Workbench. No action was started.');return;
+        }
+    }else if(chosen.target==='activePair'){
+        const current=activeRich(provider);
+        if(originalRich?(!current||current[0]!==originalRich[0]||current[1]!==originalRich[1]):
+            (current||!originalSource||vscode.window.activeTextEditor?.document!==originalSource)){
+            vscode.window.showInformationMessage('Spectral: Focus the intended saved pair, then reopen Workbench. No action was started.');return;
         }
     }else if(chosen.target==='source'&&(!originalSource||vscode.window.activeTextEditor?.document!==originalSource)){
         vscode.window.showInformationMessage('Spectral: Focus the intended source editor, then reopen Workbench. No action was started.');return;

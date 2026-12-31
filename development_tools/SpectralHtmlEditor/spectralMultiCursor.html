@@ -57,11 +57,25 @@
                 <button type="button" id="bindExactSource">Bind source to current rich view</button>
                 <button type="button" id="downloadExactSource" disabled>Download verified source</button>
                 <button type="button" id="downloadExactCompanion" disabled>Download verified companion HTML</button>
+                <button type="button" id="downloadExactPair" disabled title="Download exact source and matching rich HTML together without overwriting either original">Download verified pair (ZIP)</button>
                 <button type="button" id="downloadSourceRecovery">Download previous rich recovery</button>
                 <span id="exactSourceStatus" role="status">No exact source bound.</span>
             </div>
         </details>
         <input type="file" id="exactSourceLoader" hidden>
+        <dialog id="standalonePassiveReferenceDialog" aria-labelledby="passiveReferenceHeading">
+            <h3 id="passiveReferenceHeading">Insert passive reference</h3>
+            <p>The reference is rich annotation only, placed after the original selection. No URL opens.</p>
+            <form id="standalonePassiveReferenceForm">
+                <label>Reuse a reference from this document <select id="standalonePassiveReferenceReuse"></select></label>
+                <p id="standalonePassiveReferenceReuseStatus" role="status"></p>
+                <label>Literal label <input id="standalonePassiveReferenceLabel" type="text" maxlength="1024" required></label>
+                <label>HTTPS URL or #exact-editor-ID <input id="standalonePassiveReferenceTarget" type="text" maxlength="4096" required></label>
+                <p id="standalonePassiveReferenceStatus" role="status"></p>
+                <button type="submit">Insert reference</button>
+                <button type="button" id="standalonePassiveReferenceCancel">Cancel</button>
+            </form>
+        </dialog>
         <details class="toolbar-menu">
             <summary title="Search options">Options</summary>
             <div class="toolbar-menu-panel">
@@ -85,6 +99,7 @@
         <button onclick="target()" onmousedown="event.preventDefault()" title="Set target">🎯</button>
         <button onclick="link()" onmousedown="event.preventDefault()" title="Create link to target">[🔗]</button>
         <button onclick="xlink()" onmousedown="event.preventDefault()" title="Create external link">ext🔗</button>
+        <button type="button" id="insertPassiveReferenceButton" title="Insert a source-neutral passive reference at the original caret">+ Reference</button>
         <button onclick="clearFormattingInSelection()" title="Clear highlighting/formatting from selection">Clear Formatting</button>
         <input type="color" id="editorBgColor" title="Editor Background Color" value="#e3e3e3">
         <button onclick="setDefaultFont()" title="Set default font and size">𝒟ℱ</button>
@@ -1224,6 +1239,42 @@ function getLegacyNoteMessageFromOnclick(btn) {
     }
 }
 
+// Passive Spectral references imported from VS Code or another portable
+// editor use the exact shared canonical link grammar. Inspection is
+// local human-only literal text; neither an HTTPS URL nor an editor ID
+// becomes a navigation action in this portable reviewer.
+function standalonePassiveReferenceDetail(root,button) {
+    if (!root || !button || !root.contains(button)) return null;
+    const detail=SpectralStandaloneTypedLink.inspectLocalLink(root,button);
+    if(detail.status==='invalid')return {status:'invalid',text:'This is not a verified canonical passive reference. No target is opened.'};
+    if(detail.status==='ambiguous-reference')return {status:'ambiguous',text:'The reference identity is ambiguous (possibly copied). Preserve the original and recreate any intended copy with a new reference. No target is opened.'};
+    const canonical=detail.reference,target=canonical.target;
+    if(target.kind==='https')return {status:'verified',text:'Label: '+canonical.label+'\nPassive HTTPS reference: '+target.url+'\n\nRead-only inspection; the URL is not opened.'};
+    const targetStatus={
+        verified:'One exact target is present in this editor.',
+        'missing-target':'Target absent or ambiguous in this editor: absent.',
+        'ambiguous-target':'Target absent or ambiguous in this editor: duplicated ID.',
+        'reserved-target':'Target is the reference itself or reserved editor root.'
+    };
+    return {status:'verified',text:'Label: '+canonical.label+'\nPassive editor reference: '+target.id+'\n\n'+
+        (targetStatus[detail.status]||'Target not verified.')+' Read-only inspection; no navigation.'};
+}
+function handleStandalonePassiveReferenceClick(event) {
+    const root=document.getElementById('editor'),button=event.target?.closest?.('button.spectral-typed-link');
+    if(!button||!root?.contains(button))return false;
+    const consumed=event.defaultPrevented;
+    // Reserved typed-link carriers never invoke an authored click action,
+    // including malformed lookalikes. Synthetic/modifier clicks do not
+    // open a popup. This is not a sanitizer for other imported markup.
+    event.preventDefault();event.stopImmediatePropagation?.();
+    if(consumed||event.isTrusted!==true||(event.button!==undefined&&event.button!==0)||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return true;
+    const detail=standalonePassiveReferenceDetail(root,button);
+    if(!detail)return true;
+    if(detail.status!=='verified'){setStatus(detail.text);return true;}
+    showTextPopup(detail.text,'Passive reference (read-only)');
+    return true;
+}
+
 function hydrateEditorControls(root = document.getElementById('editor'), includeSelf=false) {
     if (!root) return;
     const select=selector=>[...(includeSelf&&root.matches?.(selector)?[root]:[]),...root.querySelectorAll(selector)];
@@ -2180,6 +2231,7 @@ function searchnotes(searchValue, opts = {}) {
         const resultHeader = document.getElementById('searchResults' + colid + 'Header');
 
         if (resultDiv && resultListing) {
+            clearStandaloneHighlightResults(resultListing);
             resultListing.innerHTML = '';
             if (resultHeader) {
                 resultHeader.textContent = `Note Search Results ${colid}: ${matches.length} match(es)`;
@@ -2523,6 +2575,13 @@ function selectText(containerid) {
     word-wrap: break-word;       // Internet Explorer 5.5+ 
   }
         
+        .standalone-result-pager {
+          display: flex;
+          align-items: center;
+          justify-content: space-between;
+          gap: 6px;
+          margin: 6px 0;
+        }
         .searchResultsListing {
           font-family: var(--spectral-editor-font);
           max-height: 300px;       /* or any height you prefer */
@@ -3342,7 +3401,7 @@ function makeSourceFragment(document,logical){
     }
     return fragment;
 }
-// An explicitly bound, unchanged exact source can accompany the rich tree
+// Explicitly bound exact source, or explicitly reviewed changed bytes, can accompany the rich tree
 // in a VS Code-compatible read-only envelope. One framing LF before and
 // after the fragment is delimiter, not material source whitespace.
 // No path authority, scripts or hidden source edits are introduced.
@@ -3360,10 +3419,180 @@ function buildBoundCompanion({opening,fragment,raw,logicalProjection,name,styles
     const csp="default-src 'none'; script-src 'none'; connect-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src data:; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'";
     return '<!DOCTYPE html>\n<html><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="'+csp+'">'+styles.map(x=>'<style>'+x+'</style>').join('\n')+'</head><body>\n'+opening+'\n'+fragment+'\n</div>\n<script id="spectralweb-metadata" type="application/json">'+data+'</'+'script>\n</body></html>\n';
 }
-module.exports={sourceModel,normalizeEol,makeSourceFragment,buildBoundCompanion};
+// A single portable, uncompressed archive is useful in a browser: it
+// avoids two potentially blocked downloads and cannot overwrite either
+// original. No ZIP reader, arbitrary path, network or filesystem access.
+const MAX_PAIR_BYTES=24*1024*1024;
+function pairName(name){
+    if(!scalar(name)||name.length===0||new TextEncoder().encode(name).length>230||
+       /[\x00-\x1f\x7f<>:"/\\|?*]/.test(name)||/[. ]$/.test(name)||
+       /^(?:con|prn|aux|nul|conin\$|conout\$|clock\$|com[1-9¹²³]|lpt[1-9¹²³])$/i.test(name.split('.')[0].trimEnd()))
+        throw Error('Pair ZIP requires a portable safe source basename (no paths, device names, trailing dots/spaces or reserved characters).');
+    return name;
+}
+const crcTable=Uint32Array.from({length:256},(_,i)=>{
+    let c=i;for(let n=0;n<8;n++)c=c&1?(c>>>1)^0xedb88320:c>>>1;return c>>>0;
+});
+function crc32(bytes){
+    let c=0xffffffff;for(const b of bytes)c=(c>>>8)^crcTable[(c^b)&255];return (c^0xffffffff)>>>0;
+}
+function buildBoundPairArchive({name,sourceBytes,opening,fragment,logicalProjection,styles=[]}){
+    pairName(name);
+    if(!ArrayBuffer.isView(sourceBytes)||sourceBytes.BYTES_PER_ELEMENT!==1||sourceBytes.byteLength>MAX_BYTES)
+        throw Error('Pair ZIP requires bounded exact UTF-8 source bytes.');
+    if(typeof opening!=='string'||opening.length>65536||typeof fragment!=='string'||fragment.length>8*1024*1024)
+        throw Error('Pair companion editor boundary exceeds bounded serialization budget.');
+    const escaped=name.replace(/&/g,'&amp;');
+    const declared=[...opening.matchAll(/\sdata-source-file="([^"]*)"/g)];
+    if(declared.length!==1||![escaped,escaped.replace(/\u00a0/g,'&nbsp;')].includes(declared[0][1]))
+        throw Error('Pair companion source name does not match the selected basename.');
+    const source=new Uint8Array(sourceBytes.buffer,sourceBytes.byteOffset,sourceBytes.byteLength).slice();
+    const enc=new TextEncoder(),raw=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(source);
+    if(!bytesEqual(enc.encode(raw),source))throw Error('Pair source bytes do not round-trip.');
+    // Build the companion from these exact bytes, not an independent
+    // caller-supplied HTML file or metadata declaration.
+    const companion=enc.encode(buildBoundCompanion({name,opening,fragment,raw,logicalProjection,styles}));
+    if(source.length+companion.length>MAX_PAIR_BYTES)throw Error('Verified pair exceeds standalone ZIP byte budget.');
+    const entries=[[enc.encode(name),source],[enc.encode(name+'.html'),companion]];
+    const locals=entries.reduce((n,[name,data])=>n+30+name.length+data.length,0);
+    const directory=entries.reduce((n,[name])=>n+46+name.length,0);
+    const out=new Uint8Array(locals+directory+22),v=new DataView(out.buffer);
+    const u16=(o,n)=>v.setUint16(o,n,true),u32=(o,n)=>v.setUint32(o,n,true);
+    const flags=0x800,dosDate=0x21; // UTF-8 names; deterministic 1980-01-01, stored method.
+    let l=0,c=locals;
+    for(const [filename,data] of entries){
+        const offset=l,crc=crc32(data),n=filename.length,len=data.length;
+        u32(l,0x04034b50);u16(l+4,20);u16(l+6,flags);u16(l+8,0);
+        u16(l+10,0);u16(l+12,dosDate);u32(l+14,crc);u32(l+18,len);u32(l+22,len);
+        u16(l+26,n);u16(l+28,0);out.set(filename,l+30);out.set(data,l+30+n);l+=30+n+len;
+        u32(c,0x02014b50);u16(c+4,20);u16(c+6,20);u16(c+8,flags);u16(c+10,0);
+        u16(c+12,0);u16(c+14,dosDate);u32(c+16,crc);u32(c+20,len);u32(c+24,len);
+        u16(c+28,n);u16(c+30,0);u16(c+32,0);u16(c+34,0);u16(c+36,0);u32(c+38,0);u32(c+42,offset);
+        out.set(filename,c+46);c+=46+n;
+    }
+    if(l!==locals||c!==locals+directory)throw Error('Pair ZIP offset proof failed.');
+    u32(c,0x06054b50);u16(c+4,0);u16(c+6,0);u16(c+8,2);u16(c+10,2);u32(c+12,directory);u32(c+16,locals);u16(c+20,0);
+    return out;
+}
+module.exports={sourceModel,normalizeEol,makeSourceFragment,buildBoundCompanion,buildBoundPairArchive};
 
 })(authority,function(name){if(name==='./sourceProjection')return projection.exports;throw Error('Unknown fixed source dependency');});
+const link={exports:{}};
+(function(module){
+'use strict';
+const SIPTypedLink=(()=>{
+// Inert source-neutral typed link data only. No navigation, socket grant,
+// filesystem operation, arbitrary HTML, CSS or received script execution.
+const exact=(x,keys)=>x&&typeof x==='object'&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
+const idValid=s=>typeof s==='string'&&s.length<=128&&/^[A-Za-z][A-Za-z0-9_.:-]*$/.test(s)&&!/[\r\n]/.test(s);
+const printable=x=>typeof x==='string'&&x.length<=1024&&Array.from(x).length<=512&&/[^ ]/.test(x)&&!(/[^\p{L}\p{M}\p{N}\p{P}\p{S} ]/u.test(x));
+const escText=s=>s.replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+const escAttr=s=>escText(s).replace(/"/g,'&quot;');
+const decode=s=>s.replace(/&(amp|lt|gt|quot);/g,(_,c)=>({amp:'&',lt:'<',gt:'>',quot:'"'}[c]));
+function canonicalLink(payload,id){
+    if(!exact(payload,Object.hasOwn(payload??{},'id')?['kind','label','target','id']:['kind','label','target'])||payload.kind!=='link'||
+        !idValid(id)||Object.hasOwn(payload,'id')&&payload.id!==id||!printable(payload.label))throw Error('Invalid literal typed link identity or label.');
+    const t=payload.target;let kind,value;
+    if(exact(t,['kind','url'])&&t.kind==='https'){
+        if(typeof t.url!=='string'||t.url.length>4096||!t.url.startsWith('https://')||/[\s\p{Cc}\p{Cf}\\]/u.test(t.url))throw Error('Literal HTTPS URL required.');
+        let url;try{url=new URL(t.url);}catch{throw Error('Invalid HTTPS URL.');}
+        if(url.protocol!=='https:'||!url.hostname||url.username||url.password||url.href.length>4096||
+            /%0[0-9a-f]|%1[0-9a-f]|%7f/i.test(url.href))throw Error('HTTPS link contains forbidden credentials/control encoding.');
+        kind='https';value=url.href;
+    }else if(exact(t,['kind','id'])&&t.kind==='editor-id'&&idValid(t.id)){
+        kind='editor-id';value=t.id;
+    }else throw Error('Typed link target must be HTTPS or an exact editor ID.');
+    const html='<button type="button" class="spectral-typed-link" id="'+id+'" data-spectral-link-kind="'+kind+'" data-spectral-link-target="'+escAttr(value)+'">'+escText(payload.label)+'</button>';
+    return {format:'spectral-passive-typed-link-v1',id,label:payload.label,target:kind==='https'?{kind,url:value}:{kind,id:value},html,passive:true};
+}
+function recognizeTypedLink(raw,expectedId){
+    if(typeof raw!=='string'||raw.length>32768)return null;
+    const m=/^<button type="button" class="spectral-typed-link" id="([A-Za-z][A-Za-z0-9_.:-]{0,127})" data-spectral-link-kind="(https|editor-id)" data-spectral-link-target="([^"<>]*)">([^<>]*)<\/button>$/.exec(raw);
+    if(!m||m[1]!==expectedId)return null;
+    try{
+        const p=canonicalLink({kind:'link',label:decode(m[4]),target:m[2]==='https'?{kind:'https',url:decode(m[3])}:{kind:'editor-id',id:decode(m[3])}},expectedId);
+        return p.html===raw?p:null;
+    }catch{return null;}
+}
+// Detached, fixed native node construction. Never use innerHTML or set
+// href, event handlers or other active attributes. The caller must still
+// prove source/HTML projection and unique ID at transaction commit.
+function createTypedLinkNode(document,payload,id){
+    const p=canonicalLink(payload,id);
+    const node=document.createElement('button');
+    node.setAttribute('type','button');
+    node.setAttribute('class','spectral-typed-link');
+    node.setAttribute('id',p.id);
+    node.setAttribute('data-spectral-link-kind',p.target.kind);
+    node.setAttribute('data-spectral-link-target',p.target.kind==='https'?p.target.url:p.target.id);
+    node.textContent=p.label;
+    if(!recognizeTypedLink(node.outerHTML,p.id))throw Error('Native typed link serialization is not canonical.');
+    return node;
+}
+// Explain exact ID conflicts without guessing which copy is authoritative.
+// The editor root is reserved; descendants include opaque media and authored
+// IDs, not just semantic inventory records. Neither inspection nor intent
+// mutates a reference or resolves a duplicate by silently renaming it.
+function inspectLocalLink(editor,button) {
+    if(!editor?.contains?.(button)||typeof button?.outerHTML!=='string')return {status:'invalid'};
+    const reference=recognizeTypedLink(button.outerHTML,button.id);
+    if(!reference)return {status:'invalid'};
+    const nodes=Array.from(editor.querySelectorAll('[id]'));
+    const own=nodes.filter(n=>n.id===reference.id);
+    if(editor.id===reference.id||own.length!==1||own[0]!==button)return {status:'ambiguous-reference',reference};
+    if(reference.target.kind==='https')return {status:'verified',reference};
+    const targetId=reference.target.id;
+    if(targetId===editor.id||targetId===reference.id)return {status:'reserved-target',reference};
+    const targets=nodes.filter(n=>n.id===targetId);
+    if(!targets.length)return {status:'missing-target',reference};
+    if(targets.length!==1)return {status:'ambiguous-target',reference};
+    return {status:'verified',reference,target:targets[0]};
+}
+// Human local click only. A duplicate button or target identity cannot
+// navigate. Exact DOM identity is compared without injecting a selector.
+function localLinkIntent(editor,button,trusted) {
+    if(trusted!==true)return null;
+    const detail=inspectLocalLink(editor,button);
+    if(detail.status!=='verified')return null;
+    const p=detail.reference;
+    return p.target.kind==='https'?{kind:'https',id:p.id,raw:p.html}:{kind:'editor-id',target:detail.target};
+}
+// Read-only catalogue for explicit same-document reuse. Only descriptor
+// data is copied, never the previous ID or arbitrary markup. Count all
+// eligible references even when the bounded picker omits later entries.
+function reusableReferenceCatalog(candidates,idCounts,rootId='editor'){
+    const references=[];let total=0,unavailable=0;
+    for(const candidate of candidates){
+        const p=recognizeTypedLink(candidate.raw,candidate.id);
+        if(!p||p.id===rootId||idCounts.get(p.id)!==1||
+            p.target.kind==='editor-id'&&(p.target.id===rootId||p.target.id===p.id||idCounts.get(p.target.id)!==1)){
+            unavailable++;continue;
+        }
+        total++;
+        if(references.length<100)references.push({id:p.id,label:p.label,target:p.target});
+    }
+    return {references,total,omitted:total-references.length,unavailable};
+}
+function localReusableReferences(root){
+    const counts=new Map();
+    for(const n of root.querySelectorAll('[id]'))counts.set(n.id,(counts.get(n.id)||0)+1);
+    // HTML controls inside opaque/hidden containers are not presented as
+    // ordinary reusable references. All their IDs still count as collisions.
+    const candidates=(function*(){
+        for(const n of root.querySelectorAll('button.spectral-typed-link')){
+            if(n.parentElement?.closest('button,svg,img,picture,audio,video,canvas,object,embed,iframe,script,style,template,.note-button,.image-button-reveal,.spectral-attachment,.cursor,.cursor-marker,.line-number'))continue;
+            yield {id:n.id,raw:n.outerHTML};
+        }
+    })();
+    return reusableReferenceCatalog(candidates,counts,root.id);
+}
+return Object.freeze({canonicalLink,recognizeTypedLink,createTypedLinkNode,inspectLocalLink,localLinkIntent,reusableReferenceCatalog,localReusableReferences});
+})();
+if(typeof module==='object'&&module.exports)module.exports=SIPTypedLink;
+
+})(link);
 global.SpectralStandaloneSourceAuthority=Object.freeze(authority.exports);
+global.SpectralStandaloneTypedLink=Object.freeze(link.exports);
 })(globalThis);
 // END GENERATED STANDALONE SOURCE CORE
         const isMac = /Mac/i.test(navigator.platform);
@@ -4359,15 +4588,127 @@ function getEditorHTML() {
         }
  
     
+  // Monotone intersection of ordered text records with nonempty regex
+  // matches. Unlike a per-match full scan, each earlier record is skipped
+  // once. matchAll advances zero-width matches without adding empty spans.
+  function collectStandaloneHighlightPieces(text, records, regex) {
+    let first=0,matchOrdinal=0;
+    const pieces=[];
+    for(const match of text.matchAll(regex)){
+        if(!match[0].length)continue;
+        matchOrdinal++;
+        const start=match.index,end=start+match[0].length;
+        while(first<records.length&&records[first].end<=start)first++;
+        for(let i=first;i<records.length&&records[i].start<end;i++){
+            const r=records[i],a=Math.max(start,r.start),b=Math.min(end,r.end);
+            if(a<b)pieces.push({node:r.node,spanStart:a-r.start,spanEnd:b-r.start,absoluteStart:a,absoluteEnd:b,matchOrdinal,matchText:match[0]});
+        }
+    }
+    return pieces;
+  }
+
+  // For the search path each nonempty piece is entirely inside one
+  // text node. The only intersecting highlight elements are ancestors.
+  // Retain the old outer-first HTML then SVG clearing order without a
+  // whole-document selector scan per hit.
+  function clearStandaloneSingleNodeHighlights(range,editor,node) {
+    const htmlSpans=[],svgSpans=[];
+    for(let p=node.parentElement;p&&p!==editor;p=p.parentElement){
+        if(p.matches('.highlight,.highlight1,.highlight2,.highlight3,.highlight4,.highlight5,.highlight6,.highlight7'))htmlSpans.push(p);
+        if(p.matches('tspan[data-spectral-svg-hl],tspan[data-hl-colid]'))svgSpans.push(p);
+    }
+    for(const span of htmlSpans.reverse())if(editor.contains(span)&&rangeIntersectsNode(range,span))splitAndUnwrapHighlightSpan(span,range);
+    for(const span of svgSpans.reverse())if(editor.contains(span)&&rangeIntersectsNode(range,span))splitSvgHighlightTspan(span,range);
+  }
+
+  // Keep complete result records, but instantiate only the visible page
+  // unless the user explicitly elects to show all for popup Find/copy/speech.
+  const standaloneHighlightResultSessions=new WeakMap();
+  const standaloneHighlightPageSize=200;
+  function clearStandaloneHighlightResults(listing){
+    const previous=standaloneHighlightResultSessions.get(listing);
+    if(previous){
+        standaloneHighlightResultSessions.delete(listing);
+        if(previous.nav?.parentNode)previous.nav.remove();
+        previous.records.length=0;
+    }
+    if(listing?.id)stopPopupSpeech(listing.id);
+  }
+  const standaloneResultRef=node=>typeof WeakRef==='function'?new WeakRef(node):{deref:()=>node};
+  function selectStandaloneHighlightResult(session,record){
+    const editor=document.getElementById('editor'),anchor=record.anchor.deref();
+    if(standaloneHighlightResultSessions.get(session.listing)!==session||
+        !anchor||editor!==session.editor.deref()||!editor.contains(anchor)||anchor.id!==record.id||
+        anchor.textContent!==record.anchorText){
+        setStatus('Search result changed or is no longer in this document; run the search again.');
+        return false;
+    }
+    // Bind navigation to the exact originally highlighted element, not
+    // to a possibly reused/duplicated ID. No delayed global scroll target.
+    const range=document.createRange();range.selectNode(anchor);
+    const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
+    savedEditorRange=range.cloneRange();
+    anchor.scrollIntoView({block:'center',inline:'nearest'});
+    return true;
+  }
+  function displayStandaloneHighlightResults(listing,editor,records){
+    clearStandaloneHighlightResults(listing);
+    const session={listing,editor:standaloneResultRef(editor),records,page:0,all:false,nav:null};
+    standaloneHighlightResultSessions.set(listing,session);
+    const pages=Math.max(1,Math.ceil(records.length/standaloneHighlightPageSize));
+    const render=()=>{
+        if(standaloneHighlightResultSessions.get(listing)!==session)return;
+        stopPopupSpeech(listing.id);
+        const start=session.all?0:session.page*standaloneHighlightPageSize;
+        const end=session.all?records.length:Math.min(records.length,start+standaloneHighlightPageSize);
+        listing.textContent='';
+        if(session.nav?.parentNode)session.nav.remove();
+        session.nav=null;
+        if(pages>1){
+            const nav=document.createElement('div');nav.className='standalone-result-pager';
+            function button(label,disabled,action){
+                const b=document.createElement('button');b.type='button';b.textContent=label;b.disabled=disabled;
+                b.addEventListener('click',()=>{if(standaloneHighlightResultSessions.get(listing)!==session)return;action();render();});
+                return b;
+            }
+            const count=document.createElement('span');
+            count.textContent=session.all?`All ${records.length} results`:`${start+1}–${end} of ${records.length}`;
+            nav.appendChild(button('Previous',session.all||session.page===0,()=>session.page--));
+            nav.appendChild(count);
+            nav.appendChild(button('Next',session.all||session.page===pages-1,()=>session.page++));
+            const toggle=button(session.all?'Page view':'Show all',false,()=>{session.all=!session.all;});
+            toggle.title='Show all for whole-list Find, copy or read-aloud. Paged view uses the visible results.';
+            nav.appendChild(toggle);listing.parentNode.insertBefore(nav,listing);session.nav=nav;
+        }
+        const rows=document.createDocumentFragment();
+        for(let i=start;i<end;i++){
+            const record=records[i];
+            rows.appendChild(document.createTextNode("#"+(i+1)+"\t"+escapeTextWithLineBreaks(record.beforeText)));
+            const link=document.createElement('a');link.href='#'+record.id;link.textContent=record.text;link.style.display='inline';
+            link.addEventListener('click',event=>{event.preventDefault();selectStandaloneHighlightResult(session,record);});
+            rows.appendChild(link);
+            rows.appendChild(document.createTextNode(escapeTextWithLineBreaks(record.afterText)));
+            rows.appendChild(document.createElement('br'));
+        }
+        if(!records.length)rows.appendChild(document.createTextNode('No matches.'));
+        listing.appendChild(rows);listing.scrollTop=0;
+        // Existing popup Find operates on visible results; Show all restores
+        // its former full-list behavior. Rehighlight the active popup query.
+        if(listing.id)popupTextSearchRehighlight(listing.id);
+    };
+    render();
+    return session;
+  }
+
   function highlightRegexRobust(pattern, colid , showResultsListing=false) {
     const editor = document.getElementById('editor');
     const isCaseInsensitive = document.getElementById('caseInsensitive')?.checked;
     const regexFlags = isCaseInsensitive ? 'gim' : 'gm';
-    const regex = new RegExp(pattern, regexFlags);
+    let regex;
+    try{regex=new RegExp(pattern,regexFlags);}catch(error){setStatus("Invalid regex: "+error.message);return 0;}
 
     const hlColor = randomHilightColor();
 
-    const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT, null, false);
     const textNodes = [];
     const svgGroups = new Map(); // container -> { nodes: [{node,start,end}], text: string }
     let textWithNewlines = '';
@@ -4375,10 +4716,11 @@ function getEditorHTML() {
     
     var resultListing = null;
     var resultDiv = null;
-    var resultCount = 0;
+    const listedRecords=[];
     if(showResultsListing && colid >= 1 && colid <= 7){
         resultListing = document.getElementById("searchResults"+colid + "listing");
         resultDiv = document.getElementById("searchResults"+colid );
+        clearStandaloneHighlightResults(resultListing);
         resultListing.innerHTML="";
         resultDiv.style.display="block";
         makeDraggable("searchResults" + colid, "searchResults"+colid+"Header");
@@ -4386,25 +4728,17 @@ function getEditorHTML() {
         hideTools();
     }
 
-    function addNewlineMarkers(node) {
-        const tag = node.tagName?.toLowerCase();
-        if (['div', 'p', 'li', 'tr'].includes(tag)) {
-            textWithNewlines += '\n';
-            offset++;
-        }
-    }
-
-    let node = editor;
-    const highlights = [];
-
+    let visited=0;
     // Traverse and build newline-aware text + offset map
     function traverse(node) {
+        visited++;
         if (node.nodeType === Node.TEXT_NODE) {
             const text = node.textContent;
             const isSvg = node.parentNode && node.parentNode.namespaceURI === 'http://www.w3.org/2000/svg';
             if (text.trim().length > 0) {
                 if (isSvg) {
-                    const container = node.parentElement?.closest('text') || node.parentNode;
+                    const container = node.parentElement?.closest('text');
+                    if(!container)return; // SVG metadata/non-label text stays opaque.
                     let grp = svgGroups.get(container);
                     if (!grp) {
                         grp = { nodes: [], text: '' };
@@ -4423,6 +4757,9 @@ function getEditorHTML() {
             }
         } else if (node.nodeType === Node.ELEMENT_NODE || node.nodeType === Node.DOCUMENT_FRAGMENT_NODE) {
             const tag = node.tagName?.toLowerCase();
+            if(['script','style','foreignobject'].includes(tag))return;
+            if(node!==editor&&node.namespaceURI!=='http://www.w3.org/2000/svg'&&
+                node.matches?.('button,textarea,input,style,script,img,picture,audio,video,canvas,object,embed,iframe,.note-button,.image-button-reveal,.spectral-attachment,.cursor,.cursor-marker,.line-number'))return;
 
             if (['div', 'p', 'li', 'tr', 'br'].includes(tag)) {
                 textWithNewlines += '\n';
@@ -4442,71 +4779,26 @@ function getEditorHTML() {
 
     traverse(editor);
 
-    // Run regex match over text with virtual newlines for HTML/text content
-    let match;
-    while ((match = regex.exec(textWithNewlines)) !== null) {
-        const matchStart = match.index;
-        const matchEnd = match.index + match[0].length;
+    const highlights=collectStandaloneHighlightPieces(textWithNewlines,textNodes,regex);
+    const bulk=visited>=4096||highlights.length>=256;
 
-        // Map to text nodes
-        textNodes.forEach(({ node, start, end }) => {
-            if (end <= matchStart || start >= matchEnd) return;
-
-            const spanStart = Math.max(start, matchStart) - start;
-            const spanEnd = Math.min(end, matchEnd) - start;
-
-            highlights.push({ node, spanStart, spanEnd });
-        });
+    if(resultListing){
+        for(const piece of highlights){
+            piece.anchorId=`srch_${generateGUID()}`;
+            // Read bounded context from the regex stream before DOM edits.
+            piece.beforeText=textWithNewlines.slice(Math.max(0,piece.absoluteStart-40),piece.absoluteStart).split('\n').pop();
+            piece.afterText=textWithNewlines.slice(piece.absoluteEnd,piece.absoluteEnd+40).split('\n')[0];
+            piece.matchedText=piece.node.textContent.slice(piece.spanStart,piece.spanEnd);
+        }
     }
 
-    if(showResultsListing && colid >= 1 && colid <= 7){
-        highlights.forEach(({ node, spanStart, spanEnd }, index) => {
-            const range = document.createRange();
-            range.setStart(node, spanStart);
-            range.setEnd(node, spanEnd);
-            const anchorId = `srch_${generateGUID()}`;
-            highlights[index].anchorId = anchorId;
-            const afterText = getTextFromRangeEndToNextNewline(range);
-            const beforeText = getTextFromLastNewlineToRangeStart(range);
-
-            ++ resultCount;
-            resultListing.appendChild(document.createTextNode("#"+resultCount+"\t"+ escapeTextWithLineBreaks(beforeText.substr(-40))));
-
-            const resultAnchor = document.createElement('a');
-            resultAnchor.href = `#${anchorId}`;
-            resultAnchor.innerText = range.toString();
-            resultAnchor.style.display = 'inline';
-            resultAnchor.setAttribute("onclick","selectText('"+anchorId + "')");
-
-            resultListing.appendChild(resultAnchor);
-            resultListing.appendChild(document.createTextNode(escapeTextWithLineBreaks(afterText.substr(0,40))));
-            resultListing.appendChild(document.createElement('br'));
-        });
-    }
-
-    // Apply highlights in reverse DOM order so wrapping ranges does not disturb later offsets.
-    const highlightsToApply = highlights.slice().sort((a, b) => {
-        if (a.node === b.node) return b.spanStart - a.spanStart;
-        return textNodes.indexOf(b.node) - textNodes.indexOf(a.node);
-    });
-
-    function isSvgTextNode(n) {
-        return n && n.nodeType === Node.TEXT_NODE && n.parentNode && n.parentNode.namespaceURI === 'http://www.w3.org/2000/svg';
-    }
+    // Already in document and match order. Reverse all pieces.
+    const highlightsToApply=highlights.slice().reverse();
 
     function createSvgHighlight(node, spanStart, spanEnd, { color, colid, anchorId }) {
-        const text = node.textContent || '';
-        const before = text.slice(0, spanStart);
-        const mid = text.slice(spanStart, spanEnd);
-        const after = text.slice(spanEnd);
-        const parent = node.parentNode;
-        if (!parent) return null;
-
-        const frag = document.createDocumentFragment();
-        if (before) frag.appendChild(document.createTextNode(before));
-
+        const parent=node.parentNode;
+        if(!parent||!editor.contains(node)||spanStart<0||spanEnd>node.length||spanEnd<=spanStart)return null;
         const tspan = document.createElementNS('http://www.w3.org/2000/svg', 'tspan');
-        tspan.textContent = mid;
         tspan.setAttribute('data-spectral-svg-hl', '1');
         if (colid != null) tspan.setAttribute('data-hl-colid', colid);
         if (color) tspan.setAttribute('data-hl-color', color);
@@ -4533,9 +4825,12 @@ function getEditorHTML() {
         tspan.setAttribute('stroke-linejoin', 'round');
         if (anchorId) tspan.id = anchorId;
 
-        frag.appendChild(tspan);
-        if (after) frag.appendChild(document.createTextNode(after));
-        parent.replaceChild(frag, node);
+        // Retain the original prefix text node, so another earlier match
+        // in this same label remains addressable in reverse order.
+        if(spanEnd<node.length)node.splitText(spanEnd);
+        const middle=spanStart?node.splitText(spanStart):node;
+        middle.parentNode.insertBefore(tspan,middle);
+        tspan.appendChild(middle);
         return tspan;
     }
 
@@ -4546,24 +4841,24 @@ function getEditorHTML() {
     }
     const effectiveColor = colid === 0 ? hlColor : (colorFromButton || hlColor);
 
-    let totalMatches = highlights.length;
-    highlightsToApply.forEach(({ node, spanStart, spanEnd, anchorId }) => {
-        const range = document.createRange();
-        range.setStart(node, spanStart);
-        range.setEnd(node, spanEnd);
-        const matchText = range.toString();
-        const isSvg = isSvgTextNode(node);
-
-        if (isSvg) {
-            clearHighlightsInRange(range, editor);
-            const tspan = createSvgHighlight(node, spanStart, spanEnd, { color: effectiveColor, colid, anchorId });
-            void tspan;
-            return;
+    const overlapSelector='.highlight,.highlight1,.highlight2,.highlight3,.highlight4,.highlight5,.highlight6,.highlight7,tspan[data-spectral-svg-hl],tspan[data-hl-colid]';
+    let totalMatches=0,skipped=0;
+    const colorSel=document.getElementById("colorChooser").value;
+    const fontSel=document.getElementById("fontChooser").value;
+    const sizeSel=document.getElementById("sizeChooser").value;
+    highlightsToApply.forEach(piece => {
+        const {node,spanStart,spanEnd,anchorId}=piece;
+        if(!editor.contains(node)||spanStart<0||spanEnd>node.length||spanEnd<=spanStart){skipped++;return;}
+        const needsClear=!!node.parentElement?.closest(overlapSelector);
+        const direct=bulk&&!needsClear&&!removeUnderlineMode;
+        let range=null;
+        if(!direct){
+            range=document.createRange();range.setStart(node,spanStart);range.setEnd(node,spanEnd);
+            // Nonempty range wholly within a text node: only an ancestor
+            // highlight can overlap it. Keep legacy clearing for those.
+            if(needsClear)clearStandaloneSingleNodeHighlights(range,editor,node);
         }
-        
-        const span = document.createElement('span');
-        clearHighlightsInRange(range, editor);
-
+        const span=document.createElement('span');
         span.className = colid === 0 ? 'highlight' : 'highlight' + colid;
         if (colid >=1 && colid <= 7 ) {
             span.style.backgroundColor = colorFromButton;
@@ -4584,10 +4879,6 @@ function getEditorHTML() {
         if(removeBoldMode) span.style.fontWeight = 'normal';
         if(removeItalicsMode) span.style.fontStyle = 'normal';
 
-        const colorSel = document.getElementById("colorChooser").value;
-        const fontSel = document.getElementById("fontChooser").value;
-        const sizeSel = document.getElementById("sizeChooser").value;
-
         span.style.color = colorSel;
 
         if(fontSel !== "No Selection") {
@@ -4600,49 +4891,64 @@ function getEditorHTML() {
         // Special handling of underline removal
         if(removeUnderlineMode) removeUnderlineHelper('editor', range);
 
-       range.surroundContents(span);
+        if(direct){
+            if(spanEnd<node.length)node.splitText(spanEnd);
+            const middle=spanStart?node.splitText(spanStart):node;
+            middle.parentNode.insertBefore(span,middle);
+            span.appendChild(middle);
+        }else{
+            if(range.collapsed||!editor.contains(range.commonAncestorContainer)){skipped++;return;}
+            range.surroundContents(span);
+        }
+        piece.appliedNode=span;
+        totalMatches++;
     });
 
-    // SVG grouping scan: find matches across sibling text nodes within each <text> container
-    const svgRegex = new RegExp(regex.source, regex.flags);
-    svgGroups.forEach(grp => {
-        if (!grp.text) return;
-        svgRegex.lastIndex = 0;
-        let m;
-    while ((m = svgRegex.exec(grp.text)) !== null) {
-        const mStart = m.index;
-        const mEnd = m.index + m[0].length;
-        const anchorId = (showResultsListing && colid >=1 && colid <=7) ? `srch_${generateGUID()}` : null;
-        totalMatches++;
-        grp.nodes.forEach(({ node, start, end }) => {
-            if (end <= mStart || start >= mEnd) return;
-            const spanStart = Math.max(start, mStart) - start;
-            const spanEnd = Math.min(end, mEnd) - start;
-            const range = document.createRange();
-            range.setStart(node, spanStart);
-            range.setEnd(node, spanEnd);
-            clearHighlightsInRange(range, editor);
-            const tspan = createSvgHighlight(node, spanStart, spanEnd, { color: effectiveColor, colid, anchorId });
-            void tspan;
-        });
-            if (showResultsListing && anchorId) {
-                ++ resultCount; 
-                resultListing.appendChild(document.createTextNode("#"+resultCount+"\t"));
-                const resultAnchor = document.createElement('a');
-                resultAnchor.href = `#${anchorId}`;
-                resultAnchor.innerText = m[0];
-                resultAnchor.style.display = 'inline';
-                resultAnchor.setAttribute("onclick","selectText('"+anchorId + "')");
-                resultListing.appendChild(resultAnchor);
-                resultListing.appendChild(document.createElement('br'));
+    if(resultListing){
+        for(const piece of highlights){
+            if(!piece.appliedNode)continue;
+            listedRecords.push({anchor:standaloneResultRef(piece.appliedNode),id:piece.anchorId,anchorText:piece.matchedText,
+                text:piece.matchedText,beforeText:piece.beforeText,afterText:piece.afterText});
+        }
+    }
+
+    // Same ordered scan for each isolated SVG text group. Apply right to
+    // left, and create only one listing anchor for a multi-piece hit.
+    const svgRegex=new RegExp(regex.source,regex.flags);
+    svgGroups.forEach(grp=>{
+        if(!grp.text)return;
+        const pieces=collectStandaloneHighlightPieces(grp.text,grp.nodes,svgRegex),groups=new Map();
+        for(const piece of pieces)if(!groups.has(piece.matchOrdinal))
+            groups.set(piece.matchOrdinal,{text:piece.matchText,applied:[]});
+        for(const piece of pieces.slice().reverse()){
+            let {node,spanStart,spanEnd}=piece;
+            if(!editor.contains(node)||spanEnd>node.length||spanEnd<=spanStart){skipped++;continue;}
+            if(node.parentElement?.closest(overlapSelector)){
+                const range=document.createRange();range.setStart(node,spanStart);range.setEnd(node,spanEnd);
+                const expected=range.toString();
+                clearStandaloneSingleNodeHighlights(range,editor,node);
+                if(range.collapsed||range.startContainer!==range.endContainer||
+                    range.startContainer.nodeType!==Node.TEXT_NODE||
+                    !editor.contains(range.startContainer)||range.toString()!==expected){skipped++;continue;}
+                node=range.startContainer;spanStart=range.startOffset;spanEnd=range.endOffset;
+            }
+            const tspan=createSvgHighlight(node,spanStart,spanEnd,{color:effectiveColor,colid,anchorId:null});
+            if(tspan)groups.get(piece.matchOrdinal).applied.unshift(tspan);else skipped++;
+        }
+        for(const group of groups.values()){
+            if(!group.applied.length)continue;
+            totalMatches++;
+            if(resultListing){
+                const anchor=group.applied[0],anchorId=`srch_${generateGUID()}`;anchor.id=anchorId;
+                listedRecords.push({anchor:standaloneResultRef(anchor),id:anchorId,anchorText:anchor.textContent,text:group.text,beforeText:'',afterText:''});
             }
         }
     });
 
-    if (totalMatches > 0) {
-        normalizeEditorDom(editor, { quiet: true });
-    }
-    setStatus(`${totalMatches} match(es) for pattern: ${pattern}`);
+    if(totalMatches>0 && !bulk && !resultListing)normalizeEditorDom(editor,{quiet:true});
+    if(resultListing)displayStandaloneHighlightResults(resultListing,editor,listedRecords);
+    setStatus(`${totalMatches} match(es) for pattern: ${pattern}${skipped?'; '+skipped+' changed/unavailable piece(s), rerun search':''}`);
+    return totalMatches;
 }
 
 
@@ -4839,6 +5145,8 @@ function exactSourceStatus(message){
     if(button)button.disabled=!standaloneSourceBinding;
     const companion=document.getElementById('downloadExactCompanion');
     if(companion)companion.disabled=!standaloneSourceBinding;
+    const pair=document.getElementById('downloadExactPair');
+    if(pair)pair.disabled=!standaloneSourceBinding;
     setStatus(message);
 }
 function clearStandaloneSourceBinding(){
@@ -4849,6 +5157,8 @@ function clearStandaloneSourceBinding(){
     if(button)button.disabled=true;
     const companion=document.getElementById('downloadExactCompanion');
     if(companion)companion.disabled=true;
+    const pair=document.getElementById('downloadExactPair');
+    if(pair)pair.disabled=true;
 }
 function standaloneExactProjection(root){
     const clone=root.cloneNode(true);
@@ -4934,12 +5244,16 @@ function verifiedStandaloneSourceDownload(){
         requestExactSourceDownload(new Blob([rechecked.bytes],{type:'application/octet-stream'}),binding.name);
     }
     if(candidate.status==='original-bytes'){emit();return;}
+    reviewStandaloneSourceDownload(binding,candidate,emit,false);
+}
+function reviewStandaloneSourceDownload(binding,candidate,emit,pair){
     // Changed compiler-visible source is separate from annotation-only
     // export; deliberate local inspection and confirmation required.
     const d=document.createElement('dialog');
     if(typeof d.showModal!=='function')throw Error('Changed source needs a browser with local source review dialog.');
     const text=(tag,value)=>{const n=document.createElement(tag);n.textContent=value;return n;};
-    d.append(text('h2','Review changed source before download'),text('p','Exact computed UTF-8 bytes: '+candidate.bytes.length+'. The browser may normalise line endings in this displayed text; the downloaded bytes are independently verified.'));
+    d.append(text('h2',pair?'Review changed source before pair download':'Review changed source before download'),text('p','Exact computed UTF-8 bytes: '+candidate.bytes.length+'. The browser may normalise line endings in this displayed text; the downloaded bytes are independently verified.'));
+    if(pair)d.append(text('p','This ZIP contains the proposed source and matching current rich companion. It does not save, overwrite or rebind your original files. Extract into a separate folder to review.'));
     const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
     const original=binding.model.preview(binding.model.logical);
     for(const [label,bytes] of [['Original source',original.bytes],['Proposed source download',candidate.bytes]]){
@@ -4947,10 +5261,12 @@ function verifiedStandaloneSourceDownload(){
         preview.value=decoder.decode(bytes);preview.setAttribute('aria-label',label);
         d.append(text('p',label),preview);
     }
-    const done=text('button','Download this verified source'),cancel=text('button','Cancel');
+    const done=text('button',pair?'Download this verified pair':'Download this verified source'),cancel=text('button','Cancel');
     done.type=cancel.type='button';d.append(done,cancel);
-    done.addEventListener('click',()=>{try{emit();}catch(error){exactSourceStatus(error.message);}finally{d.close();}});
-    cancel.addEventListener('click',()=>d.close());d.addEventListener('close',()=>d.remove());
+    let settled=false;
+    done.addEventListener('click',()=>{if(settled)return;settled=true;try{emit();}catch(error){exactSourceStatus(error.message);}finally{d.close();}});
+    cancel.addEventListener('click',()=>{if(settled)return;settled=true;d.close();});
+    d.addEventListener('close',()=>{settled=true;d.remove();});
     document.body.appendChild(d);d.showModal();
 }
 function verifiedStandaloneCompanionDownload(){
@@ -4961,21 +5277,50 @@ function verifiedStandaloneCompanionDownload(){
     // changed source must first be reviewed, downloaded and rebound.
     const original=binding.model.preview(observed);
     if(original.status!=='original-bytes')throw Error('Download reviewed source and rebind before exporting the exact companion.');
+    const inputs=standaloneBoundCompanionInputs(binding,editor,binding.model.logical);
+    const raw=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(original.bytes);
+    const companion=SpectralStandaloneSourceAuthority.buildBoundCompanion({...inputs,raw});
+    if(standaloneSourceBinding!==binding||!standaloneFileLoadCurrent(snapshot)||standaloneExactProjection(editor)!==observed)throw Error('Editor changed before companion download; retry.');
+    requestExactSourceDownload(new Blob([companion],{type:'text/html;charset=utf-8'}),binding.name+'.html');
+}
+function standaloneBoundCompanionInputs(binding,editor,expectedLogical){
     const clone=editor.cloneNode(true);
     stripStandaloneTransientMarkers(clone);
     materializeEmbeddedVideoSources(clone);
     clone.setAttribute('data-source-file',binding.name);
     clone.setAttribute('data-spectral-standalone','true');
     const logical=standaloneExactProjection(clone);
-    if(logical!==binding.model.logical)throw Error('Companion clone changes exact logical source.');
+    if(logical!==expectedLogical)throw Error('Companion clone changes exact logical source.');
     const fragment=clone.innerHTML,outer=clone.outerHTML;
     const start=outer.length-fragment.length-6;
     if(start<1||outer.slice(start,-6)!==fragment||!outer.endsWith('</div>'))throw Error('Cannot verify serialized editor boundary.');
     const styles=[document.querySelector('#inline-style'),document.querySelector('#'+IMPORTED_EDITOR_CSS_STYLE_ID)].filter(Boolean).map(n=>n.textContent??'');
-    const raw=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(original.bytes);
-    const companion=SpectralStandaloneSourceAuthority.buildBoundCompanion({opening:outer.slice(0,start),fragment,raw,logicalProjection:logical,name:binding.name,styles});
-    if(standaloneSourceBinding!==binding||!standaloneFileLoadCurrent(snapshot)||standaloneExactProjection(editor)!==observed)throw Error('Editor changed before companion download; retry.');
-    requestExactSourceDownload(new Blob([companion],{type:'text/html;charset=utf-8'}),binding.name+'.html');
+    return {opening:outer.slice(0,start),fragment,logicalProjection:logical,name:binding.name,styles};
+}
+function verifiedStandalonePairDownload(){
+    const binding=standaloneSourceBinding,editor=document.getElementById('editor');
+    if(!binding||binding.editor!==editor||binding.documentName!==currentFileName)throw Error('Exact source is not bound to this current document.');
+    const snapshot=captureStandaloneFileLoad(editor,null),observed=standaloneExactProjection(editor);
+    const candidate=binding.model.preview(observed,{allowCodeEdit:true});
+    const inputs=standaloneBoundCompanionInputs(binding,editor,observed);
+    const archive=SpectralStandaloneSourceAuthority.buildBoundPairArchive({...inputs,sourceBytes:candidate.bytes});
+    function emit(){
+        if(standaloneSourceBinding!==binding||!standaloneFileLoadCurrent(snapshot)||standaloneExactProjection(editor)!==observed)
+            throw Error('Editor changed since pair preview; retry without downloading.');
+        const rechecked=binding.model.preview(observed,{allowCodeEdit:true});
+        if(rechecked.bytes.length!==candidate.bytes.length||!rechecked.bytes.every((b,i)=>b===candidate.bytes[i]))
+            throw Error('Exact source bytes changed since pair preview.');
+        // Also bind the detached rich clone, including its style and
+        // materialized media evidence, across a changed-source dialog.
+        const now=standaloneBoundCompanionInputs(binding,editor,observed);
+        if(now.opening!==inputs.opening||now.fragment!==inputs.fragment||now.logicalProjection!==inputs.logicalProjection||
+            now.name!==inputs.name||JSON.stringify(now.styles)!==JSON.stringify(inputs.styles)||
+            standaloneSourceBinding!==binding||!standaloneFileLoadCurrent(snapshot))
+            throw Error('Rich companion changed since pair preview; retry without downloading.');
+        requestExactSourceDownload(new Blob([archive],{type:'application/zip'}),binding.name+'.spectral-pair.zip');
+    }
+    if(candidate.status==='original-bytes'){emit();return;}
+    reviewStandaloneSourceDownload(binding,candidate,emit,true);
 }
 function setupStandaloneExactSource(){
     const input=document.getElementById('exactSourceLoader');
@@ -4986,6 +5331,7 @@ function setupStandaloneExactSource(){
         try{await selectStandaloneExactSource(file,selected);}catch(error){exactSourceStatus(error.message);}});
     document.getElementById('downloadExactSource').addEventListener('click',()=>{try{verifiedStandaloneSourceDownload();}catch(error){exactSourceStatus(error.message);}});
     document.getElementById('downloadExactCompanion').addEventListener('click',()=>{try{verifiedStandaloneCompanionDownload();}catch(error){exactSourceStatus(error.message);}});
+    document.getElementById('downloadExactPair').addEventListener('click',()=>{try{verifiedStandalonePairDownload();}catch(error){exactSourceStatus(error.message);}});
     document.getElementById('downloadSourceRecovery').addEventListener('click',()=>{try{downloadPreviousExactSourceDraft();}catch(error){exactSourceStatus(error.message);}});
 }
 setupStandaloneExactSource();
@@ -5915,6 +6261,13 @@ const editor = document.getElementById('editor');
 document.addEventListener('click', handleDiffNotesPickClick, true);
 document.addEventListener('click', handleUuidPickClick, true);
 installSvgPanMode(editor);
+editor.addEventListener('click', handleStandalonePassiveReferenceClick, true);
+document.getElementById('insertPassiveReferenceButton').addEventListener('mousedown',event=>event.preventDefault());
+document.getElementById('insertPassiveReferenceButton').addEventListener('click',openStandalonePassiveReference);
+document.getElementById('standalonePassiveReferenceForm').addEventListener('submit',submitStandalonePassiveReference);
+document.getElementById('standalonePassiveReferenceReuse').addEventListener('change',prefillStandalonePassiveReference);
+document.getElementById('standalonePassiveReferenceCancel').addEventListener('click',closeStandalonePassiveReference);
+document.getElementById('standalonePassiveReferenceDialog').addEventListener('close',releaseStandalonePassiveReference);
 editor.addEventListener('click', handleSvgTextEditClick, true);
 editor.addEventListener('keydown', saveEditorRange);
 editor.addEventListener('click', saveEditorRange);
@@ -11905,7 +12258,7 @@ function openStandaloneMediaPicker(kind,range,accept,mode,insert){
 // A source-neutral import is preflighted in a detached exact-position
 // clone. It never deletes a selection. Check the source projection again
 // after insertion; on unexpected divergence remove only our new node.
-function insertStandaloneImportedMedia(node,target,context){
+function insertStandaloneImportedMedia(node,target,context,{exactRich=false}={}){
     const root=context.snapshot.editor;
     if(!standaloneMediaCurrent(context)||!target.collapsed||!node||node.isConnected||
         !node.matches(sourceExcludedSelector())||sourceExcludedAncestor(target.startContainer,root))throw Error('Verified source-neutral insertion point unavailable.');
@@ -11917,18 +12270,119 @@ function insertStandaloneImportedMedia(node,target,context){
     }
     const candidate=root.cloneNode(true);let container=candidate;
     for(const i of path){container=container.childNodes[i];if(!container)throw Error('Detached insertion point unavailable.');}
-    const trial=document.createRange();trial.setStart(container,target.startOffset);trial.collapse(true);trial.insertNode(node.cloneNode(true));
-    const reparsed=document.createElement('template');reparsed.innerHTML=candidate.innerHTML;
+    const trialNode=node.cloneNode(true),trial=document.createRange();trial.setStart(container,target.startOffset);trial.collapse(true);trial.insertNode(trialNode);
+    const expected=candidate.innerHTML,reparsed=document.createElement('template');reparsed.innerHTML=expected;
     if(standaloneExactProjection(candidate)!==before||standaloneExactProjection(reparsed.content)!==before||
-        reparsed.innerHTML!==candidate.innerHTML||!standaloneMediaCurrent(context))throw Error('Import would alter source, change the rich structure on reload, or editor changed.');
+        reparsed.innerHTML!==expected||!standaloneMediaCurrent(context))throw Error('Import would alter source, change the rich structure on reload, or editor changed.');
+    if(exactRich){
+        // Prove the exact inverse on the detached tree before touching
+        // the live document. No unrelated rich structure may change.
+        trialNode.remove();
+        if(candidate.innerHTML!==original||standaloneExactProjection(candidate)!==before)throw Error('Import would alter unrelated rich content.');
+    }
+    const undoLength=exactRich?undoStack.length:0,oldRedo=exactRich?redoStack:null;
     save();
-    const inserted=insertNodeAtEditorRange(node,target);
-    if(!inserted||standaloneExactProjection(root)!==before){
+    let inserted=null,insertError=null,projectionVerified=false;
+    try{
+        inserted=insertNodeAtEditorRange(node,target);
+        projectionVerified=standaloneExactProjection(root)===before&&(!exactRich||root.innerHTML===expected);
+    }catch(error){insertError=error;}
+    if(insertError||!inserted||!projectionVerified){
         if(root.contains(node))node.remove();
         if(root.innerHTML!==original||standaloneExactProjection(root)!==before)throw Error('Import could not verify rollback. Keep the editor open and inspect the draft.');
-        throw Error('Import would change source; original content preserved.');
+        if(exactRich&&undoStack.length===undoLength+1&&undoStack.at(-1)?.html===original){undoStack.pop();redoStack=oldRedo;}
+        throw Error(exactRich?'Import did not match exact rich preview; original material preserved.':'Import would change source; original content preserved.');
     }
     return inserted;
+}
+
+// Local toolbar workflow only. No command listener or external target
+// opening; the shared typed constructor accepts only the closed payload.
+let standalonePassiveReferenceContext=null;
+function releaseStandalonePassiveReference(event){
+    if(event?.type==='close'&&event.currentTarget?.open)return; // older queued close must not revoke a newer open dialog
+    const context=standalonePassiveReferenceContext;standalonePassiveReferenceContext=null;
+    if(context)standaloneDeferredActions.cancel(context.token);
+}
+function closeStandalonePassiveReference(){
+    releaseStandalonePassiveReference();
+    const dialog=document.getElementById('standalonePassiveReferenceDialog');if(dialog?.open)dialog.close();
+}
+function openStandalonePassiveReference(event){
+    if(event?.isTrusted!==true||(event.button!==undefined&&event.button!==0)||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return false;
+    const dialog=document.getElementById('standalonePassiveReferenceDialog');
+    if(!dialog||dialog.open||standalonePassiveReferenceContext||standaloneSourceLoadBusy||fileLoadInProgress||standaloneDeferredActions.busy()){
+        setStatus('Finish the current local editor action before inserting a reference.');return false;
+    }
+    try{
+        const range=getCurrentEditorRangeOrSaved(),context=captureStandaloneMediaAction('Passive reference',range);
+        standalonePassiveReferenceContext=context;
+        const n=context.captured.start,element=n.nodeType===Node.ELEMENT_NODE?n:n.parentElement;
+        if(element?.closest('[contenteditable="false"]'))throw Error('Insertion point is not editable.');
+        document.getElementById('standalonePassiveReferenceLabel').value='';
+        document.getElementById('standalonePassiveReferenceTarget').value='';
+        document.getElementById('standalonePassiveReferenceStatus').textContent='';
+        const catalog=SpectralStandaloneTypedLink.localReusableReferences(context.snapshot.editor);
+        context.reuseReferences=catalog.references;
+        const select=document.getElementById('standalonePassiveReferenceReuse');
+        select.replaceChildren();
+        const none=document.createElement('option');none.value='';none.textContent='New reference';select.appendChild(none);
+        catalog.references.forEach((reference,i)=>{
+            const option=document.createElement('option');option.value=String(i);
+            option.textContent=reference.label+' — '+(reference.target.kind==='https'?reference.target.url:'#'+reference.target.id)+' ['+reference.id+']';
+            select.appendChild(option);
+        });
+        select.value='';select.disabled=!catalog.references.length;
+        document.getElementById('standalonePassiveReferenceReuseStatus').textContent=
+            catalog.total+' reusable; '+catalog.omitted+' beyond picker limit; '+catalog.unavailable+' unverified or ambiguous.';
+        dialog.showModal();document.getElementById('standalonePassiveReferenceLabel').focus();return true;
+    }catch(error){closeStandalonePassiveReference();setStatus('Passive reference not started: '+error.message);return false;}
+}
+function prefillStandalonePassiveReference(event){
+    if(event?.isTrusted!==true)return false;
+    const context=standalonePassiveReferenceContext;
+    const select=document.getElementById('standalonePassiveReferenceReuse');
+    if(event.currentTarget!==select||!context||!standaloneDeferredActions.valid(context.token)||!standaloneMediaCurrent(context))return false;
+    if(select.value===''){
+        document.getElementById('standalonePassiveReferenceLabel').value='';
+        document.getElementById('standalonePassiveReferenceTarget').value='';
+        document.getElementById('standalonePassiveReferenceStatus').textContent='';
+        return true;
+    }
+    if(!/^(0|[1-9][0-9]*)$/.test(select.value))return false;
+    const reference=context.reuseReferences[Number(select.value)];
+    if(!reference)return false;
+    document.getElementById('standalonePassiveReferenceLabel').value=reference.label;
+    document.getElementById('standalonePassiveReferenceTarget').value=reference.target.kind==='https'?reference.target.url:'#'+reference.target.id;
+    document.getElementById('standalonePassiveReferenceStatus').textContent='Reuses label and target only; insertion creates a new identity.';
+    return true;
+}
+function submitStandalonePassiveReference(event){
+    event?.preventDefault?.();
+    if(event?.isTrusted!==true)return false;
+    const context=standalonePassiveReferenceContext;
+    if(!context)return false;
+    const status=document.getElementById('standalonePassiveReferenceStatus'),root=context.snapshot.editor;
+    if(!standaloneDeferredActions.valid(context.token)||!standaloneMediaCurrent(context)){
+        closeStandalonePassiveReference();setStatus('Passive reference not inserted: original editor or insertion point changed. Retry at the intended location.');return false;
+    }
+    let node;
+    try{
+        const label=document.getElementById('standalonePassiveReferenceLabel').value,
+            value=document.getElementById('standalonePassiveReferenceTarget').value;
+        const target=value.startsWith('#')?{kind:'editor-id',id:value.slice(1)}:{kind:'https',url:value};
+        if(target.kind==='editor-id'&&(root.id===target.id||Array.from(root.querySelectorAll('[id]')).filter(n=>n.id===target.id).length!==1))
+            throw Error('Exact editor-ID target must be present and unique.');
+        const used=spectralNoteIdSet(root);if(root.id)used.add(root.id);
+        const id=freshSpectralNoteId(used,'spectral-ref-');if(!id)throw Error('Secure unique reference ID unavailable.');
+        node=SpectralStandaloneTypedLink.createTypedLinkNode(document,{kind:'link',label,target},id);
+    }catch(error){status.textContent=error.message;return false;}
+    const target=claimStandaloneMediaAction(context);
+    if(!target){closeStandalonePassiveReference();return false;}
+    try{
+        insertStandaloneImportedMedia(node,target,context,{exactRich:true});
+        closeStandalonePassiveReference();setStatus('Inserted passive reference; compiler-visible source unchanged.');return true;
+    }catch(error){closeStandalonePassiveReference();setStatus('Passive reference not inserted: '+error.message);return false;}
 }
 
 function insertDownloadLinkAtSavedRange() {

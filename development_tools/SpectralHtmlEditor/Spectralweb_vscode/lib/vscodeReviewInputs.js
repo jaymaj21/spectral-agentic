@@ -192,13 +192,14 @@ async function selectInputs(vscode,sides,labels,mode,{sourceSuggestion=null}={})
     }
     return files;
 }
+const inodeKey=s=>{
+    const [dev,ino]=s.identity.split(':');
+    return dev&&ino&&ino!=='0'?dev+':'+ino:null;
+};
+const samePhysicalFile=(a,b)=>a.canonical===b.canonical||(inodeKey(a)!==null&&inodeKey(a)===inodeKey(b));
 function rejectCrossRoleAliases(input){
     const sourceRows=input.snapshots.filter(x=>x.kind==='source'),htmlRows=input.snapshots.filter(x=>x.kind==='html');
-    const inodeKey=s=>{
-        const [dev,ino]=s.identity.split(':');
-        return dev&&ino&&ino!=='0'?dev+':'+ino:null;
-    };
-    if(sourceRows.some(a=>htmlRows.some(b=>a.canonical===b.canonical||(inodeKey(a)!==null&&inodeKey(a)===inodeKey(b)))))
+    if(sourceRows.some(a=>htmlRows.some(b=>samePhysicalFile(a,b))))
         throw err('A source and companion refer to the same physical file. Select independently saved source and rich companion files.');
 }
 function conventionalPairDetails(input,sides,labels){
@@ -235,9 +236,26 @@ async function selectConventionalPairs(vscode,sides,labels,mode){
         const html=vscode.Uri.file(filename+'.html');
         files[side]={source,html};
     }
+    return confirmConventionalPairs(vscode,files,sides,labels);
+}
+// Explorer callback is not file authority: require the two actual selected
+// URIs and a primary included in that selection. The right-clicked file is
+// left, the other right. Never guess or silently fall back to a picker.
+function explorerSelection(primary,selected){
+    if(!Array.isArray(selected)||selected.length!==2)
+        throw err('Select exactly two files in the Explorer, then right-click the intended left file.');
+    const first=comparable(localPath(primary)),paths=selected.map(x=>comparable(localPath(x)));
+    if(paths[0]===paths[1]||!paths.includes(first))
+        throw err('Select two different local files and right-click one of them.');
+    const index=paths.indexOf(first);
+    return [selected[index],selected[1-index]];
+}
+async function confirmConventionalPairs(vscode,files,sides,labels,{distinct=false}={}){
     let input;
     try{input=snapshotInputs(vscode,files,sides);}
     catch(e){throw err('Could not verify the conventional saved source + .html pairs. Use the original explicit-file review for other layouts, or save/review the originals first. '+(e?.message??''));}
+    if(distinct&&(samePhysicalFile(input.snapshots[0],input.snapshots[2])||samePhysicalFile(input.snapshots[1],input.snapshots[3])))
+        throw err('Select two independently saved source/HTML pairs, not physical file aliases.');
     const detail=conventionalPairDetails(input,sides,labels);
     verifySnapshots(vscode,input.snapshots);
     const approval='Open paired review';
@@ -299,4 +317,4 @@ async function openSourceSnapshot(vscode,snapshot,offset,recheck){
     await vscode.window.showTextDocument(doc,{preview:false,preserveFocus:false,...(vscode.ViewColumn.One?{viewColumn:vscode.ViewColumn.One}:{}),...(selection?{selection}:{})});
     return {status:'opened',exactSelection:offset===null?null:!!selection};
 }
-module.exports={openSourceSnapshot,localPath,readLocalReviewSnapshot,verifyLocalSnapshots,snapshotInputs,verifySnapshots,dirtyInput,fileOverview,branchOverview,sourceDifference,selectInputs,selectConventionalPairs,captureReviewRestart,MAX_HTML,hash,exact,err};
+module.exports={openSourceSnapshot,localPath,readLocalReviewSnapshot,verifyLocalSnapshots,snapshotInputs,verifySnapshots,dirtyInput,fileOverview,branchOverview,sourceDifference,selectInputs,selectConventionalPairs,confirmConventionalPairs,explorerSelection,samePhysicalFile,captureReviewRestart,MAX_HTML,hash,exact,err};

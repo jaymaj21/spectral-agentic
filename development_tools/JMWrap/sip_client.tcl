@@ -35,7 +35,7 @@ proc ::spectral_sip_client::parseArgs {args} {
     # Called with one argv list via {*}; no arbitrary options or host.
     if {[llength $args] ni {3 5} || [lindex $args 1] ne "--json" || [lindex $args 2] eq "" ||
         ([llength $args] == 5 && [lindex $args 3] ne "--timeout-ms")} {
-        local {Expected port --json <file|-> ?--timeout-ms N?.}
+        local {Expected port --json <file|-> ?--timeout-ms N?, or --check-json <file|->.}
     }
     set port [lindex $args 0]
     if {![regexp {\A[1-9][0-9]{0,4}\Z} $port] || $port > 65535} {local {Invalid local port.}}
@@ -297,16 +297,36 @@ proc ::spectral_sip_client::send {port request wire timeout {proposalDigest {}}}
         set state {}
     }
 }
+# This placeholder is not an authentication credential. It exists only
+# because the shared wire parser requires a canonical 32-byte token.
+# Never export, send, or read the actual session token in offline mode.
+proc ::spectral_sip_client::checkTemplate {bytes} {
+    set hex {}
+    for {set i 0} {$i<32} {incr i} {
+        append hex [format %02x [expr {int(rand()*256)}]]
+    }
+    set placeholder [string trimright [string map {+ - / _} [binary encode base64 -maxlen 0 [binary format H* $hex]]] =]
+    prepare $bytes $placeholder
+    return
+}
 proc ::spectral_sip_client::main {argv} {
     if {[llength $argv] == 1 && [lindex $argv 0] in {--help -h}} {
         puts {Usage: tclsh sip_client.tcl <port> --json <file|-> ?--timeout-ms N?
-Set SPECTRAL_SESSION_TOKEN in protected local environment.
+       tclsh sip_client.tcl --check-json <file|->
+Set SPECTRAL_SESSION_TOKEN in protected local environment for live sends.
+Check-only: local template parser and Tcl supported subset; no port, session token, connection or live document/authorization check.
 Supports hello, typed rich insertion, current-name Save, and pending source proposals (fixed local Node digest helper required).
-Exit 0 success, 2 correlated protocol error, 3 before send, 4 uncertain.}
+Exit 0 success (or local check-only success), 2 correlated protocol error, 3 before send, 4 uncertain.}
         return 0
     }
     set received 0
     try {
+        if {[llength $argv]==2 && [lindex $argv 0] eq "--check-json" && [lindex $argv 1] ne ""} {
+            checkTemplate [readTemplate [lindex $argv 1]]
+            puts stdout {{"ok":true,"mode":"offline-template-check","sent":false,"authorizationChecked":false,"documentChecked":false}}
+            flush stdout
+            return 0
+        }
         lassign [parseArgs {*}$argv] port input timeout
         if {![info exists ::env(SPECTRAL_SESSION_TOKEN)] || ![validToken $::env(SPECTRAL_SESSION_TOKEN)]} {
             local {A valid local SPECTRAL_SESSION_TOKEN is required.}

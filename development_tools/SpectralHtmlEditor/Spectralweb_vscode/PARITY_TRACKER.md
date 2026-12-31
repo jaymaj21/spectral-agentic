@@ -43,3 +43,24 @@ inspect content, test a save failure, save source/companion and reopen them.
 - `npm test` runs the dependency-free Node suite. `npm run test:browser` needs Chrome/Chromium/Edge (or `CHROME_PATH`) and Java for the bundled PlantUML jar. It exercises the production webview with a test VS Code message bridge, and loads a generated extension companion through the standalone application's actual file input and clicks its note.
 - Import deliberately inserts at the current selection and keeps the VS Code document identity. It imports inline formatting and common presentation declarations, not application scripts, external stylesheets or a full browser CSS cascade. Explicit export uses a save dialog; normal Ctrl+S still saves the source and its sibling layer.
 - Synthetic key events verify what happens once the event reaches the webview, not physical key routing under every VS Code keymap. Camera/microphone permissions and real clipboard behavior should be checked on the target desktop. S3 and MathML cleanup remain deliberate exclusions.
+
+### Standalone exact source + rich companion in one download
+
+In `spectralMultiCursor.html`, choose **Source file → Open exact source**
+or bind an exact local source to the current rich view. **Download
+verified pair (ZIP)** creates a single portable archive containing
+the exact source basename and its conventional `.html` companion.
+The companion is constructed from the same exact source bytes and
+current rich tree (including notes, styles and supported static media),
+not from an independently saved or guessed source. For annotation-only
+changes the original UTF-8 bytes are retained. For actual source edits,
+inspect the original and proposed source in the local review dialog
+and explicitly approve the pair download; source and rich snapshot,
+style and name are rechecked after approval. The current binding/draft
+remains unchanged, the browser has only requested a download, and
+nothing is claimed overwritten on disk. Extract to a separate folder
+for review. The standalone separate verified source and unchanged
+companion downloads remain available. Portable filename/size limits,
+strict exact UTF-8 and source projection checks apply; unsafe or
+unverifiable snapshots refuse rather than guessing. No external ZIP
+library, network or filesystem write authority.

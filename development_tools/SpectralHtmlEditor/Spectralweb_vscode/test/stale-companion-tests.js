@@ -140,7 +140,7 @@ module.exports = function (test) {
                 nativeEdit,
                 async ready(p,view,markup,plain){generation=p.stateByDocument.get(source.toString()).refreshGeneration;live={epoch:0,editorHtml:markup,plainText:plain};await view.receive({type:'richViewReady',generation,snapshot:{...live}});},
                 command:(id,...args)=>commands.get(id)(...args),uri,onOpenWith:fn=>{openWithHook=fn;},chooseStandalone:()=>{createFromCompanion=true;},beforeStandalone:fn=>{createHook=fn;},chooseHtmlMode:choice=>{htmlModeChoice=choice;},beforeHtmlMode:fn=>{htmlModeHook=fn;},chooseAuthority:()=>{authorityChoice=true;},beforeAuthority:fn=>{authorityHook=fn;},plainActive:()=>{mock.window.activeTextEditor={document:doc};if(visiblePanel){visiblePanel.active=false;visiblePanel.visible=false;}},reveals:()=>reveals,setSnapshotUnavailable:n=>{snapshotUnavailable=n;},markDirty:()=>{dirty=true;},
-                getLive:()=>({...live}), getGeneration:()=>generation, changeLive:(html,plain=live.plainText)=>{live={epoch:(live?.epoch??-1)+1,editorHtml:html,plainText:plain};},
+                panelTitle:()=>visiblePanel?.title, getLive:()=>({...live}), getGeneration:()=>generation, changeLive:(html,plain=live.plainText)=>{live={epoch:(live?.epoch??-1)+1,editorHtml:html,plainText:plain};},
                 beforeRefresh:fn=>{beforeRefresh=fn;},chooseRefresh:choice=>{chooseRefresh=choice;},adoptRich:()=>{adoptRich=true;},resolveCombined:choice=>{resolveCombined=true;conflictChoice=choice;},beforeQuickPick:fn=>{quickPickHook=fn;},openCombinedVisual:()=>{openCombinedVisual=true;},adoptCombined:()=>{adoptCombined=true;},setAutoSave:value=>{autoSave=value;},setProbeBusy:value=>{probeBusy=value;},beforeProbe:fn=>{beforeProbe=fn;},probeResultHook:fn=>{probeResultHook=fn;},dropRefresh:()=>{dropRefresh=true;},afterRefresh:fn=>{afterRefresh=fn;},rejectNative:()=>{rejectNative=true;},beforeNative:fn=>{beforeNative=fn;},afterNative:fn=>{afterNative=fn;},nativeEdits:()=>nativeEdits,saveBom:()=>{saveBom=true;},dirtyIsolated:file=>openDocuments.push({uri:uri(file),isDirty:true}),quickPicks,combinedPanels,beforeHtmlSnapshot:fn=>{beforeHtmlSnapshot=fn;},setVisible:async visible=>{visiblePanel.visible=visible;await visibilityListener?.({webviewPanel:visiblePanel});},diffs,appliedEdits });
         } finally { await fs.rm(dir, { recursive: true, force: true }); }
     }
@@ -165,6 +165,24 @@ module.exports = function (test) {
             await view.receive({type:'changed',generation:f.getGeneration(),sipEpoch:f.getLive().epoch,plainText:inserted,editorHtml:f.getLive().editorHtml});
             assert.deepEqual(f.appliedEdits.at(-1),{start:at,end:at,text:'🦉'});
             assert.equal(f.doc.getText(),inserted);
+        });
+    });
+    test('actual rich-only draft title marks modified without native source writes, clears on confirmed rich save and leaves Git state alone',async()=>{
+        await fixture(async f=>{
+            const {p,view,old,markup,bytes}=await refreshSetup(f);
+            assert.doesNotMatch(f.panelTitle(),/●/);
+            f.changeLive(markup+'<b>annotation</b>',old);
+            await view.receive({type:'changed',generation:f.getGeneration(),sipEpoch:f.getLive().epoch,plainText:old,editorHtml:f.getLive().editorHtml});
+            assert.equal(f.doc.isDirty,false);assert.match(f.panelTitle(),/^● /);
+            assert.deepEqual(await fs.readFile(f.companion),bytes);assert.equal(await fs.readFile(f.source.path,'utf8'),old);
+            await explicitRichSave(f,view);
+            assert.doesNotMatch(f.panelTitle(),/●/);assert.equal(f.doc.isDirty,false);
+            const ack=f.receipts.filter(x=>x.type==='richPersistenceResult').at(-1);
+            assert.equal(ack.status,'saved');assert.equal(ack.generation,f.getGeneration());assert.equal(ack.sipEpoch,f.getLive().epoch);
+            assert.ok((await fs.readFile(f.companion,'utf8')).includes('<b>annotation</b>'));
+            f.changeLive(f.getLive().editorHtml+'<i>new draft</i>',old);
+            await view.receive({type:'changed',generation:f.getGeneration(),sipEpoch:f.getLive().epoch,plainText:old,editorHtml:f.getLive().editorHtml});
+            await f.ordinarySave();assert.match(f.panelTitle(),/^● /);assert.ok(!((await fs.readFile(f.companion,'utf8')).includes('new draft')));
         });
     });
     test('native local passive reference persists and reopens with exact source and survives a plain edit reconciliation',async()=>{

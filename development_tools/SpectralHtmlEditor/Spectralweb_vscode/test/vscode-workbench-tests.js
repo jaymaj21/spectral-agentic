@@ -29,7 +29,7 @@ module.exports=test=>{
         const config=require('../package.json'),ids=new Set(config.contributes.commands.map(x=>x.command));
         assert.ok(ids.has('spectralweb.openWorkbench'));assert.ok(config.activationEvents.includes('onCommand:spectralweb.openWorkbench'));
         const groups=[
-            ['spectralweb.openRichEditor','spectralweb.inspectCapturedExplanations','spectralweb.insertAudioRecording','spectralweb.saveRichLayer'],
+            ['spectralweb.openRichEditor','spectralweb.inspectCapturedExplanations','spectralweb.insertAudioRecording','spectralweb.saveRichLayer','spectralweb.inspectActiveExplanations'],
             ['spectralweb.openVisualDiffReview','spectralweb.openVisualMergeReview','spectralweb.openWorkingDiffReview','spectralweb.openHistoricalDiffReview','spectralweb.openHistoricalMergeReview','spectralweb.openPairedVisualDiffReview','spectralweb.openPairedVisualMergeReview','spectralweb.openMappedHistoricalDiffReview','spectralweb.openMappedWorkingDiffReview','spectralweb.openMappedHistoricalMergeReview','spectralweb.openRelocatedHistoricalMergeReview','spectralweb.openRelocatedHistoricalMergeExportReview','spectralweb.prepareLegacyNoteAncestor'],
             ['spectralweb.reviewSourceProposal','spectralweb.reviewNativeSourceReadiness','spectralweb.reviewLiteralAnnotationImpact','spectralweb.saveLiteralImpactAudit','spectralweb.exportIsolatedLiteralProposal','spectralweb.reviewAndInsertLiteralSource','spectralweb.startSipSourceProposalSession','spectralweb.reviewIncomingSourceProposal','spectralweb.stopSipSourceProposalSession']
         ];
@@ -70,6 +70,15 @@ module.exports=test=>{
         f.provider.panelsByDocument.set('rich1',f.rich);f.clear();f.setAfterPick(n=>{if(n===2)f.mock.window.activeTextEditor={document:{uri:f.source.uri}};});await f.open([0,0]);assert.deepEqual(f.calls,[]);
         f.mock.window.activeTextEditor=undefined;f.rich.active=false;f.clear();await f.open([3,5,0]);assert.deepEqual(f.calls,[]);assert.match(f.infos.at(-1),/Focus the intended/);
         f.clear();await f.open([1,4]);assert.deepEqual(f.calls,[{id:'spectralweb.openHistoricalMergeReview',args:[]}]);
+    }));
+    test('Workbench active saved-pair launcher refuses a focus switch during menu selection',()=>fixture(async f=>{
+        f.setAfterPick(n=>{if(n===2){f.rich.active=false;f.second.active=true;}});
+        await f.open([0,4]);assert.deepEqual(f.calls,[]);assert.match(f.infos.at(-1),/Focus the intended saved pair/);
+        f.clear();f.second.active=false;
+        f.setAfterPick(n=>{if(n===2)f.mock.window.activeTextEditor={document:{uri:f.source.uri}};});
+        await f.open([0,4]);assert.deepEqual(f.calls,[]);
+        f.clear();f.mock.window.activeTextEditor={document:f.source};
+        await f.open([0,4]);assert.deepEqual(f.calls,[{id:'spectralweb.inspectActiveExplanations',args:[]}]);
     }));
     test('Workbench reports actual handler promise rather than claiming success or masking a refusal',()=>fixture(async f=>{
         const result={status:'captured-only'};f.setAnswer(result);assert.equal(await f.open([2,3]),result);

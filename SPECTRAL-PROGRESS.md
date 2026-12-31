@@ -1937,3 +1937,791 @@ Five focused tests plus actual headless host preview test verify independent sou
 - User reported highlighting unusably slow on SmSurface.cpp. Both persistent highlighting paths now take a bulk route for at least 4,096 visited nodes or 256 matched pieces: cached toolbar styles, text-only splits in descending order instead of per-hit general Range extraction, no whole-editor style-dependent normalization. Small-document behavior and manual Normalize remain unchanged; SVG styling uses its existing path. No ancestor reparse or source modification.
 - Listed results retain every hit but construct only 200 rows per page; exact span endpoints are retained, not live DOM Ranges. Result navigation constructs and checks a range on demand. Previous/Next have absolute result numbers and total counts, and detached/stale results refuse selection.
 - Actual SmSurface.cpp read-only model: 35,386 line slots including the trailing empty line, 1,626,281 characters. A whole-word double-click or regex for if records 2,643 hits, one toolbar-style read, zero immediate DOM Ranges and zero global normalizations; all 2,643 listed, 200 rows instantiated at once. Model verifies exact pre/post source projection; no claim of Windows UI timing. Optional browser smoke exercises persistent highlights, page navigation and click selection.
+
+### Compact rich-review source boundary inventory
+- The large-source rich-review inspector allocated two per-code-unit object origin maps even when inspecting a verified pair with identical normalized source. It now uses the same exact independently checked compact typed origin mapping already introduced for source synchronization. The source/renderer bounds, scalar and physical byte coordinates, ambiguity/refusal, inventory identity, hashes, metadata checks, and analysis limits remain unchanged.
+- Read-only private actual-source benchmark generates a synthetic inert note and highlighted line every 257 lines: 276/218/306 rich objects on SmSurface/SmCurve/SmBrep respectively. Two interleaved isolated-process timings per version (not GUI): 2966–3613 ms to 776–1147 ms; 1741–1742 ms to 701–872 ms; 2333–3330 ms to 1145–1148 ms. Every complete inspector result JSON hash matches the reference exactly across all six pairs. Heap delta from 235–308 MiB to 29–41 MiB plus 26–38 MiB array-buffer delta (not peak or RSS).
+- New regressions compare every note boundary with the independent original object map across 96 mixed Unicode/hidden-whitespace/CRLF cases, and verify deterministic inventories in a megabyte source with 66,000 lines. Optional local benchmark prints counts and hashes only. Actual Windows rich-review UI latency remains unverified.
+
+### Plain-to-rich reconciliation input parse reuse
+- Large flat companion reconciliation previously parsed the same entire HTML for multi-section, wrapper, append and ordinary fallback probes. It now streams scanner tokens into one shared immutable input-unit parse, with the original token array wrapper retained for structural callers. A trailing implicit final block adjustment returns a nonmutating slice; recursive inner layout and independent generated output projection checks are unchanged. No expanded anchor authority, no source/HTML writes.
+- Two interleaved separate-process runs on each private actual 1–2MB C++ source with one synthetic note per 257 lines and an interior source-only inserted comment: SmSurface reference 1205–1480 ms → candidate 733–902 ms; SmCurve 736–767 → 429–457 ms; SmBrep 1227–1654 → 578–590 ms. Every complete resulting HTML/conflict record/retention count hash matches the old implementation; exact candidate source projection verified. Ambiguous duplicate contexts remain explicitly unresolved (10/17/7), not silently reassigned. Host reconciliation benchmark, not Windows end-to-end rendering.
+- Added large flat 35,000-line deterministic reconciliation, malformed/projection refusal, implicit block/wrapper/append regression cases. Optional read-only benchmark script generates a synthetic companion and edit in memory, reports counts, hashes and timings only.
+
+### Verified native line identity on large source units
+- Original native whole-line plan was capped at 20,000 lines, excluding the supplied 28k–39k line examples despite their fitting the 2 MiB source limit. Raised only that independent count ceiling to 50,000, stop allocation early on newline-dense inputs, and retain the 2 MiB source, 2-million placement work, event/change/run, exact range replay, whole-line, scalar/CRLF, and inventory proof limits. Large source without exact versioned native evidence still uses ordinary conservative text reconciliation. Touched, deleted, ambiguous, or context-drifted rich anchors still require review.
+- Native proof now queries exact compact typed projection origins at annotation endpoints with binary search rather than constructing a second per-character object/Map inventory. The ordinary fallback parse is lazy when native verification succeeds; output still independently inspected and the source/HTML proof is unchanged.
+- Actual private read-only synthetic interior whole-line insertion, notes embedded only at visible exact character boundaries. Previous 20k limit forced textual fallback: SmSurface 92/101 retained, 9 unresolved; SmCurve 72/84, 12 unresolved; SmBrep 105/111, 6 unresolved. New exact native replay and complete independent identity verification retain all 101/84/111 notes, zero unresolved across these cases, exact intended source. This is a fidelity improvement, **not a faster refresh than the old unresolved fallback**: measured old host 1222–1240 / 686–917 / 1259–1943 ms, new verified proof 4261–5011 / 3129–3287 / 3816–4195 ms. Lazy ordinary parse reduced earlier prototype cost. Native Windows responsiveness remains separate. Do not guess ambiguous duplicate notes or claim actual user HTML (the companion and edit were synthetic).
+- New 35k repeated-line test proves exact original duplicate placement and deleted annotation refusal; explicit 50k/work ceilings verified. Optional read-only host benchmark prints counts, verified status and digest only.
+
+### Profile-guided exact byte-coordinate scan
+- CPU profile of 1.6 MB exact native-line proof found compact origin maps, coordinate scan and repeated projection among the largest costs. The UTF-8/raw-line coordinate map now makes one numeric UTF-16 scan, preserving exact byte offsets including CRLF interiors, lone-surrogate replacement widths, and invalid pair-interior offsets; no per-scalar Buffer.byteLength calls or second line scan. One immutable authoritative projection reused; exactly identical raw and authoritative text share verified origin arrays. Native proof uses the already independently verified projection as the checked expected input.
+- 4,096 randomized byte+line maps compared against independent Node Buffer scalar and CRLF regex reference, including malformed surrogate sequences. Four interleaved direct scans per version on each private actual file: SmSurface old 181–243 ms → 39–48 ms, SmCurve 159–186 → 24–197 ms (one noisy outlier), SmBrep 198–268 → 41–58 ms; full map hashes identical. Whole native proof interleaved host times remain noisy, SmSurface 3476–7572 → 3519–4339 ms, SmCurve 2679–3901 → 2382–3866 ms, SmBrep 6446–7243 → 4184–5234 ms. Exact whole result hashes and all 296 annotation identity proofs unchanged. No actual Windows UI timing.
+- No source/HTML edits or expanded scope. User source fixtures excluded. Keep native proof latency and the fidelity tradeoff distinct from the earlier cheap textual fallback.
+
+### Portable standalone bulk highlighting parity
+- The standalone browser's legacy regex scanner compared each hit against every text record; its reverse sort used record-object lookup on a node (always -1), and unadvanced zero-width matches could hang. A monotone ordered intersection sweep now returns exact nonempty pieces, reversed for stable offsets; invalid regex and zero-width matches safely terminate. For clean large HTML text matches, direct persistent span splitting avoids per-hit general Ranges and full DOM normalization. Clearing old single-text-range highlights only checks containing ancestors in prior outer-first HTML/SVG order, preserving general multi-node clearing elsewhere. Detached/unavailable pieces are reported, never guessed.
+- Result display uses bounded snippets in the same search stream and creates rows via a fragment only for applied highlights, retains all result IDs (not yet paged in standalone). Source-neutral controls, transient marks, nonvisual SVG metadata, script/style/foreignObject are protected; actual SVG text labels search independently, reverse application preserves prefix nodes for multiple matches, one result anchor per multi-piece SVG hit.
+- Real private C++ file word-if planner benchmark: SmSurface 2,643 matches / 80,392,131 former intersection checks, reference666–823ms →16–20ms; SmCurve 2,197 /54,301,052 checks,356–389→4–8ms; SmBrep 2,891 /97,683,999 checks,545–743→6–7ms. Complete piece plan digest exactly equal to naive reference for each. These measure pure matching/placement planning, not native browser DOM or actual extension/UI timing.
+- Focused actual standalone function-body DOM model tests cover 512 random old-vs-new plans, ancestor-only clearing order, 9,600 bulk spans, 8,600 listed exact result anchors, source-neutral note crossing, protected controls, repeated SVG/cross-node labels with unique anchor, small behavior and invalid/zero-width termination. Optional native browser smoke added; no native claim.
+
+### Standalone search-result pages and exact navigation leases
+- Standalone highlight listings now retain all result records but instantiate 200 rows at a time, Previous/Next and absolute counts. Explicit Show all restores full-list Find/copy/read-aloud, Page view restores the previous page. Pager lives outside listing content; page changes stop speech, reapply existing popup Find to the visible page, and reset scroll. Note search can replace the same listing, releasing the prior result session and controls; stale callbacks cannot repopulate it.
+- Each successful result binds to its original exact span/tspan and literal displayed anchor text; click checks session, current editor, node membership, id and text, navigates using the actual element rather than ID lookup/delayed global scroll. Weak references when supported avoid retaining old DOM through result records. Detached/reused/renamed/changed elements refuse navigation and ask to rerun. SVG multi-piece result still targets the first actual piece with one anchor.
+- Actual standalone function-body model shows 8,600 persistent matches and all retained rows (200 rendered on each page; explicit Show all 8,600), exact page selection, stale click/refused navigation, disposed session/old pager suppression, and unchanged source. Existing small listings preserved, no global normalization for listed anchors. Optional native smoke covers large results, page toggles, select and note-search reuse; native browser still unavailable. User source exact and no external data.
+
+## 31 Dec — Native HLT merge material row indexing
+
+Repeated material extraction for many HLT merge choices and exact rendered
+choice location scanned the same complete long T token for every slice.
+Both entry points now retain at most two exact-value row tables only within
+the synchronous operation. Eligibility is 4,096–2,097,152 Tcl characters and
+at most 100,000 newline transitions per table; other values retain the
+original scan. No cached data crosses a review/operation, and all raw,
+native-clean, side-draft, dependency and precommit guards are unchanged.
+The same exact text and final row number are required, including CRLF,
+blank lines, literal NUL, Unicode and missing final newline.
+
+Focused actual-procedure headless model: 589 assertions (564 new, including
+512 deterministic random oracle comparisons and a 35,385-row-per-side
+128-hunk actual merge builder/verified later location test); old and new
+full serialized material equal, including style transitions. Informational
+Linux headless builder measurement 10,883.7 ms versus 215.3 ms (new timing
+also includes model refresh). Metadata 139 and semantic view 152 assertions
+pass. This does not measure native Tk rendering or certify Windows.
+
+## 31 Dec — Linear native HLT merge geometry projection
+
+After indexing long text tokens, the exact geometry comparator still copied
+the entire accumulated text prefix for every adjacent styled text token.
+A 35,000-token synthetic rich source exposed the quadratic behavior.
+Material shape now accumulates pending text once, flushing at each occupied
+atom; actual span/metadata tokens remain ignored just as before. Line advance
+scans nonempty text and atoms directly, avoiding a second coalesced allocation;
+strict independent exact raw/live geometry equality remains unchanged.
+
+512 newly randomized complete shape/range/next-line comparisons against
+the prior functions, odd token refusal, and 35,000 styled segments with
+adjacent atom/empty-text boundaries passed (1,105 total assertions in
+rendered choice location suite). Initial exact synthetic shape timing
+3,059.4 ms to 5.6 ms, informational Linux headless computation only.
+
+## 31 Dec — Native search formatting viewport and result batches
+
+The native rich highlighter moved the editor viewport and updated status
+widgets for every positive hit, even though the synchronous operation
+dispatches no nested events. It now moves once to the same final hit (or
+existing final selected location) and inserts identical-tag result rows in
+bounded batches of up to 128 rows or 65,536 characters (a single originally
+oversize row is not truncated). Every original exact row/span remains
+individually bound, and pending completed rows are flushed on scan error;
+an insertion error is not retried. Search mode, exact Tk match length,
+persistent formatting and protected links, selection limits and source/glyph
+snapshot validation are unchanged. No result count truncation.
+
+Actual shipped before/after command in a 3,000-hit headless model gave
+3,000 -> 1 viewport commands and 3,000 -> 24 result widget insertions,
+identical literal result text + span CRC32 2583302792, all 3,000 highlights.
+The headless model does not perform native layout; its timings are not
+evidence of faster GUI. 57 format, 30 binding, 31 navigation assertions pass,
+including exact final selected marker, no-match, partial error flush,
+non-retry of failed insertion, all 3,000 bound rows and stale refusal.
+
+## 31 Dec — Native double-click bounded rich highlighting
+
+The main Tk double-click handler's actual whole-word highlighter now
+applies persistent ranges in at most 128 pairs per native tag command
+instead of one command per hit. Search still iterates overlapping literal
+occurrences with original ASCII word boundary semantics, honoring case,
+multiword and hyphenated modes. Tk's actual -count supplies the matched
+index extent, zero/nonprogressing results refuse formatting, and no
+source write, nested event processing or tag removal is introduced.
+Partial scan failure flushes earlier accepted ranges; uncertain failing tag
+batch is not retried, possible edit is marked dirty once and status reports
+verified completed count rather than spurious successful-message errors.
+
+Actual old/new headless 3,000-hit command: 3,000 -> 24 tag add calls,
+identical 3,000 canonical ranges (CRC32 675892443). Informative model
+1,634 ->1,441 ms; not native Tk layout or Windows timing.
+37 new headless assertions registered in the core matrix, plus optional
+actual Tk Text test (native display prerequisite separate). Other native
+search suites 57+30+31 still pass.
+
+## 31 Dec — Literal paired passive reference review
+
+Native visual review previously exposed a single passive target on click,
+with no selected-reference comparison or exact literal label evidence.
+Canonical typed-link labels now travel only with verified host tree
+records, and the existing trusted parent popup supports **Compare selected
+references** / **Read selected reference**. Compare exact literal labels and
+HTTPS or editor-ID targets, not navigable links. Strong unique rendered
+pairing only; weak/duplicate/unpaired/mixed and legacy target-only evidence
+does not fabricate a counterpart. Find covers canonical labels and complete
+targets, with separate field evidence. The same shared popup remains
+single-instance across branch/merged review and dismisses/restores focus.
+No original file, source, merge choice, authority, URL/navigation changed.
+
+Four new registered web tests (actual canonical tree and rendered DOM model)
+cover modified target/label, malformed/unverified metadata, unchanged click,
+weak/duplicated/mixed/one-sided evidence, Find and shared popup. Optional
+native Chromium driver added (syntax checked; actual browser unavailable
+in cloud). Prior note/TSV/navigation/passive-link tests retained.
+
+## 31 Dec — Visual advisory capture evidence for notes and media
+
+Bring the existing exact capture observations into the actual faithful review
+popup rather than requiring the reader to leave it for the technical report.
+Bounded host-derived closed states for note/SVG/PNG/WAV kinds, independent
+source versus identity/payload, canonical media, local binding/neighbourhood,
+shift and BOM ambiguity, plus small literal media label preview, no raw
+declaration hashes/source/media. Standalone-derived logical text is explicitly
+unverified for independent source/local checks even where logical text matches.
+Missing declaration remains unknown, no correctness/authorship claim.
+
+Note detail now includes context; changed media uses a read-only selected
+capture-context popup and direct click on SVG/image (not audio playback).
+Only strong unique same-kind rendered peer pairs; mixed/weak one-sided.
+Technical review remains complete queue: no new visual change inferred just
+for capture drift. Four new registered tests actual canonical note/SVG/PNG/WAV
+capture, standalone uncertainty, inert selected/direct UI and audio click.
+52 exact extracted focused tests; native display pending.
+
+## 31 Dec — Separate faithful-view Capture review navigation
+
+New/changed capture risk for exact strong same-kind matched records can be
+visible even when the raw explanatory annotation is unchanged. Compare the
+closed host evidence states (whole source, payload, canonical media, local
+binding/neighbourhood, BOM/shift) from verified actual source-file pairs.
+No new advisory for identical pre-existing risk, missing declarations,
+standalone derived-only source, ambiguous or unpaired records. Keep a
+separate Capture review filter/ordered stop list and independent cap
+(1,000 with total/omitted count), amber dashed cues, advisory labels,
+literal Find field evidence and shared capture popup. Default actual change
+stop count and merge catalogue exact locate indices remain unchanged;
+external locate cannot address advisory indexes. Not an authority to merge,
+change source or judge explanation correctness.
+
+Three new registered tests: exact same raw note/SVG with distant source
+drift/local match; unchanged old risk/standalone refusal; independent
+1002-advisory cap; actual VM filter/amber cue/Find, exact external locate
+refusal and original navigation. 61 focused tests in actual extracted
+modules (direct-pick, navigation, merge choices/actions, media context,
+tree, standalone). Full native UI remains separate.
+
+## 31 Dec — Explicit branch/output capture review in four-pane merge
+
+A directional header keeps newly changed advisory counts (Left → Right,
+Ancestor → verified merged result) separate from actual conflict progress;
+displayed/omitted counts verified, unavailable output never fabricated as
+zero. Local Review branch/merged output capture navigation opens the
+respective row's advisory filter, clears prior row Find deliberately,
+focuses/scrolls it, never sends a choice or export message; no authority
+required for read-only navigation, stale/detached/pending actions refuse or
+are superseded. Exact actual choice locate indexes remain separate.
+Three new registered cases (directional counts, invalid/unavailable rows,
+stale/disposed/superseded async requests, actual page wiring), earlier
+actual paired renderer showCaptureReview test extended. Native optional
+browser merge driver checks both zero counts in the actual render (syntax
+only in cloud).
+
+## 31 Dec — Portable standalone passive reference interoperability
+
+The standalone HTML editor now embeds the exact shared canonical passive-link
+parser in its generated no-network module bundle alongside source authority.
+A delegated capture click handler inspects canonical imported reference
+buttons as literal label and exact HTTPS/editor-ID target; no external/local
+navigation, no markup mutation. Exact unique reference identity required;
+ID target presence literal/ambiguous diagnostic, reserved malformed click
+action suppressed, synthetic/modifier clicks no popup. This is not a general
+sanitizer, new remote command grant or source change. Exact bound companion
+export preserves canonical link bytes and independent VS Code typed record;
+compiler-source projection stays exact.
+
+Two new registered tests actual generated parser and delegated handler in
+model; actual bound companion export to VS Code semantic inventory. Optional
+native standalone browser fixture exercises actual canonical DOM, synthetic
+click refusal, malformed reserved handler suppression and exact source/export
+(syntax checked only; physical browser prerequisite unavailable).
+
+## 31 Dec — Guarded local standalone passive reference insertion
+
+Portable **+ Reference**, trusted human toolbar and submit only, fixed
+literal label/HTTPS or #exact-editor-ID dialog. Original selection end
+bound through existing deferred action epoch/range/snapshot lease;
+no insertion inside rich atom/link/noneditable, no stale/replaced/reverted/
+expired/current-source load conflict. Unique exact internal target and
+cryptographically generated unused ID, exact shared canonical constructor.
+Apply only a detached exact rich/source/reparse/inverse-proved preview;
+live exact markup and compiler-source projection must match. If failure
+remove owned new node, restore normal undo/redo on exact rollback; if
+unrelated divergence remains keep recovery checkpoint and refuse success,
+no speculative whole DOM restoration. One normal undo checkpoint, no
+source write, remote grant or external/local navigation.
+
+Three new registered actual procedure headless tests: original selected
+source, exact canonical markup/undo, invalid/ambiguous/cancel/stale/expiry,
+detached tamper, exact live inverse and uncertain unrelated preservation.
+Optional actual standalone native DOM strict insert/source and both links
+companion roundtrip, synthetic toolbar refusal (syntax checked only).
+
+## 31 Dec — Exact passive reference identities across editors
+
+Copied rich markup can contain arbitrary incoming or outgoing authored ID
+dependencies. Do not automatically rename those IDs or guess which copy
+is the original. Both web editors now use the same exact shared inspector
+to distinguish missing, ambiguous, root/self-reserved targets and duplicate
+reference identities. A copied-reference conflict gives a useful local
+diagnostic; preserve the original and recreate an intended copy with a
+new reference. VS Code reserved passive button capture stops synthetic,
+modifier, consumed and malformed clicks before their authored handlers;
+normal trusted unique internal targets keep local scrolling and HTTPS
+still requires separate native confirmation. Standalone remains inspection
+only. Native host verifies full DOM ID inventory (including opaque media
+descendants and reserved editor root), not only semantic records, before
+and after any external navigation consent. No source/markup rewrite, save,
+remote capability or general imported HTML sanitizer is added.
+
+Actual VS Code callback model test, standalone shared bundle/click model,
+native host hidden SVG child/root collision regression, optional real DOM
+duplicate/removal and root collision smoke (browser prerequisite pending).
+
+## 31 Dec — Explicit same-document passive reference reuse
+
+VS Code **Spectral Web: Reuse Passive Reference** and portable **+ Reference**
+dialog's “Reuse a reference from this document” picker let the human choose
+an existing canonical reference's literal label and target. Edit either field
+if desired; insertion creates a fresh secure identity at the verified source
+index (VS Code) or captured selection end (standalone). Generic rich copy/paste
+is unchanged: arbitrary authored IDs may have inbound dependencies and must
+not be silently remapped. Both pickers show exact eligible, omitted and
+unavailable counts, cap displayed entries at 100, and refuse duplicate,
+unverified, self/root, ambiguous or missing targets. Existing opaque/media ID
+collisions still count. VS Code catalog is read-only, exact projection parsed
+without semantic-hash/coordinate maps; revision binds the subsequent existing
+guarded insert, and remote SIP grammar remains closed. Standalone catalogue
+is bound to original one-shot DOM epoch/range/file lease; choosing a row only
+prefills literal fields, never mutates the document or opens a target.
+User can create a fresh ordinary reference even when none are reusable.
+
+Three added registered tests: shared browser and parser catalog exact counts,
+bounds, opaque/duplicate/self/root/missing refusals and source projection;
+actual standalone reuse prefill, synthetic/cancel/stale and exact independent
+insertion; actual VS Code adapter catalogue revision and independent source-
+neutral reuse, denied remote enumeration. Existing host command tests now
+exercise explicit reuse picker, cancellation and mid-picker listener refusal.
+Native browser optional fixture checks actual DOM duplicate exclusion and
+literal catalogue; native GUI remains separately unverified.
+
+## 31 Dec — Native HLT passive reference reuse
+
+Native **Insert passive reference** now includes an optional **Load existing
+references** button and read-only picker. Loading is on-demand rather than
+adding a sidecar scan to ordinary dialog open. The local controller captures
+the existing protected native document at the dialog's exact revision,
+verifies the strict bounded N-carrier inventory, rechecks all source/rich
+material and authority, and returns only literal ID/label/kind/target
+descriptors. No paths, attachment bytes, window commands, socket grants,
+target opening or filesystem writes are exposed. Ordinary notes and
+unreferenced recovery sidecars are not offered. Duplicate or malformed
+existing carrier inventory refuses as a whole rather than inventing an
+original; self/reserved-root literal targets are excluded. Native HLT
+editor-ID targets are intentionally labelled literal, not resolved DOM
+locations. A selected row rechecks the original revision and prefills
+only label/kind/target, leaving the independently chosen source index and
+affinity alone. The existing verified insertion commits a fresh ID and new
+carrier; ordinary save and one-shot owned undo remain unchanged.
+
+Actual local controller and menu/UI callback headless tests verify exact
+descriptor-only catalogue, no source/rich mutation, stale revision/sidecar
+and active transport refusal, duplicate identity refusal, literal entries
+and bounded row selection, new independent canonical carrier, original
+sidecar/source/HLT preservation, and undo only of the newest reference.
+Optional physical native Tk dialog smoke exercises real combobox/load/select,
+insert, and undo (syntax only in cloud). No SIP enumeration operation added.
+
+## 31 Dec — Exact passive reference target location in rich visual reviews
+
+The existing read-only reference detail popup now distinguishes literal HTTPS,
+missing, duplicate, self/root, ambiguous reference identity, and a unique
+target that has no independently rendered review record. Verified host
+evidence counts relevant exact IDs across the *entire* original parsed tree,
+even when a duplicate is hidden within an opaque SVG or omitted object.
+A target becomes locatable only for a unique exact ID on a rendered typed
+node with its exact semantic ordinal; no author-provided selector, raw
+HTML or inferred counterpart. The trusted parent rechecks ordinal, ID,
+same-frame connectedness, and actual geometry before locating it.
+
+In either two-way diff or four-pane merge review, **Locate exact target in
+this pane** closes the popup and places a separate blue dashed outline on
+the corresponding target, without navigation of any URL, DOM href,
+source change, merge choice, peer repositioning, diff stop/overview
+membership or fabricated connector. A separately labelled Return control
+(or Esc) restores the previous selected change and clears the target cue.
+Hidden/unrendered/missing/ambiguous nodes do not get a location; even a
+retired popup control cannot act on a newer one. Actual current diff
+selection stays orange as before. Optional real browser fixture verifies
+live scroll isolation, separate blue outline and return (not runnable in
+the cloud without the browser prerequisite). Three focused registered
+tests exercise full original-ID evidence, exact source/typed tree binding,
+actual parent controller, stale/mismatched/no-geometry refusal and return.
+
+## 31 Dec — Batched exact visual review geometry and overlay paint
+
+Both two-way and four-pane rich review now index immutable source cues by
+exact hunk (preserving first match), measure all current left/right source
+ranges and rich nodes before any live overlay/overview DOM writes, clip
+once against captured viewport metrics, and commit the detached changed
+boxes in one replacement per pane. Grouped overview markers are also
+replaced as one batch. A source hunk or rich ordinal repeated in multiple
+stops is measured once per pane within that single synchronous paint.
+No geometry is retained across frames; nested scroll, dynamic CSS,
+load/resize and direct Pick remeasure live geometry. Existing global
+2,000-visible-cue budget (current selection exempt), exact cue order,
+overview positions, clipped edges, orange/blue target distinction, selected
+connector, linked-scroll fence and direct pick semantics are preserved.
+
+Independent actual old/new driver model benchmark (1,000 dense displayed
+stops, five repaints per case) produced identical overlay/overview/status
+fingerprints. For distinct stops, measured child geometries remain
+2,000 while live overlay writes drop from 2,004 to 2; for repeated rich
+ordinals, child geometry reads drop from 2,000 to 650 with the same write
+reduction. Both panes' reads now precede all live overlay writes. The
+benchmark is a synthetic headless DOM model, not native Chromium/Windows
+latency. Two added registered cases check exact old sequential oracle,
+budget/current exemption, fresh geometry after same-scroll nested change,
+source cue first match and direct Pick against a changed position without
+any intervening scroll/resize. Real Chromium parity remains an optional
+prerequisite.
+
+## 31 Dec — Immutable strong-peer and Find indexes in visual review
+
+The visual review now lazily builds a one-time exact bidirectional index
+when a rich counterpart is first needed. Count every strong row on both
+ends, including duplicate identical rows and a malformed opposite endpoint;
+only mutually unique exact host ordinals can pair. Weak rows do not become
+strong. Selected notes now use the same strong/unique/rendered-peer
+eligibility as direct note clicks, references and media; malformed or
+ambiguous pair models cannot claim a paired note popup. No correspondence
+is regenerated or inferred and no new source/merge grant. Code-only work
+does not allocate this index.
+
+Find precomputes immutable per-stop category masks, scans literal folded
+preview fields once for a changed normalized query, reuses that exact
+result across category switches and same-normalized queries, and derives
+all independent counts and ordered visible indexes without redoing search.
+Constant-time visible-index membership/position preserves exact navigation.
+The jump dropdown is rebuilt only when its actual ordered rows change;
+search fields/excerpts, case/Unicode semantics, unpaired/capture counts,
+selection, exact Locate, pick, and merge-choice indices remain unchanged.
+
+Same independent old/new headless driver benchmark: 30,000 host pair rows,
+20 repaints and 10 reference popups; after one-time 90,000 pair property
+reads, repeated reads drop from 1,200,060 and 600,030 respectively to zero.
+1,000 actual changes plus 100 advisories, one literal query and six
+category switches: literal query calls 8,104→4 after the initial scan,
+identical counts/rows/active selection; reusable rows remain the same DOM
+objects. Model timing is informational only, including a one-time index
+build cost; no Windows/native latency claim. Three added actual registered
+tests: 7,168 randomized old-oracle queries including invalid/duplicate
+endpoints, large actual Find query/category/row behavior, selected/clicked
+note refusal for weak or ambiguous strong endpoints.
+
+## 31 Dec — Native HLTdiff verified selected-material range proof reuse
+
+After the independent exact material-shape proof succeeds, HLTdiff may retain
+one bounded snapshot of *all* selected hunk line spans for later explicit
+Locate requests on the same verified automatic merged draft. Every lookup
+still independently checks current raw text against both verified baselines,
+current rendered serialization and clean state, original file/dependency
+bindings, both live side drafts and current left line total. The exact key
+includes both input paths/types and normalized directories, both captured
+logical texts, exact current automatic raw and live rich serialization,
+and every original hunk and selected merge choice. On a different or
+failed snapshot, discard the proof and repeat the existing independent
+selected-material reconstruction and raw/live shape comparison. Clearing
+the review/destroying the dock or changing automatic choice data releases
+the proof. Bounded to one snapshot, 4,096 hunks and 8 Mi characters of
+exact source/raw/live material. Ordinary plain and path-independent HLT
+text/style/embedded records are eligible; external path-bearing and unknown
+HLT tokens still use the prior fresh proof. No save authority changes.
+
+Actual headless test (35,385 rows per side, 128 mixed hunks): 12 exact
+selected-material ranges are identical with fresh or reused proof; 3,852
+actual slice calls reduced to zero on repeat while all 12 original/side/
+live checks still run. Headless timing informational, not native Windows
+latency. Dirty raw/rich, stale/edited side, changed source with same
+apparent raw or new choice, and over-limit/external-token conditions
+refuse or fall back; restoring after a refused proof requires reconstruction.
+
+## 31 Dec — Large exact source locations in visual code review
+
+A verified rendered pair can now use a separate, read-only source text
+index for exact raw source modulo EOL normalization. The original parsed
+and independently reconstructed typed-tree raw projections must agree,
+with identical ordered, nonoverlapping decoded text-node ID/ranges and
+literal contents. Each offset maps through exact CRLF origin accounting
+and binary text endpoint lookup; the visual point cannot split a Unicode
+scalar, split CRLF, clamp a structural separator or select a rich-only
+atom. Explicit hidden/inline-hidden or noneditable descendant text is
+not located. A read-only root does not hide its contents. A proven
+visible glyph endpoint is not an insertion authorization, even next to
+an opaque comment or rich atom. On a legacy lossy normalized projection,
+the prior strict unique-origin planner remains bounded and separate;
+inconsistent original/typed ranges cannot be located. SIP budgets,
+mutation, save and source authority are unchanged.
+
+Actual synthetic host comparisons in the same headless Node runtime:
+10,000 rows (429,998 source bytes): exact code cue retained, linked
+unchanged-line samples 31/250 → 250/250. 18,000 rows (773,998 bytes):
+both exact code cues now placed, alignment unavailable → 254/254 exact
+samples. 35,385 rows (1,521,553 bytes, 70,769 typed nodes): both cues
+placed, alignment unavailable → 255/255 exact samples. Independent
+line/content oracle checks each mapped endpoint. Host preparation
+timing is informational (smaller prior run 1,998 ms → 550 ms; larger
+runs compute new previously unavailable evidence). No native VS Code
+webview responsiveness or density beyond current render budgets claimed.
+Tests include supplementary Unicode, CRLF, entities, formatting,
+rich-only buttons, opaque comments, explicit hidden text, structural
+separator gaps, legacy normalized origin, stale companion refusal,
+large units and the real k-d tree. No new source editing permissions.
+
+## 31 Dec — Bounded linked-scroll geometry for dense rich comparisons
+
+The linked-scroll interpolator now prepares one immutable pair sampling
+plan per render. Only exact host pairing methods (including the separately
+proved legacy payload slot) can supply a rich anchor; duplicate or malformed
+strong endpoints remain ambiguous and weak candidates never become scroll
+matches. At most 1,024 mutually unique rich pairs are measured, plus all
+independent bounded source alignment samples. Sparse reviews retain all
+eligible pairs. For denser reviews, reserve up to 768 measurements for
+genuine enrichment (note, diagram, image, media, attachment, reference),
+with the remaining budget for source/formatting/structure. Unused capacity
+is reassigned; deterministic uniform samples ordered by original document
+ordinal cover the complete groups, not only their start. Full rich
+correspondence, change markers, direct pick, selected change, evidence,
+merge choices and export remain intact. Actual DOM geometry is always
+remeasured after layout invalidation; only the immutable sampling plan
+is reused. The monotone linked context map remains an interpolation,
+not a claim about unplaced material.
+
+Actual headless geometry instrumentation: with 30,000 verified pairs
+including 100 notes and 256 exact source anchors, both-pane rich geometry
+reads fall from 60,000 to 2,048 per rebuild, preserving all 100 notes and
+all 512 source geometry reads. Exact affine scroll oracle and fresh changed
+geometry pass. The 500-pair sparse case preserves all 1,000 rich geometry
+reads and identical anchor positions. Dense 5,000-pair mixed case evenly
+selects 768 enrichments and 256 other exact identities regardless of host
+matching order. User-selected navigation remains independent of sampling.
+Headless timing is informational, not physical webview responsiveness.
+
+## 31 Dec — Lossless bounded compact visual-review transport
+
+Dense saved-file rich diff and four-pane merge models can now be sent
+using a versioned, literal JSON dictionary/array transport rather than a
+repetition-heavy object representation. The browser reconstructs the
+complete typed model before the existing independent inert frame security
+checks, with no changes to semantic pairings, source cues, merge choices,
+record identity, or author-visible formatting. The normal JSON path
+remains for small and sparse large comparisons. To avoid an avoidable
+encode/decode cost, compact transport is considered only for dense
+(8,000+ record descriptors and at least 12 MiB decoded JSON) or
+near-budget (at least 16 MiB) models, and only used when actual escaped
+payload shrinks by at least 10%. The decoded 24 MiB budget remains
+unchanged; no parser, node, media, source or rendering limit is raised.
+Bounded 4,096-entry short dictionary, depth/value/array/object budgets,
+exact decoded UTF-8 JSON byte accounting including controls and surrogate
+cases, no duplicate keys or prototype keys in compact form. The normal
+legacy path handles non-beneficial or unsupported encodings. A refused
+compact bootstrap shows a safe fallback message and does not open a
+choice API or frame. This is display transport, never on-disk format or
+mutation authority.
+
+Actual private in-memory style-dense 20,000-row subset of SmSurface:
+14,176,111-byte old page to approximately 8,099,267-byte compact page,
+all 17,301 record IDs per pane, source text and exact typed frame cues
+verified; decoded model SHA exactly identical. All three actual large
+sparse source pairs preserve the exact legacy payload (fixed bootstrap
+asset adds about 8 KiB). Dense transport is a size/initial-decode cost
+tradeoff, not a native speed claim; in the headless model packing and
+decoding took longer than legacy JSON, so ordinary large sparse pairs
+remain uncompressed. This is a foundation for future text-heavy layout
+capacity, not a claim that the current 85k renderer budget is increased.
+Test actual large typed two- and four-pane models, browser-global decode,
+forged data refusal, safe fallback bootstrap, exact Unicode and old
+small legacy behavior.
+
+## 31 Dec — Separately bounded exact text-heavy visual review capacity
+
+For independently verified exact raw/EOL source layouts, the visual
+review host and the restricted typed DOM renderer now separately count
+simple source nodes and complex nodes. The ordinary 85,000-node budget
+is unchanged for legacy/lossy or complex layouts. A text-heavy view
+can extend to 120,000 actual nodes only while complex nodes stay at or
+below 12,000. Simple means an actual projected nonempty source text
+node, bare break, or simple source span with at most one style attribute
+and up to 64 source text children. No arbitrary rich atom or media
+counts as simple, no unsupported markup gains authority. Host exact
+typed/raw range proof must succeed; frame independently validates its
+own typed shape, node count, style/media safety and existing depth/data
+budgets. The extended marker alone is not permission.
+
+The ordinary 24 MiB decoded display budget remains. A separate compact
+wire profile can carry up to 32 MiB decoded JSON only for a verified
+two-pane pair with at least one genuinely expanded rendered source
+layout, independently recounted on host and decoder, source text
+units <=2 million per pane, original semantic inventory/pair bounds,
+and packed output below existing 24 MiB page limit. Full decoded typed
+model is still validated by the restricted frame. No broad four-pane,
+complex document, input source, HTML, media, SIP or save authority
+budget expansion. Invalid or misleading profiles are refused.
+
+Actual authorised source units, read-only with synthetic alternating
+line-color spans and note buttons, independently reconstructed from
+exact source with a one-glyph in-memory branch change: Surface
+96,483 nodes/30,549 records, decoded24,802,280 bytes, packed page
+14,443,687; Curve77,354/24,774 decoded19,850,966, page11,408,878;
+Brep107,310/34,036 decoded27,585,539, page16,230,316 using the extended
+wire profile. Both visible glyph cues, all record identities and
+represented sample points in each headless typed frame matched. Prior
+85k host refused dense Surface/Brep, and even after node counting
+Brep needed the qualified payload profile. This is capacity, not a
+claim of native speed (host model preparation for these dense
+synthetic layouts takes multiple seconds). Native Windows testing
+and performance profiling of dense semantic inventory remain next.
+
+## 31 Dec — Reuse the immutable lexical editor projection for visual preparation
+
+The semantic inspector and visual-tree builder formerly each parsed
+and projected the same exact saved editor fragment. The dedicated
+internal fidelity inspection path now retains the one lexical tree,
+issues and raw projection for the same immutable exact input, checking
+the fragment identity before use. The public semantic inspection
+shape remains unchanged; no parsed tree is added to persisted data or
+remote interfaces. Unavailable inspection retains the previous
+independent parse path. The visual typed projection and ordered exact
+source text range proofs are still independently reconstructed; a lexical
+snapshot is not source mutation authority. Standalone-derived and
+conventional source verification, root attributes, diagnostics and
+legacy fallback retain the same semantics.
+
+Actual instrumented read-only 3,000-line styled comparison: four full
+lexical parse and raw-projection calls reduced to two across the two
+panes, complete visual model SHA identical. Actual private in-memory
+dense Surface/Curve/Brep and sparse Surface comparison complete model
+SHA identical old/new, including exact source cues, all record identities
+and linked alignment. Headless time varies (some dense runs improve,
+some noisier); no native UI or universal speed claim. This eliminates
+a redundant parse/allocation, not the remaining per-record anchor and
+semantic comparison costs.
+
+## 31 Dec — Exact repeated own-tag evidence reuse for dense formatting
+
+Within one immutable semantic inspection, identical authored own
+markup of non-atomic formatting spans can reuse semantic hash, raw
+own-tag hash and literal attribute-summary evidence. Keyed by exact
+opening/closing/name and raw own text (not a fuzzy style identity),
+limited to 1,024 entries, 4,096 characters per exact own tag and
+1 Mi characters total. Each record receives independent attribute
+summary objects. Subtree hash, children, source ranges, source anchor,
+context, IDs, media/note payload and all author-visible identity
+remain independently determined. Distinct serialization with the same
+canonical style still keeps its distinct raw hash; no cache reuse
+across inspections, no mutation or source/save changes.
+
+Actual read-only large source models with synthetic style spans and
+notes, one glyph edit: all four complete typed visual model hashes
+identical prior/new (three dense and one sparse supplied source unit).
+Instrumented SHA creation calls Surface366,746→183,674, Curve
+297,418→148,954, Brep408,606→204,636; sparse Surface unchanged578.
+Headless host prep dense prior/new 8,502→5,693 ms,5,015→3,781 ms,
+6,869→4,983 ms in this particular benchmark, not native GUI latency.
+Exact source alignment, full identity records and formatting unchanged.
+Regression checks differing text/subtree, line/source context, own-tag
+serialization, independent mutable summary copies and memo saturation.
+
+## 31 Dec — Inspect the active saved explanation pair directly
+
+The new **Spectral Web: Inspect Saved Explanations for Active Pair**
+command, also in Workbench → Edit & explain, starts from the focused
+named source or its ready, bound rich editor. It finds the conventional
+source + .html companion and presents one native confirmation containing
+both exact local filenames and SHA-256 digests. No four-/two-file
+picking or recapture after confirmation. The same immutable captured
+pair feeds the existing complete note/media context inspector, with the
+same inert page, verified navigation and optional NEW JSON export.
+Ordinary source and companion bytes are not modified. The user sees
+saved evidence, not an unsaved rich draft.
+
+Missing, dirty, aliased, untrusted, remote, untitled, ambiguous or
+unready inputs refuse; an HTML-only editor must first establish a saved
+pair. A changed or unverifiable projection never counts as verified
+evidence. The explicit two-file command remains for alternative naming.
+Workbench refuses a focus change through its menus. Focused tests
+exercise the actual registered palette and workbench handlers, native
+modal capture, cancellation and stale-input refusals under a host mock.
+Real VS Code desktop display is still a separate smoke check.
+
+## 31 Dec — Keep the full HLT large-review regression on a slower host
+
+The active saved explanation candidate's original full matrix passed
+1,191 web tests and 96 of 97 core groups. The unchanged HLT exact
+rendered choice material location group hit its 120-second subprocess
+ceiling, as did an isolated retry. A separate diagnostic run of the
+identical unmodified Tcl test with a bounded 360-second shell limit
+completed all 1,145 assertions in 178.704 seconds. The representative
+35,385-row / 128-hunk workload still showed identical raw material
+and twelve selected spans; uncached 3,852 selected chunk calls versus
+zero for the cached proof (77.966 s versus 2.260 s for those twelve
+lookups on that run). The intentionally slow legacy reference shape
+and uncached proof remain tested. The changed test launcher grants only
+this group a finite 360-second ceiling; no product behavior, assertions,
+fixtures or test count is removed. Both original failures are retained
+as evidence; the changed launcher requires a new full matrix.
+
+## 31 Dec — Bounded literal HLTdiff note and attachment popups
+
+HLTdiff review buttons previously inserted embedded bytes directly
+into Text (incorrect for multibyte Unicode), and clicked file
+references used an unbounded read of any existing path. The common
+literal popup path now decodes exact UTF-8, normalizes EOL for display
+only, keeps indentation, and bounds text previews to 256 KiB. Binary,
+malformed, control-laden, over-limit and unavailable data produce
+truthful inert diagnostic text. Referenced files are read only by the
+explicit popup callback, require a named absolute non-UNC regular
+file and use the existing bounded raw snapshot (including
+final-component and parent identity and exact byte-count checks).
+Path/title length is limited for this preview. Never execute or
+navigate an attachment through this path. Full embedded atom/raw
+tokens are preserved; external data is not falsely claimed copied.
+No source or merge/save modification.
+
+Actual headless callback tests invoke referenced and embedded Unicode
+note buttons, binary attachment, malformed/oversize payload and path
+refusals, late inconsistent snapshot, stale embedded callback; verify
+literal whitespace, raw atom and external byte equality after all
+outcomes. Unix symlink/FIFO fixture proves refusal before content read.
+Native Tk popup display remains a separate smoke check.
+
+## 31 Dec — Check AI insertion request templates safely offline
+
+Dedicated Node and Tcl SIP/1 clients now accept
+`--check-json <request.json|->` without a port. The action validates the
+same bounded strict UTF-8/JSON/schema and encoded wire size as the live
+client; Tcl additionally checks its locally supported payload/position
+subset and existing fixed digest helper for proposals. A never-sent
+synthetic placeholder token satisfies the shared wire parser; this
+mode does not read the environment's actual token, open a socket,
+perform insertion/Save or inspect live source. Exit 0 emits fixed
+payload-free local status (sent:false, authorizationChecked:false,
+documentChecked:false); malformed/unsupported local templates exit 3.
+The result is not a correlated SIP receipt or capability/index proof.
+No live grant or protocol expansion. Existing commands, real token
+handling, reply authentication/correlation and no-auto-retry remain
+unchanged. Guide and quickstart describe the distinction.
+
+Actual CLI subprocess examples check stdin and named files, notes,
+Save and source proposal, malformed UTF-8/JSON/duplicate fields, token
+field, evaluator/unknown options and oversized data, and Tcl refuses
+unsupported raw HTML/inspect before sending. Host tests make reads of
+the real environment credential and socket invocation fail; offline
+validation still succeeds. Extracted allowlisted AI client kit separately
+exercises offline checks as well as existing scoped loopback operations.
+
+## 31 Dec — A single verified standalone source/rich pair ZIP
+
+The browser editor now has a Source file → Download verified pair
+(ZIP) action for an exact bound source. It creates two conventional
+safe relative basenames only, deterministic uncompressed ZIP with
+UTF-8 filename flag, independent limits, CRC per file and consistent
+local/central offsets. The companion is constructed from the same
+exact source bytes, not a separately saved or guessed version.
+The existing unchanged companion export remains strict. Annotation-only
+pair download preserves original UTF-8 including BOM, CRLF and
+whitespace. Actual code edits require the existing explicit review
+dialog with proposed exact bytes before pair approval, then recheck
+source, captured rich tree, detached clone/media, styles and binding.
+Cancel/stale/one-shot guard prevents late download; no new saved-disk
+claim, no rebind, no source/HTML overwrite. Extract into a separate
+folder. Portable path/device/reserved-name, byte/string budgets and
+malformed/ambiguous projection refusal. Ordinary separate exports
+unchanged.
+
+Generated standalone core exact shared modules, independent ZIP
+directory/parser/CRC checks, actual toolbar callback, Unicode name,
+note preservation, source bytes and source/metadata projection;
+changed-source approval, cancellation, duplicate click, late source,
+rich, style or binding change refusal. Private full SmSurface.cpp,
+SmCurve.cpp, SmBrep.cpp test generated synthetic plain-source rich
+companions plus one note: exact source bytes and verified semantic
+projection, real independent ZIP CRC/name/metadata checks; no private
+fixture archives retained or included in a product deliverable.
+Native browser responsiveness remains unverified.
+
+## 31 Dec — Local native VS Code performance diagnostics
+
+Cloud operation models have made large-file highlighting substantially
+less expensive, but cannot measure Jayanta's Windows webview itself.
+The rich view Options menu now offers default-off local Start/Stop
+performance diagnostics and read-only Show performance report.
+Bounded last32 numeric records of actual double-click highlight,
+regex-search highlight and deferred rich-change serialization paths,
+with synchronous elapsed ms, match count where applicable, and
+optional two visible animation frame opportunities (not compositor
+paint or host completion). No source/search terms, names, paths,
+document IDs, timestamps, network, telemetry or automatic sharing.
+Reset/stop/visibility/eviction invalidate outstanding frame callbacks;
+clock/frame unavailable does not interrupt editor operations.
+Viewing cannot replace a pending note edit. User can manually copy
+the report to assist a real native latency investigation.
+
+Focused pure timing and actual toolbar/double-click/regex/sync code
+tests exercise opt-in lifecycle, bounded immutable copies, stale and
+hidden frame refusal, safe clock failure, no content capture, exact
+highlight counts and source bytes unchanged. Native performance
+measurements require actual Windows webview smoke, not implied by
+headless model timing.
+
+## 31 Dec — User-reported rich modified feedback, double-click and opening latency
+
+Jayanta reported intermittent double-click highlights (third click
+sometimes needed), no plain native white dirty dot on rich-only edits,
+later M after Ctrl+S, and slow first opening of SmSurface.cpp. The
+actual default word selection path depended solely on browser
+selection at the dblclick event. Now real pointer hit checks the caret
+text node and candidate token's rectangle, preserving verified
+selection/configured token modes and synthetic local selection.
+Whitespace, controls, stale unrelated selection and triple event
+cannot invent a word.
+
+Rich-only edits need a separate visible persistence indicator, since
+CustomTextEditor uses the compiler source TextDocument as native
+dirty authority. No artificial source edit. The local badge marks
+unsaved immediately, rich tab title follows host-acknowledged exact
+rich draft, and only an exact generation/mutation-epoch matched
+confirmed rich save clears the badge. Local exact undo to saved DOM
+has an independent baseline. Cancel/error/newer edits/refresh review
+remain unsaved; typed authorized Save uses matching live epoch.
+Git M is the separate VS Code file-modified decoration, not a disk
+save confirmation. HTML-only existing editor title workflow retained.
+
+Large plain first open now has a loading status before async companion
+read and initialization. The host's missing-companion flag is checked
+against the exact literal source generator, then the live DOM's flat
+text/BR structure is proved in one direct projection. Skip redundant
+rich-control hydration and duplicate generic projection/serialization
+only for verified generated plain markup. Rich, unexpected or stale
+markup still uses the established hydration and mismatch/recovery
+flow. Readiness snapshot reuses the actual projected text and exact
+live serialized markup, never simply trusting metadata.
+Native Windows rendering/mouse timing not certified; local performance
+report from preceding checkpoint available for user smoke.
+
+Focused tests cover intermittent selection timing, geometric fallback,
+configured tokens/SVG/controls, rich-only title and saved
+acknowledgement with unchanged native source, local clean/dirty/
+review/save-failure and stale epochs, actual large plain opening
+operation counts and generic fallback.
+
+### 2026-12-31: Explorer multi-selection visual comparison
+
+Two explicit local Explorer context commands use the right-clicked primary file as left and the other selected file as right, eliminating per-side picker dialogs. Conventional source/HTML and standalone HTML-only review remain different authority modes. Input snapshots, physical alias checks, native path/hash confirmation, and post-confirmation revalidation precede the existing inert visual panels. Native Windows/VS Code callback and UI testing remain pending.

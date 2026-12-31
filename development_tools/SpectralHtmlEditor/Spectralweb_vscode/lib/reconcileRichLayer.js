@@ -27,30 +27,31 @@ function decode(text) {
         return entities[name];
     });
 }
-function tokenize(html) {
-    const result = [];
+// Streaming scanner for line projection; callers requiring random token
+// access retain the exact array wrapper. No parse or error policy change.
+function* iterateTokens(html) {
     const tag = /^<\/?[a-z][\w:-]*(?:\s+(?:[^"'<>]|"[^"]*"|'[^']*')*)?\s*\/?>/i;
     for (let i=0;i<html.length;) {
         if (html[i] !== '<') {
             let end = html.indexOf('<',i);
             if (end < 0) end = html.length;
-            result.push({ raw:html.slice(i,end), text:true }); i=end; continue;
+            yield { raw:html.slice(i,end), text:true }; i=end; continue;
         }
         if (html.startsWith('<!--',i)) {
             const end=html.indexOf('-->',i+4);
             if(end<0) throw Error('unterminated comment');
-            result.push({raw:html.slice(i,end+3),comment:true}); i=end+3; continue;
+            yield {raw:html.slice(i,end+3),comment:true}; i=end+3; continue;
         }
         const match=tag.exec(html.slice(i));
         if(!match) throw Error('unsupported markup');
         const raw=match[0], m=raw.match(/^<(\/?)([\w:-]+)/);
         const name=m[2].toLowerCase();
         const classes=(raw.match(/\bclass\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i)?.slice(1).find(x=>x!==undefined)||'').split(/\s+/);
-        result.push({raw,name,closing:!!m[1],selfClosing:/\/\s*>$/.test(raw),omitted:OMIT.has(name)||classes.some(x=>OMIT_CLASSES.has(x))});
+        yield {raw,name,closing:!!m[1],selfClosing:/\/\s*>$/.test(raw),omitted:OMIT.has(name)||classes.some(x=>OMIT_CLASSES.has(x))};
         i+=raw.length;
     }
-    return result;
 }
+function tokenize(html) { return Array.from(iterateTokens(html)); }
 function parseUnits(html) {
     const stack=[],units=[];
     let raw='',projection='',rich=false;
@@ -67,7 +68,7 @@ function parseUnits(html) {
         if(stack.length===0)parts.push({kind:'plain',html:token.raw,text,start:projection.length,end:projection.length+text.length});
         projection+=text;
     };
-    for(const token of tokenize(html)){
+    for(const token of iterateTokens(html)){
         if(token.text){addText(token);continue;}
         if(token.comment){raw+=token.raw;rich=true;continue;}
         const {name}=token;
@@ -112,9 +113,9 @@ function parseUnits(html) {
     finish();
     return units;
 }
-function unitsForSource(html,source) {
-    const units=parseUnits(html);
-    if(!source.endsWith('\n')&&units.length>1&&units.at(-1).html===''&&units.at(-2).implicit) units.pop();
+function unitsForSource(html,source,parsed=null) {
+    const units=parsed??parseUnits(html);
+    if(!source.endsWith('\n')&&units.length>1&&units.at(-1).html===''&&units.at(-2).implicit) return units.slice(0,-1);
     return units;
 }
 function indexLines(lines) {
@@ -279,13 +280,12 @@ function editStructuralLine(unit,replacement) {
     if(parseUnits(merged).map(x=>x.text).join('\n')!==replacement)return null;
     return {html:merged,anchorId:attr(begin.raw,'id'),unresolved,review:all.filter(x=>hasSemanticAnnotation(x.part.html)).map(x=>x.part)};
 }
-function unwrapSingleSourceContainer(html,oldText,newText,depth,appendProof) {
+function unwrapSingleSourceContainer(html,oldText,newText,depth,appendProof,units) {
     // Generated walkthroughs commonly wrap the entire source in one styled
     // span, with document-level diagrams outside it. Keep that shell once,
     // and reconcile the independently balanced lines inside it. This differs
     // from splitting or cloning an actual multiline annotation.
     if(depth>=4)return null;
-    const units=parseUnits(html);
     if(units.length!==1)return null;
     const parts=units[0].parts;
     if(parts.map(p=>p.html).join('')!==html)return null;
@@ -356,9 +356,8 @@ function transportSectionEdit(oldSlice,newSlice,oldRaw) {
     const patched=[...raw.slice(0,startRaw),...next.slice(a,next.length-b),...raw.slice(endRaw)].join('\n');
     return rendererProjection(patched)===rendererProjection(newSlice)?patched:null;
 }
-function splitStructuralSections(html,oldText,newText,depth,appendProof) {
+function splitStructuralSections(html,oldText,newText,depth,appendProof,units) {
     if(depth>=4)return null;
-    const units=parseUnits(html);
     if(units.length!==1)return null;
     const parts=units[0].parts;
     if(parts.map(p=>p.html).join('')!==html)return null;
@@ -473,9 +472,9 @@ function emptySourceLineMarkup(html){
     if(!attr(begin,'id')||(!classes.some(c=>['kd-line','spectral-line','spectral-source-line'].includes(c))&&attr(begin,'data-spectral-role')!=='source-line'))return false;
     return /^<span(?:\s+(?:id|class|data-ln|data-spectral-role)\s*=\s*(?:"[^"]*"|'[^']*'))+\s*>$/i.test(begin);
 }
-function appendPreservingLayout(html,oldText,newText,appendProof){
+function appendPreservingLayout(html,oldText,newText,appendProof,units){
     if(!appendProof)return null;
-    const units=parseUnits(html),markupText=units.map(u=>u.text).join('\n');
+    const markupText=units.map(u=>u.text).join('\n');
     // A flat legacy view may include extra layout-only trailing blank rows
     // which the authoritative source does not. The entire nonblank prefix
     // must still be literally identical; no general normalized guess.
@@ -516,14 +515,18 @@ function appendPreservingLayout(html,oldText,newText,appendProof){
 function reconcileRichLayer(html,oldSource,newSource,depth=0,appendProof=false) {
     try {
         const oldText=normalize(oldSource),newText=normalize(newSource);
-        const multi=splitStructuralSections(html,oldText,newText,depth,appendProof);
+        // All three conservative input layout probes inspect the same
+        // immutable parse. Reparse the independently generated candidate as
+        // before; never reuse input evidence to certify output.
+        const parsed=parseUnits(html);
+        const multi=splitStructuralSections(html,oldText,newText,depth,appendProof,parsed);
         if(multi)return multi;
-        const wrapped=unwrapSingleSourceContainer(html,oldText,newText,depth,appendProof);
+        const wrapped=unwrapSingleSourceContainer(html,oldText,newText,depth,appendProof,parsed);
         if(wrapped)return wrapped;
-        const append=appendPreservingLayout(html,oldText,newText,appendProof);
+        const append=appendPreservingLayout(html,oldText,newText,appendProof,parsed);
         if(append)return append;
         const oldLines=oldText.split('\n'),newLines=newText.split('\n');
-        const units=unitsForSource(html,oldText);
+        const units=unitsForSource(html,oldText,parsed);
         if(units.map(u=>u.text).join('\n')!==oldText)throw Error('saved HTML projection does not match companion source');
         const oldIndex=indexLines(oldLines),newIndex=indexLines(newLines);
         const proposals=[],conflicts=[],verifiedPrefix=verifiedAppendPrefixLines(oldText,newText,appendProof);

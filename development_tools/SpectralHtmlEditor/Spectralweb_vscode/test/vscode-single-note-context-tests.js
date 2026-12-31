@@ -18,15 +18,16 @@ async function fixture(fn,{source=defaultSource,companion=defaultHtml}={}){
     fs.writeFileSync(sourcePath,source);fs.writeFileSync(companionPath,companion);
     const paths=[sourcePath,companionPath],original=paths.map(p=>fs.readFileSync(p));
     const files={source:uri(sourcePath),html:uri(companionPath)},pick=[[files.source],[files.html]],queue=[...pick],saveQueue=[],dialogs=[],saveDialogs=[],warnings=[],panels=[],documents=[],opened=[],commands=new Map();
-    let trusted=true,change,save,openHook,beforeSavePick;
+    let trusted=true,change,save,openHook,beforeSavePick,provider,confirmHook;
+    const confirmations=[];
     const mock={ViewColumn:{Beside:-2,One:1},Uri:{file:uri},Range:class{constructor(start,end){this.start=start;this.end=end;}},
         commands:{registerCommand:(id,f)=>{commands.set(id,f);return disp();}},
         workspace:{get isTrusted(){return trusted;},textDocuments:documents,onDidSaveTextDocument:f=>{save=f;return disp();},onDidChangeTextDocument:f=>{change=f;return disp();},
             async openTextDocument(u){openHook?.();const text=fs.readFileSync(u.fsPath,'utf8').replace(/^\uFEFF/,'');return {uri:u,isDirty:false,getText:()=>text,positionAt:offset=>({offset}),offsetAt:p=>p.offset};}},
-        window:{activeTextEditor:{document:{uri:files.source}},registerCustomEditorProvider:disp,
+        window:{activeTextEditor:{document:{uri:files.source}},registerCustomEditorProvider:(_type,p)=>{provider=p;return disp();},
             showOpenDialog:async options=>{dialogs.push(options);return queue.shift();},
             showSaveDialog:async options=>{saveDialogs.push(options);beforeSavePick?.();return saveQueue.shift();},
-            showWarningMessage:m=>warnings.push(m),async showTextDocument(doc,options){opened.push({doc,options});},
+            showWarningMessage:(m,options,choice)=>{if(options?.modal){confirmations.push({m,options,choice});return confirmHook?.(choice);}warnings.push(m);},async showTextDocument(doc,options){opened.push({doc,options});},
             createWebviewPanel(type,title,column,options){const p={type,title,column,options,visible:true,webview:{html:'',sent:[],onDidReceiveMessage(f){this.receive=f;return disp();},async postMessage(m){this.sent.push(m);return true;}},
                 onDidDispose(f){this.close=f;return disp();},onDidChangeViewState(f){this.show=f;return disp();},dispose(){this.close?.();}};
                 panels.push(p);return p;}
@@ -36,9 +37,10 @@ async function fixture(fn,{source=defaultSource,companion=defaultHtml}={}){
     const command=commands.get('spectralweb.inspectCapturedNotes');
     const open=async arg=>{await command(arg);return panels.at(-1);};
     const openExplanations=async arg=>{await commands.get('spectralweb.inspectCapturedExplanations')(arg);return panels.at(-1);};
+    const openActive=async (...args)=>{await commands.get('spectralweb.inspectActiveExplanations')(...args);return panels.at(-1);};
     const unchanged=()=>assert.deepEqual(paths.map(p=>fs.readFileSync(p)),original);
     try{await fn({dir,files,paths,original,pick,queue,saveQueue,dialogs,saveDialogs,warnings,panels,documents,opened,mock,commands,open,openExplanations,unchanged,uri,
-        setTrust:x=>trusted=x,change:e=>change?.(e),saved:d=>save?.(d),setOpenHook:f=>openHook=f,beforeSavePick:f=>beforeSavePick=f});}
+        provider,confirmations,openActive,confirm:f=>confirmHook=f,setTrust:x=>trusted=x,change:e=>change?.(e),saved:d=>save?.(d),setOpenHook:f=>openHook=f,beforeSavePick:f=>beforeSavePick=f});}
     finally{for(const p of panels)p.dispose();await fsp.rm(dir,{recursive:true,force:true});}
 }
 const read=p=>unpack(p.webview.html).data;
@@ -139,6 +141,60 @@ module.exports=test=>{
             if(process.platform!=='win32'){const link=path.join(f.dir,'link.js');fs.symlinkSync(f.files.source.fsPath,link);f.queue.push([f.uri(link)],[f.files.html]);await f.open();}
             fs.writeFileSync(f.files.html.fsPath,html('other;',defaultSource));f.queue.push(...f.pick);await f.open();assert.equal(f.panels.length,0);
             assert.ok(f.warnings.length>=5);
+        });
+    });
+    test('active saved-pair command confirms exact conventional paths/hashes and uses zero file pickers',()=>fixture(async f=>{
+        const pkg=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../package.json'),'utf8'));
+        assert.ok(pkg.activationEvents.includes('onCommand:spectralweb.inspectActiveExplanations'));
+        assert.equal(pkg.contributes.commands.find(x=>x.command==='spectralweb.inspectActiveExplanations').title,'Spectral Web: Inspect Saved Explanations for Active Pair');
+        f.confirm(choice=>choice);
+        const p=await f.openActive(f.uri('/forged.js')),d=read(p),u=await initial(p);
+        assert.equal(f.dialogs.length,0);assert.equal(f.confirmations.length,1);
+        const c=f.confirmations[0];assert.equal(c.options.modal,true);assert.equal(c.choice,'Inspect saved pair');
+        for(let i=0;i<2;i++){assert.ok(c.options.detail.includes(JSON.stringify(f.paths[i])));assert.ok(c.options.detail.includes(sha(f.original[i])));}
+        assert.match(c.options.detail,/not unsaved rich drafts/);assert.equal(d.binding.recordCount,2);
+        assert.ok(u.find('p','Both saved originals still match.'));f.unchanged();
+    }));
+    test('active saved-pair command uses the actual ready rich editor instead of unrelated plain selection',()=>fixture(async f=>{
+        const panel={active:true},document={uri:f.files.source,isDirty:false},key=f.files.source.toString();
+        f.provider.panelsByDocument.set(key,panel);
+        f.provider.sipControls.set(key,{panel,document,current:()=>true});
+        f.mock.window.activeTextEditor={document:{uri:f.uri(path.join(f.dir,'different.js'))}};
+        f.confirm(choice=>choice);
+        const p=await f.openActive();assert.equal(read(p).binding.recordCount,2);
+        assert.equal(f.dialogs.length,0);f.unchanged();
+    }));
+    test('active saved-pair confirmation never recaptures a changed original and cancellation has no side effects',async()=>{
+        for(const mode of ['cancel','source','companion','dirty','trust'])await fixture(async f=>{
+            f.confirm(choice=>{
+                if(mode==='cancel')return undefined;
+                if(mode==='source'||mode==='companion')fs.appendFileSync(f.paths[mode==='source'?0:1],' ');
+                if(mode==='dirty')f.documents.push({uri:f.files.html,isDirty:true});
+                if(mode==='trust')f.setTrust(false);
+                return choice;
+            });
+            await f.openActive();assert.equal(f.confirmations.length,1);assert.equal(f.panels.length,0);assert.equal(f.dialogs.length,0);
+            if(mode==='cancel'||mode==='dirty'||mode==='trust')f.unchanged();
+            if(mode!=='cancel')assert.ok(f.warnings.length>0);
+            assert.deepEqual(fs.readdirSync(f.dir).sort(),f.paths.map(p=>path.basename(p)).sort());
+        });
+    });
+    test('active saved-pair refuses missing, aliased, dirty, nonlocal, untitled and unready inputs before confirmation',async()=>{
+        for(const mode of ['missing','alias','dirty','remote','untitled','no-focus','unready-rich','html-first','ambiguous-rich'])await fixture(async f=>{
+            const doc=f.mock.window.activeTextEditor.document;
+            if(mode==='missing')fs.unlinkSync(f.paths[1]);
+            if(mode==='alias'){fs.unlinkSync(f.paths[1]);fs.linkSync(f.paths[0],f.paths[1]);}
+            if(mode==='dirty')doc.isDirty=true;
+            if(mode==='remote')doc.uri={...doc.uri,scheme:'vscode-remote'};
+            if(mode==='untitled')doc.isUntitled=true;
+            if(mode==='no-focus')f.mock.window.activeTextEditor=undefined;
+            if(mode==='unready-rich'||mode==='ambiguous-rich')f.provider.panelsByDocument.set('unready',{active:true});
+            if(mode==='ambiguous-rich')f.provider.panelsByDocument.set('another',{active:true});
+            if(mode==='html-first')f.provider.htmlFirstPanels.set('html',{panel:{active:true}});
+            f.confirm(choice=>choice);
+            await f.openActive();assert.equal(f.confirmations.length,0,mode);assert.equal(f.panels.length,0,mode);
+            assert.equal(f.dialogs.length,0,mode);assert.ok(f.warnings.length>0,mode);
+            if(!['missing','alias'].includes(mode))f.unchanged();
         });
     });
     test('actual combined palette command exposes separate note and SVG queues, verified kind/ordinal navigation and complete new-only audit',async()=>{
