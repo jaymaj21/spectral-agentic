@@ -799,6 +799,15 @@ abbrev {
     padding: 6px;
 }
 
+.search-result-pager {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 6px;
+    font-size: 12px;
+}
+
 .search-result-row {
     display: grid;
     grid-template-columns: 36px minmax(0, 1fr);

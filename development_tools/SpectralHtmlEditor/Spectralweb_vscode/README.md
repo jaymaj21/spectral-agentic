@@ -344,3 +344,6 @@ It measures source projection and reconciliation for a small simulated
 insertion, checks exact replay, and reports the size of the native edit range.
 It does not write the source or print source text. This is a host-side
 benchmark, not an end-to-end measurement of your VS Code GUI.
+
+### Large-document highlighting
+Double-click and regex searches keep real saved rich highlights. Bulk searches avoid a full-document normalization and per-hit general range extraction; the explicit Normalize command remains available. Search listings show all hits across pages of 200 and construct a verified navigation range when a result is clicked. A local read-only operation-count check is available as `node test/bulk-highlight-tests.js path/to/source.cpp`; it runs an editor DOM model, not a native browser benchmark.

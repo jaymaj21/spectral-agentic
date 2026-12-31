@@ -10300,12 +10300,20 @@
         return '';
     }
 
+    // Keep small-document cleanup, but avoid a whole-document layout-dependent
+    // normalization pass after highlighting a large editor.
+    function bulkHighlightMode(visited, pieces) {
+        return visited >= 4096 || pieces >= 256;
+    }
+
     function highlightRegexRobust(pattern, colid, showResultsListing) {
         void showResultsListing;
         const color = colid ? colorForHighlighter(colid) : randomHilightColor();
         const matches = [];
+        let visited = 0;
         const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT, {
             acceptNode(node) {
+                visited++;
                 if (!node.nodeValue || !node.nodeValue.includes(pattern)) {
                     return NodeFilter.FILTER_REJECT;
                 }
@@ -10323,8 +10331,10 @@
             node = walker.nextNode();
         }
 
-        matches.reverse().forEach(match => wrapTextRange(match.node, match.start, match.end, color));
-        if (matches.length) {
+        const bulk = bulkHighlightMode(visited, matches.length);
+        const toolbarStyles = highlightToolbarStyles();
+        matches.reverse().forEach(match => wrapTextRange(match.node, match.start, match.end, color, {bulk, toolbarStyles}));
+        if (matches.length && !bulk) {
             normalizeEditorDom(editor, { quiet: true });
         }
         return matches.length;
@@ -10359,6 +10369,7 @@
         const shouldShowResults = document.getElementById('showSearchResults').checked;
         let parts = [];
         let text = '';
+        let visited = 0, pieceCount = 0;
         function flush() {
             let first = 0;
             for (const hit of text.matchAll(regex)) {
@@ -10371,14 +10382,18 @@
                     pieces.push({ node: part.node, start: Math.max(0, start - part.start),
                         end: Math.min(part.end, end) - part.start });
                 }
-                if (pieces.length) matches.push({ pieces, text: hit[0],
-                    beforeContext: text.slice(Math.max(0, start - 48), start).split('\n').pop(),
-                    afterContext: text.slice(end, end + 48).split('\n')[0] });
+                if (pieces.length) {
+                    pieceCount += pieces.length;
+                    matches.push(shouldShowResults ? { pieces, text: hit[0],
+                        beforeContext: text.slice(Math.max(0, start - 48), start).split('\n').pop(),
+                        afterContext: text.slice(end, end + 48).split('\n')[0] } : {pieces});
+                }
             }
             parts = [];
             text = '';
         }
         function visit(node) {
+            visited++;
             if (node.nodeType === Node.TEXT_NODE) {
                 const start = text.length;
                 text += node.data;
@@ -10399,24 +10414,26 @@
         }
         editor.childNodes.forEach(visit);
         flush();
+        const bulk = bulkHighlightMode(visited, pieceCount);
+        const toolbarStyles = highlightToolbarStyles();
         matches.slice().reverse().forEach(match => {
             let first, last;
             for (const part of match.pieces.reverse()) {
                 const span = wrapTextRange(part.node, part.start, part.end, color, {
-                    className: colid ? 'highlight' + colid : 'highlight', colid
+                    className: colid ? 'highlight' + colid : 'highlight', colid, bulk, toolbarStyles
                 });
                 if (span) { first = span; last ||= span; }
             }
             if (shouldShowResults && first) {
-                match.range = document.createRange();
-                match.range.setStart(first, 0);
-                match.range.setEnd(last, last.childNodes.length);
+                // A live Range per hit makes subsequent DOM mutations
+                // expensive. Construct and validate it only on selection.
                 match.first = first;
+                match.last = last;
             }
             delete match.pieces;
         });
 
-        if (matches.length && !shouldShowResults) {
+        if (matches.length && !shouldShowResults && !bulk) {
             normalizeEditorDom(editor, { quiet: true });
         }
 
@@ -10428,14 +10445,36 @@
         return matches.length;
     }
 
-    function prepareSearchResults(pattern, colid, matches) {
+    const searchResultsPageSize = 200;
+    function prepareSearchResults(pattern, colid, matches, page = 0) {
         ensureSearchResultsPopup();
         searchResultsTitle.textContent = `Search ${colid}: ${matches.length} match${matches.length === 1 ? '' : 'es'} for ${pattern}`;
         searchResultsList.textContent = '';
-
-        matches.forEach((match, index) => {
-
-
+        const pages = Math.max(1, Math.ceil(matches.length / searchResultsPageSize));
+        page = Math.min(Math.max(0, page), pages - 1);
+        const start = page * searchResultsPageSize;
+        const end = Math.min(matches.length, start + searchResultsPageSize);
+        const fragment = document.createDocumentFragment();
+        if (pages > 1) {
+            const pager = document.createElement('div');
+            pager.className = 'search-result-pager';
+            const button = (label, target, disabled) => {
+                const b = document.createElement('button');
+                b.type = 'button'; b.textContent = label; b.disabled = disabled;
+                b.addEventListener('click', () => {
+                    stopPopupSpeech('searchResultsList');
+                    prepareSearchResults(pattern, colid, matches, target);
+                });
+                return b;
+            };
+            const label = document.createElement('span');
+            label.textContent = `${start + 1}–${end} of ${matches.length}`;
+            pager.append(button('Previous', page - 1, page === 0), label,
+                button('Next', page + 1, page === pages - 1));
+            fragment.appendChild(pager);
+        }
+        for (let index = start; index < end; index++) {
+            const match = matches[index];
             const row = document.createElement('button');
             row.type = 'button';
             row.className = 'search-result-row';
@@ -10465,8 +10504,10 @@
             snippet.appendChild(after);
             row.appendChild(number);
             row.appendChild(snippet);
-            searchResultsList.appendChild(row);
-        });
+            fragment.appendChild(row);
+        }
+        searchResultsList.appendChild(fragment);
+        searchResultsList.scrollTop = 0;
     }
 
     function showSearchResults(matches) {
@@ -10531,15 +10572,22 @@
     }
 
     function selectSearchResult(match) {
-        if (!match.first || !editor.contains(match.first) || match.range.toString().replace(/\s/g, '') !== match.text.replace(/\s/g, '')) {
+        if (!match.first || !match.last || !editor.contains(match.first) || !editor.contains(match.last)) {
+            setStatus('Text changed. Run the search again.');
+            return;
+        }
+        const range = document.createRange();
+        range.setStart(match.first, 0);
+        range.setEnd(match.last, match.last.childNodes.length);
+        if (range.toString().replace(/\s/g, '') !== match.text.replace(/\s/g, '')) {
             setStatus('Text changed. Run the search again.');
             return;
         }
         editor.focus();
         const selection = window.getSelection();
         selection.removeAllRanges();
-        selection.addRange(match.range.cloneRange());
-        savedEditorRange = match.range.cloneRange();
+        selection.addRange(range);
+        savedEditorRange = range.cloneRange();
         match.first.scrollIntoView({ block: 'center', inline: 'nearest' });
     }
 
@@ -10641,7 +10689,7 @@
     }
 
     function createSvgTextHighlight(textNode, start, end, color, options = {}) {
-        const styles = Object.assign({}, highlightToolbarStyles(), options.styles || {});
+        const styles = Object.assign({}, options.toolbarStyles || highlightToolbarStyles(), options.styles || {});
         const text = textNode.textContent || '';
         const safeStart = Math.max(0, Math.min(start, text.length));
         const safeEnd = Math.max(safeStart, Math.min(end, text.length));
@@ -10713,10 +10761,6 @@
             return createSvgTextHighlight(textNode, start, end, color, options);
         }
 
-        const range = document.createRange();
-        range.setStart(textNode, start);
-        range.setEnd(textNode, end);
-
         const span = document.createElement('span');
         if (options.className) {
             span.className = options.className;
@@ -10725,8 +10769,21 @@
             span.id = options.id;
         }
         span.style.backgroundColor = color;
-        Object.assign(span.style, highlightToolbarStyles(), options.styles || {});
-        range.surroundContents(span);
+        Object.assign(span.style, options.toolbarStyles || highlightToolbarStyles(), options.styles || {});
+        if (options.bulk && textNode.parentNode && start >= 0 && end > start && end <= textNode.length) {
+            // Text-only range: split in descending match order, retaining
+            // its original prefix node for previous matches. No ancestor
+            // is reparsed or replaced.
+            if (end < textNode.length) textNode.splitText(end);
+            const middle = start ? textNode.splitText(start) : textNode;
+            middle.parentNode.insertBefore(span, middle);
+            span.appendChild(middle);
+        } else {
+            const range = document.createRange();
+            range.setStart(textNode, start);
+            range.setEnd(textNode, end);
+            range.surroundContents(span);
+        }
         return span;
     }
 

@@ -291,6 +291,30 @@
         api.hl('alpha', 1);
         check(editor.querySelectorAll('.highlight1').length === 2 && editor.textContent === 'alpha and beta',
             'regex across a bold boundary');
+        // Large native WebView smoke: persistent highlights and exact source,
+        // no forced full DOM cleanup; all result pages remain navigable.
+        api.setEditorHtml(Array(4200).fill('alpha beta').join('<br>'));
+        const bulkBefore=api.getText();
+        const firstBulk=editor.firstChild;
+        getSelection().setBaseAndExtent(firstBulk,0,firstBulk,5);
+        editor.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));
+        check(api.getText()===bulkBefore &&
+            [...editor.querySelectorAll('span')].filter(x=>x.textContent==='alpha').length===4200,
+            'large double-click keeps all persistent highlights and exact source');
+        const resultOption=$('showSearchResults'),previousResults=resultOption.checked;
+        resultOption.checked=true;
+        api.hl('beta',1);
+        check(api.getText()===bulkBefore && editor.querySelectorAll('.highlight1').length===4200 &&
+            document.querySelectorAll('#searchResultsList .search-result-row').length===200,
+            'large regex highlights all matches but renders only the first results page');
+        let pager=document.querySelector('.search-result-pager');
+        pager.querySelectorAll('button')[1].click();
+        pager=document.querySelector('.search-result-pager');
+        check(pager.textContent.includes('201–400 of 4200'),'large result page navigation');
+        document.querySelector('#searchResultsList .search-result-row').click();
+        check(getSelection().toString()==='beta','large result lazy selection is exact');
+        document.querySelector('.search-results-header button').click();
+        resultOption.checked=previousResults;
         api.setEditorHtml('<b><span class="highlight1">abcdef</span></b>');
         const middle = editor.querySelector('span').firstChild;
         getSelection().setBaseAndExtent(middle, 2, middle, 4);

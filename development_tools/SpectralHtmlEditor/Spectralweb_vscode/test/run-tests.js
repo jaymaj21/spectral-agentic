@@ -460,6 +460,7 @@ register('./standalone-s3-offline-tests');
 register('./clipboard-line-transaction-tests');
 register('./guarded-normalization-tests');
 register('./protected-span-normalization-tests');
+register('./bulk-highlight-tests');
 
 let failures = 0;
 (async () => {
