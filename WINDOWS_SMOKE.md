@@ -1171,3 +1171,11 @@ Stop → Show performance report and copy voluntarily.
 ### Explorer two-file visual review (native pending)
 
 Select the two source files in the showcase Explorer with Ctrl+click, right-click the intended left source, and choose **Spectral Web: Compare Selected Source Pairs**. Verify no pickers, the actual left/right paths in the native confirmation, and the rendered diff with the correct earlier/later order. Repeat for the two HTML companions using **Spectral Web: Compare Selected HTML Files**. Decline and repeat after editing one selected file without saving; neither case should open a review or write any files. Existing palette workflows must still work.
+
+### First-opening local performance report
+
+On a fresh extension host, focus a large named plain source with its rich view closed. Invoke **Spectral Web: Open Rich Editor with Local Startup Timing**; once responsive choose **Spectral Web: Show Local Startup Timing Report**. The output should contain fixed host and renderer stage offsets, source length and companion status only. Inspect host snapshot acceptance and separate main editor handler setup; do not interpret either as actual compositor paint. Repeat for a missing companion and an existing rich layer. Verify source/companion bytes remain unchanged by measurement, a normal open does not collect timings, and trying to measure an already-open rich view does not close or overwrite its draft. If an opening remains unresponsive, record approximate command-to-editable time and whether the companion existed, not a full trace with source content.
+
+### Compact large source opening
+
+With the rich view closed, open a previously unenriched clean large source (at least 262,144 UTF-16 code units), test the local startup timing command, check literal markup characters/whitespace and verify source projection and exact unchanged file bytes. Repeat with an existing HTML companion and with unsaved plain edits to ensure the original rich content is never discarded; those paths retain full rich markup. Headless byte measurements show less startup HTML transported, not a native rendering-speed guarantee.

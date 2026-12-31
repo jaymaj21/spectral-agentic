@@ -4,7 +4,10 @@
     const status = document.getElementById('status');
     const statusText = document.getElementById('statusText');
     const stateEl = document.getElementById('spectralweb-state');
+    const openingPerf=stateEl?.dataset?.measureOpening==='true'&&globalThis.SpectralOpeningPerformance?
+        SpectralOpeningPerformance.renderer(()=>globalThis.performance.now()):null;
     const initialState = JSON.parse(stateEl.textContent || '{}');
+    openingPerf?.mark('stateParsed');
     const commandCatalog = createCommandCatalog(window, () => {
         const entries = new Map();
         // Functions live in this IIFE, rather than on window as in standalone.
@@ -104,10 +107,15 @@
     // literal escaped source+BR markup. Recheck the exact generator
     // before taking the plain-only fast path; arbitrary companion
     // markup still goes through all hydration/verification.
-    const openingMarkup=initialState.initialEditorHtml||'';
-    const generatedPlain=initialState.generatedPlainOpening===true&&
-        typeof initialState.sourceText==='string'&&openingMarkup===textToSpectralHtml(initialState.sourceText);
+    // Only the explicit source-only transport may omit markup. Never ignore
+    // existing serialized rich content even if a marker claims otherwise.
+    const compactOpening=initialState.plainOpeningTransport==='source-v1'&&initialState.generatedPlainOpening===true&&
+        typeof initialState.sourceText==='string'&&!Object.hasOwn(initialState,'initialEditorHtml');
+    const openingMarkup=compactOpening?textToSpectralHtml(initialState.sourceText):(initialState.initialEditorHtml||'');
+    const generatedPlain=compactOpening||(initialState.generatedPlainOpening===true&&
+        typeof initialState.sourceText==='string'&&openingMarkup===textToSpectralHtml(initialState.sourceText));
     editor.innerHTML=openingMarkup;
+    openingPerf?.mark('markupAssigned');
     let openingPlain=generatedPlain?projectGeneratedPlainOpening(editor):null;
     let openingPlainOnly=openingPlain!==null,openingMismatch=false;
     if(!openingPlainOnly){hydrateEditorControls(editor);hydrateEmbeddedVideoSources(editor);openingPlain=getPlainText();}
@@ -125,6 +133,7 @@
         setStatus('Stale rich markup detected; opened current source.');
     }
 
+    openingPerf?.mark('projectionChecked');
     let sipEpoch=0;
     const sipObserver=new MutationObserver(records=>{if(records.length)sipEpoch++;});
     sipObserver.observe(editor,{subtree:true,childList:true,attributes:true,characterData:true});
@@ -133,6 +142,7 @@
     // plain-only tree contains no transients/media to clone or strip.
     let openingRefreshSnapshot=openingRefreshGeneration?{epoch:currentSipEpoch(),plainText:openingPlain,
         editorHtml:openingPlainOnly?editor.innerHTML:getEditorHtmlForSave()}:null;
+    openingPerf?.mark('snapshotPrepared');
     if(openingStatus)openingStatus.hidden=true;
     if(openingRefreshSnapshot)richPersistence?.initialize({...openingRefreshSnapshot,generation:richRefreshGeneration},
         openingMismatch?'review':initialState.richPersistenceStatus||'checking');
@@ -11658,6 +11668,10 @@
             }
         }
     };
+    if(openingPerf&&openingRefreshGeneration===richRefreshGeneration){
+        openingPerf.mark('mainHandlersReady');
+        try{vscode.postMessage({type:'openingPerformanceResult',generation:openingRefreshGeneration,stages:openingPerf.report()});}catch{/* diagnostics cannot affect editing */}
+    }
 })();
 
 (() => {

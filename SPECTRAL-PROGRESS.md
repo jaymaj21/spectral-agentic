@@ -2725,3 +2725,11 @@ operation counts and generic fallback.
 ### 2026-12-31: Explorer multi-selection visual comparison
 
 Two explicit local Explorer context commands use the right-clicked primary file as left and the other selected file as right, eliminating per-side picker dialogs. Conventional source/HTML and standalone HTML-only review remain different authority modes. Input snapshots, physical alias checks, native path/hash confirmation, and post-confirmation revalidation precede the existing inert visual panels. Native Windows/VS Code callback and UI testing remain pending.
+
+### 2026-12-31: opt-in first-opening performance evidence
+
+Added a local one-shot measured opening command and a separate read-only Output report, distinguishing host target/companion/state/build/handoff/actual accepted snapshot offsets from renderer parse/DOM/source projection/snapshot/main-handler offsets. Ordinary openings do not load the diagnostic helper or publish a report. Exact current panel/generation and the existing verified readiness path determine completion, with no changes to source authority or persistence. Reports contain fixed timing fields and bounded source length/companion status only, no code, paths or telemetry. Native startup and real compositor timing remain unverified.
+
+### 2026-12-31: compact exact large plain-source opening transport
+
+Newly generated large plain layouts can omit duplicate escaped HTML from the startup payload only on direct missing-companion evidence, exact source, unchanged version/generation, clean source and verified normal host state. Host retains full original HTML/authoritative source, renderer derives the same escaped source and independently projects the actual flat tree. Rich, dirty, stale, HTML-first and review-required inputs retain full transport. The real private large C++ fixtures showed about 55% smaller actual host-generated startup pages, with exact source and identical modeled live snapshots; wall timings remain model-only and native GUI validation pending.

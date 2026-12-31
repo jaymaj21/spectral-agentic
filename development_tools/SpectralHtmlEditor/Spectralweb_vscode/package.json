@@ -16,6 +16,8 @@
     "workspaceContains:.spectral-showcase",
     "onCommand:spectralweb.openRichEditor",
     "onCommand:spectralweb.refreshRichView",
+    "onCommand:spectralweb.measureRichOpening",
+    "onCommand:spectralweb.showOpeningPerformance",
     "onCommand:spectralweb.openVisualMergeReview",
     "onCommand:spectralweb.openVisualDiffReview",
     "onCommand:spectralweb.openStandaloneHtmlDiffReview",
@@ -77,6 +79,8 @@
     ],
     "commands": [
       { "command": "spectralweb.refreshRichView", "title": "Spectral Web: Refresh Rich View from Saved Source" },
+      { "command": "spectralweb.measureRichOpening", "title": "Spectral Web: Open Rich Editor with Local Startup Timing" },
+      { "command": "spectralweb.showOpeningPerformance", "title": "Spectral Web: Show Local Startup Timing Report" },
       { "command": "spectralweb.openExplorerPairedDiff", "title": "Spectral Web: Compare Selected Source Pairs" },
       { "command": "spectralweb.openExplorerStandaloneDiff", "title": "Spectral Web: Compare Selected HTML Files" },
       {

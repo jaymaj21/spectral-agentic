@@ -465,9 +465,11 @@ register('./guarded-normalization-tests');
 register('./protected-span-normalization-tests');
 register('./bulk-highlight-tests');
 register('./local-performance-tests');
+register('./opening-performance-tests');
 register('./double-click-hit-tests');
 register('./rich-persistence-feedback-tests');
 register('./large-opening-tests');
+register('./plain-opening-transport-tests');
 register('./standalone-bulk-highlight-tests');
 
 let failures = 0;

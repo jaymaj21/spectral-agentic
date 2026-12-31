@@ -42,6 +42,9 @@ const { openSpectralShowcase, maybeLaunchSpectralShowcase } = require('./lib/vsc
 const { openSingleNoteInspection, openSingleExplanationInspection, openActiveExplanationInspection } = require('./lib/vscodeSingleNoteContext');
 
 const {richPersistenceStatus,confirmedRichSave}=require('./lib/richPersistenceFeedback');
+const {createHost: createOpeningPerformance}=require('./media/opening-performance');
+const {canUseCompactPlainOpening}=require('./lib/plainOpeningTransport');
+const {performance: openingPerformanceClock}=require('node:perf_hooks');
 const VIEW_TYPE = 'spectralweb.richEditor';
 
 function activate(context) {
@@ -68,6 +71,8 @@ function activate(context) {
     }));
 
     context.subscriptions.push(vscode.commands.registerCommand('spectralweb.refreshRichView', () => provider.refreshActiveRichView()));
+    context.subscriptions.push(vscode.commands.registerCommand('spectralweb.measureRichOpening', () => provider.openMeasuredRichForUri(vscode.window.activeTextEditor?.document.uri)));
+    context.subscriptions.push(vscode.commands.registerCommand('spectralweb.showOpeningPerformance', () => provider.showOpeningPerformance()));
     context.subscriptions.push(vscode.commands.registerCommand('spectralweb.openVisualMergeReview', async () => { await openVisualMergeReview(vscode, context); }));
     context.subscriptions.push(vscode.commands.registerCommand('spectralweb.openVisualDiffReview', async () => { await openVisualDiffReview(vscode, context); }));
     context.subscriptions.push(vscode.commands.registerCommand('spectralweb.openPairedVisualDiffReview', async () => { await openPairedVisualDiffReview(vscode, context); }));
@@ -143,6 +148,8 @@ class SpectralWebEditorProvider {
         this.context = context;
         this.panelsByDocument = new Map();
         this.stateByDocument = new Map();
+        this.openingPerformance=createOpeningPerformance(()=>openingPerformanceClock.now());
+        this.openingPerformanceOutput=null;
         this.applyingEdit = new Map();
         this.richSourceSaves = new Set();
         this.sourceSaveWarnings = new WeakMap();
@@ -157,6 +164,7 @@ class SpectralWebEditorProvider {
 
     async resolveCustomTextEditor(document, webviewPanel) {
         const key = document.uri.toString();
+        const openingPerf=this.openingPerformance.claim(key);
         const oldSip = this.sipControls.get(key);
         if (oldSip) { oldSip.bridge.dispose(); void this.stopSipControl(oldSip); }
         this.stopCommandServersForDocument(key);
@@ -171,10 +179,11 @@ class SpectralWebEditorProvider {
         };
 
         const openingText = document.getText(),openingVersion=document.version;
+        if(openingPerf){this.openingPerformance.source(openingPerf,openingText.length);this.openingPerformance.mark(openingPerf,'sourceRead');}
         // Give large opens visible feedback before async companion reads or reconciliation.
         if(openingText.length>=262144)webviewPanel.webview.html='<!doctype html><html><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'"><title>Opening Spectral</title></head><body><p role="status">Opening large Spectral source. Checking source and rich companion before editing...</p></body></html>';
         let companionFingerprint, sipSaveRequiresReview = false, initialRefreshBlocked = false;
-        let editorHtml, openingBase=openingText,directRichOpen=false;
+        let editorHtml, openingBase=openingText,directRichOpen=false,plainOpeningEvidence=null;
         const intent=this.directRichOpenIntents.get(key);
         this.directRichOpenIntents.delete(key);
         if(intent && intent.expires>Date.now()){
@@ -187,10 +196,15 @@ class SpectralWebEditorProvider {
                 initialRefreshBlocked=sipSaveRequiresReview=openingBase!==openingText;
             }else vscode.window.showWarningMessage('The selected rich companion changed before opening; using the normal safe source review.');
         }
-        if(editorHtml===undefined)editorHtml=await this.loadInitialEditorHtml(document,(bytes,reviewRequired=false,refreshBlocked=reviewRequired)=>{
+        if(editorHtml===undefined)editorHtml=await this.loadInitialEditorHtml(document,(bytes,reviewRequired=false,refreshBlocked=reviewRequired,generated=null)=>{
             companionFingerprint=fingerprint(bytes);sipSaveRequiresReview=reviewRequired;initialRefreshBlocked=refreshBlocked;
+            if(bytes===null&&generated)plainOpeningEvidence={...generated,openingVersion};
         });
         const refreshGeneration=randomUUID();
+        if(openingPerf){
+            this.openingPerformance.companion(openingPerf,sipSaveRequiresReview?'review':companionFingerprint===null?'absent':typeof companionFingerprint==='string'?'present':'unknown');
+            this.openingPerformance.mark(openingPerf,'companionChecked');this.openingPerformance.bind(openingPerf,refreshGeneration);
+        }
         this.stateByDocument.set(key, {
             refreshGeneration,refreshReady:false,
             richTitle:webviewPanel.title||basename(document.uri),
@@ -204,6 +218,7 @@ class SpectralWebEditorProvider {
             conflicted: openingBase!==document.getText()||openingText!==document.getText()
         });
         this.updateRichPersistenceTitle(document,webviewPanel);
+        if(openingPerf)this.openingPerformance.mark(openingPerf,'statePrepared');
 
 
         const lifetime = new AbortController();
@@ -268,6 +283,13 @@ class SpectralWebEditorProvider {
                 return;
             }
 
+            if(message.type==='openingPerformanceResult'){
+                if(openingPerf&&current()&&Object.keys(message).length===3&&Object.hasOwn(message,'generation')&&Object.hasOwn(message,'stages')&&
+                    this.stateByDocument.get(key)?.refreshGeneration===message.generation)
+                    this.openingPerformance.rendererResult(openingPerf,message.generation,message.stages);
+                return;
+            }
+
             if (message.type === 'richViewReady') {
                 try {
                     // Opening snapshot is immutable in the webview and tied to this
@@ -282,6 +304,7 @@ class SpectralWebEditorProvider {
                         return true;
                     });
                     const state=this.stateByDocument.get(key);
+                    if(openingPerf&&accepted&&current())this.openingPerformance.accepted(openingPerf,message.generation);
                     if(current() && state?.refreshReady && message.generation===state.refreshGeneration){
                         // A suspended view may miss this advisory acknowledgement;
                         // it must not prevent the pending saved-source refresh.
@@ -502,9 +525,14 @@ class SpectralWebEditorProvider {
             await new Promise(resolve=>setTimeout(resolve,150));
             await this.resumePendingRichRefresh(document,control);
         });
-        webviewPanel.webview.html = this.getWebviewHtml(webviewPanel.webview, document, editorHtml, refreshGeneration);
+        if(openingPerf)this.openingPerformance.mark(openingPerf,'panelSetup');
+        const openingPage=this.getWebviewHtml(webviewPanel.webview, document, editorHtml, refreshGeneration,{measureOpening:!!openingPerf,plainOpeningEvidence});
+        if(openingPerf)this.openingPerformance.mark(openingPerf,'htmlBuilt');
+        webviewPanel.webview.html = openingPage;
+        if(openingPerf)this.openingPerformance.mark(openingPerf,'htmlHandedOff');
 
         webviewPanel.onDidDispose(async () => {
+            if(openingPerf)this.openingPerformance.end(openingPerf,'closed-before-complete');
             lifetime.abort();
             bridge.dispose();
             void this.stopSipControl(control);
@@ -1055,6 +1083,36 @@ class SpectralWebEditorProvider {
             }
             return target;
         }catch(error){vscode.window.showWarningMessage('Could not open Spectral rich view: '+error.message);return null;}
+    }
+
+    // Explicit local one-shot measurement, independent of persistence,
+    // source authority and every remote command capability.
+    async openMeasuredRichForUri(uri){
+        if(uri?.scheme!=='file'||!uri.fsPath||/\.html?$/i.test(uri.fsPath)){
+            vscode.window.showInformationMessage('Select a named plain source tab (not a rich HTML companion) before measuring its opening.');return;
+        }
+        const run=this.openingPerformance.begin();
+        try{
+            const target=await this.resolveRichSourceUri(uri);
+            if(!target||this.panelsByDocument.has(target.toString())){
+                this.openingPerformance.end(run,'unavailable');
+                vscode.window.showInformationMessage('Close the existing Spectral rich view before measuring a new opening.');return;
+            }
+            if(!this.openingPerformance.target(run,target.toString()))return;
+            try{await vscode.commands.executeCommand('vscode.openWith',target,VIEW_TYPE);}
+            finally{this.directRichOpenIntents.delete(target.toString());}
+        }catch(error){
+            this.openingPerformance.end(run,'failed');
+            vscode.window.showWarningMessage('Could not open measured Spectral rich view: '+error.message);
+        }
+    }
+    showOpeningPerformance(){
+        if(!this.openingPerformanceOutput){
+            this.openingPerformanceOutput=vscode.window.createOutputChannel('Spectral Opening Timing');
+            this.context.subscriptions.push(this.openingPerformanceOutput);
+        }
+        const output=this.openingPerformanceOutput;output.clear();
+        output.appendLine(JSON.stringify(this.openingPerformance.report(),null,2));output.show(true);
     }
 
     // Native approval is mandatory for external navigation; a webview
@@ -2044,8 +2102,9 @@ class SpectralWebEditorProvider {
         } catch (error) {
             // Do not mistake a permission/read failure for a missing companion.
             if (error.code !== 'FileNotFound' && error.code !== 'ENOENT') throw error;
-            observeCompanion(null);
-            return textToSpectralHtml(document.getText());
+            const source=document.getText(),version=document.version,html=textToSpectralHtml(source);
+            observeCompanion(null,false,false,{source,version,html});
+            return html;
         }
         const html = Buffer.from(bytes).toString('utf8');
         const editorHtml = extractEditorInnerHtml(html);
@@ -2459,16 +2518,21 @@ class SpectralWebEditorProvider {
         const mediaScript = name => webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'media', name));
         const styleUri = webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'media', 'editor.css'));
         const pluginScriptTags = this.getPluginScriptTags(webview, nonce);
+        const documentState=this.stateByDocument.get(document.uri.toString());
+        const sourceText=documentState?.directRichOpen?documentState.plainText:(typeof document.getText==='function'?document.getText():undefined);
+        const compactOpening=canUseCompactPlainOpening({state:documentState,evidence:options.plainOpeningEvidence,document,sourceText,initialEditorHtml,refreshGeneration,htmlFirst:options.htmlFirst});
+        // Keep exact generated HTML in the host state for normal verification/save.
+        // Avoid transmitting its duplicate only with the direct loader's exact witness.
         const state = JSON.stringify({
             sourceFileName: basename(document.uri),
             sourceUri: document.uri.toString(),
             richLayerFileName: `${basename(document.uri)}.html`,
-            initialEditorHtml,
+            ...(compactOpening?{plainOpeningTransport:'source-v1'}:{initialEditorHtml}),
             generatedPlainOpening: !options.htmlFirst && this.stateByDocument.get(document.uri.toString())?.companionFingerprint === null,
             richPersistenceFeedback: !options.htmlFirst,
             richPersistenceStatus: richPersistenceStatus(this.stateByDocument.get(document.uri.toString()),document.isDirty),
             refreshGeneration,
-            sourceText: this.stateByDocument.get(document.uri.toString())?.directRichOpen ? this.stateByDocument.get(document.uri.toString()).plainText : (typeof document.getText === 'function' ? document.getText() : undefined),
+            sourceText,
             editorFunctionNames: [...fs.readFileSync(
                 vscode.Uri.joinPath(this.context.extensionUri, 'media', 'editor.js').fsPath, 'utf8'
             ).matchAll(/^    (?:async )?function ([A-Za-z_$][\w$]*)\(/gm)].map(match => match[1]).filter(name=>!['currentSipEpoch','captureSipSnapshot','handleSipSnapshot','handleSipInsertNotes','sipLiveAnchorResolver','richRefreshBusy','handleRichRefreshApply','getPlainTextFrom','getEditorHtmlFrom','captureDeferredEditorAction','claimDeferredEditorAction','cancelDeferredEditorAction','openDeferredFilePicker','readDeferredFile','insertCapturedMedia','beginDeferredSvgInsertion','completeDeferredSvgInsertion','startDeferredRecording','finishDeferredRecording','retainRecoveredRecording','insertRecoveredRecording','updateRecordingRecoveryStrip','handleRecordingRecoveryResult','buildRecordedMedia','browserRecordingPermission','finishBrowserRecording','failBrowserRecording','readDeferredFile','insertCapturedMedia','deferredCursorCurrent','claimDeferredToken','highlightPatternImpl','doubleClickRangeContainsPoint','getDoubleClickTokenAtOffset','projectGeneratedPlainOpening'].includes(name))
@@ -2484,7 +2548,7 @@ class SpectralWebEditorProvider {
   <title>Spectral Web Rich Editor</title>
 </head>
 <body>
-  <script id="spectralweb-state" type="application/json">${state}</script>
+  <script id="spectralweb-state" type="application/json"${options.measureOpening?' data-measure-opening="true"':''}>${state}</script>
   <main class="shell">
     ${options.htmlFirst?'<p role="status">HTML-only rich editor. Ctrl+S creates the adjacent source and saves both views. '+(options.derived?'Source is derived from the selected HTML; no independent source file exists.':'Source text comes from the verified saved companion metadata.')+(options.preserveShell?' First Save preserves the original outer HTML shell; its custom outer styles are not applied in this preview. Subsequent normal rich saves use the standard shell.':' First Save generates the standard Spectral HTML shell; custom outer styles and shell content are retained only in the original HTML recovery copy, not imported into this view.')+' Unsaved changes are marked by * in the tab title. Close only after saving any desired changes.</p>':''}
     <div class="toolbars" id="top_toolbars" style="display: none;">
@@ -2641,6 +2705,7 @@ class SpectralWebEditorProvider {
   <script nonce="${nonce}" src="${mediaScript('rich-refresh.js')}"></script>
   <script nonce="${nonce}" src="${mediaScript('deferred-editor-actions.js')}"></script>
   <script nonce="${nonce}" src="${mediaScript('local-performance.js')}"></script>
+  ${options.measureOpening?`<script nonce="${nonce}" src="${mediaScript('opening-performance.js')}"></script>`:''}
   <script nonce="${nonce}" src="${mediaScript('rich-persistence.js')}"></script>
   <script nonce="${nonce}" src="${scriptUri}"></script>
   ${pluginScriptTags}

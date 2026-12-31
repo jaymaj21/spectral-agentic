@@ -16,7 +16,8 @@ module.exports = function (test) {
         const newer = 'let n = 2;';
         const note = '<button class="note-button" data-message="bm90ZQ==">N</button>';
         let content = original, changeListener, saveListener, registeredProvider;
-        const warnings = [], infos = [], errors = [], statuses = [], receipts = [], openedReports = [];
+        const warnings = [], infos = [], errors = [], statuses = [], receipts = [], openedReports = [], timingOutput=[];
+        let measureFlag=false,realOpeningPage=false,beforeCompanionRead=null;
         let chooseReview=false, chooseRefresh=null, adoptRich=false, version=1;
         let authorityChoice=false,authorityHook=null,reveals=0,createFromCompanion=false,createHook=null,openWithHook=null,htmlModeChoice=null,htmlModeHook=null;
         let resolveCombined=false, conflictChoice=null, quickPickHook=null, openCombinedVisual=false,saveBom=false;
@@ -52,7 +53,7 @@ module.exports = function (test) {
                 async openTextDocument(uri) { return {uri}; },
                 onDidSaveTextDocument(listener) { saveListener = listener; return { dispose() {} }; },
                 fs: {
-                    readFile: u => fs.readFile(u.fsPath),
+                    readFile: async u => {if(u.fsPath===companion)await beforeCompanionRead?.();return fs.readFile(u.fsPath);},
                     writeFile: (u, bytes) => fs.writeFile(u.fsPath, bytes)
                 },
                 onDidChangeTextDocument: listener => { changeListener = listener; return { dispose() { changeListener = undefined; } }; },
@@ -67,6 +68,7 @@ module.exports = function (test) {
                 }
             },
             window: { registerCustomEditorProvider(_type, p) { registeredProvider = p; return { dispose() {} }; },
+                createOutputChannel(name){assert.equal(name,'Spectral Opening Timing');return{clear(){timingOutput.length=0;},appendLine(s){timingOutput.push(s);},show(preserveFocus){assert.equal(preserveFocus,true);},dispose(){}};},
                 showWarningMessage(message,...choices) { warnings.push(message); if(choices.includes("Open as standalone Spectral HTML"))return Promise.resolve(htmlModeHook?.()).then(()=>htmlModeChoice); if(choices.includes("Create source and open rich editor"))return Promise.resolve(createHook?.()).then(()=>createFromCompanion?"Create source and open rich editor":undefined); if(choices.includes("Save rich version and preserve previous copies"))return Promise.resolve(authorityHook?.()).then(()=>authorityChoice?"Save rich version and preserve previous copies":undefined); if(chooseRefresh&&choices.includes(chooseRefresh))return Promise.resolve(chooseRefresh); if(resolveCombined&&choices.includes('Resolve source conflicts'))return Promise.resolve('Resolve source conflicts'); if(chooseReview&&choices[0])return Promise.resolve(choices[0]); },
                 showInformationMessage(message,...choices) { infos.push(message); const choice=choices[0]; if(adoptRich&&choice==='Use rich version in source buffer')return Promise.resolve(choice); if(openCombinedVisual&&choices.includes('Review combined rich layer'))return Promise.resolve('Review combined rich layer'); if(adoptCombined&&choices.includes('Use combined version in unsaved editors'))return Promise.resolve('Use combined version in unsaved editors'); if(chooseReview&&choice)return Promise.resolve(choice); },
                 async showQuickPick(options){quickPicks.push(options);await quickPickHook?.();return options.find(o=>o.choose===conflictChoice);},
@@ -86,7 +88,7 @@ module.exports = function (test) {
         }
         function activated() {
             api.activate({ extensionUri: uri(path.dirname(entry)), subscriptions: [] });
-            registeredProvider.getWebviewHtml = (_webview, _doc, html, gen) => {generation=gen;return html;};
+            registeredProvider.getWebviewHtml = (_webview, _doc, html, gen, opts) => {generation=gen;measureFlag=opts?.measureOpening===true;return realOpeningPage?api.SpectralWebEditorProvider.prototype.getWebviewHtml.call(registeredProvider,{asWebviewUri:u=>u,cspSource:'vscode-webview:'},_doc,html,gen,opts):html;};
             return registeredProvider;
         }
         async function open(p) {
@@ -137,13 +139,80 @@ module.exports = function (test) {
             await fs.writeFile(source.path, original);
             await fs.writeFile(companion, layer(original));
             await run({ dir, source, companion, original, newer, note, doc, external, provider, open, layer, activated, ordinarySave, warnings, infos, errors, statuses, receipts, openedReports, chooseAnnotationReview:()=>{chooseReview=true;},
-                nativeEdit,
+                nativeEdit,timingOutput,useRealOpeningPage:()=>{realOpeningPage=true;},beforeCompanionRead:fn=>{beforeCompanionRead=fn;},measureFlag:()=>measureFlag,renderNativePage:(p,opts)=>api.SpectralWebEditorProvider.prototype.getWebviewHtml.call(p,{asWebviewUri:u=>u,cspSource:'vscode-webview:'},doc,original,'g',opts),
                 async ready(p,view,markup,plain){generation=p.stateByDocument.get(source.toString()).refreshGeneration;live={epoch:0,editorHtml:markup,plainText:plain};await view.receive({type:'richViewReady',generation,snapshot:{...live}});},
                 command:(id,...args)=>commands.get(id)(...args),uri,onOpenWith:fn=>{openWithHook=fn;},chooseStandalone:()=>{createFromCompanion=true;},beforeStandalone:fn=>{createHook=fn;},chooseHtmlMode:choice=>{htmlModeChoice=choice;},beforeHtmlMode:fn=>{htmlModeHook=fn;},chooseAuthority:()=>{authorityChoice=true;},beforeAuthority:fn=>{authorityHook=fn;},plainActive:()=>{mock.window.activeTextEditor={document:doc};if(visiblePanel){visiblePanel.active=false;visiblePanel.visible=false;}},reveals:()=>reveals,setSnapshotUnavailable:n=>{snapshotUnavailable=n;},markDirty:()=>{dirty=true;},
                 panelTitle:()=>visiblePanel?.title, getLive:()=>({...live}), getGeneration:()=>generation, changeLive:(html,plain=live.plainText)=>{live={epoch:(live?.epoch??-1)+1,editorHtml:html,plainText:plain};},
                 beforeRefresh:fn=>{beforeRefresh=fn;},chooseRefresh:choice=>{chooseRefresh=choice;},adoptRich:()=>{adoptRich=true;},resolveCombined:choice=>{resolveCombined=true;conflictChoice=choice;},beforeQuickPick:fn=>{quickPickHook=fn;},openCombinedVisual:()=>{openCombinedVisual=true;},adoptCombined:()=>{adoptCombined=true;},setAutoSave:value=>{autoSave=value;},setProbeBusy:value=>{probeBusy=value;},beforeProbe:fn=>{beforeProbe=fn;},probeResultHook:fn=>{probeResultHook=fn;},dropRefresh:()=>{dropRefresh=true;},afterRefresh:fn=>{afterRefresh=fn;},rejectNative:()=>{rejectNative=true;},beforeNative:fn=>{beforeNative=fn;},afterNative:fn=>{afterNative=fn;},nativeEdits:()=>nativeEdits,saveBom:()=>{saveBom=true;},dirtyIsolated:file=>openDocuments.push({uri:uri(file),isDirty:true}),quickPicks,combinedPanels,beforeHtmlSnapshot:fn=>{beforeHtmlSnapshot=fn;},setVisible:async visible=>{visiblePanel.visible=visible;await visibilityListener?.({webviewPanel:visiblePanel});},diffs,appliedEdits });
         } finally { await fs.rm(dir, { recursive: true, force: true }); }
     }
+    test('actual measured open command routes only its selected source into a generation-bound local startup report',()=>fixture(async f=>{
+        const p=f.activated(),before=await fs.readFile(f.companion),sourceBefore=await fs.readFile(f.source.path);
+        f.plainActive();let view;f.onOpenWith(async()=>{view=await f.open(p);});
+        await f.command('spectralweb.measureRichOpening');
+        assert.equal(f.diffs.at(-1)[0],'vscode.openWith');assert.equal(f.diffs.at(-1)[1].fsPath,f.source.path);assert.equal(f.measureFlag(),true);
+        await f.command('spectralweb.showOpeningPerformance');let report=JSON.parse(f.timingOutput[0]);
+        assert.equal(report.status,'opening');assert.equal(report.companion,'present');assert.equal(report.sourceCodeUnits,f.original.length);assert.equal(report.rendererOffsetsMs,null);
+        const stages={stateParsed:1,markupAssigned:3,projectionChecked:5,snapshotPrepared:7,mainHandlersReady:11};
+        await view.receive({type:'openingPerformanceResult',generation:'wrong',stages});
+        await view.receive({type:'openingPerformanceResult',generation:f.getGeneration(),stages,extra:'secret'});
+        assert.equal(p.openingPerformance.report().rendererOffsetsMs,null);
+        await view.receive({type:'openingPerformanceResult',generation:f.getGeneration(),stages});
+        assert.equal(p.openingPerformance.report().status,'opening');
+        await f.ready(p,view,f.original+f.note,f.original);
+        await f.command('spectralweb.showOpeningPerformance');report=JSON.parse(f.timingOutput[0]);assert.equal(report.status,'complete');assert.deepEqual(report.rendererOffsetsMs,stages);
+        for(const phase of ['targetResolved','providerEntered','sourceRead','companionChecked','statePrepared','panelSetup','htmlBuilt','htmlHandedOff','snapshotAccepted','rendererReportReceived'])assert.ok(Number.isSafeInteger(report.hostOffsetsMs[phase]));
+        assert.doesNotMatch(JSON.stringify(report),/fixture\.js|let n|bm90ZQ|secret/);
+        assert.deepEqual(await fs.readFile(f.companion),before);assert.deepEqual(await fs.readFile(f.source.path),sourceBefore);
+    }));
+    test('ordinary source opening never requests timing or accepts a renderer timing message; measuring an already open panel does not force reopen',()=>fixture(async f=>{
+        const p=f.activated(),view=await f.open(p),before=await fs.readFile(f.companion);
+        assert.equal(f.measureFlag(),false);
+        // The real host template includes no timing loader or opt-in marker on a normal open.
+        const normal=f.renderNativePage(p,{}),measured=f.renderNativePage(p,{measureOpening:true});
+        assert.doesNotMatch(normal,/data-measure-opening|opening-performance\.js/);
+        assert.match(measured,/data-measure-opening="true"/);assert.match(measured,/opening-performance\.js/);
+        await view.receive({type:'openingPerformanceResult',generation:f.getGeneration(),stages:{stateParsed:1,markupAssigned:2,projectionChecked:3,snapshotPrepared:4,mainHandlersReady:5}});
+        assert.equal(p.openingPerformance.report().status,'not-measured');f.plainActive();await f.command('spectralweb.measureRichOpening');
+        assert.equal(p.openingPerformance.report().status,'unavailable');assert.match(f.infos.at(-1),/Close the existing Spectral rich view/);assert.equal(f.diffs.length,0);assert.deepEqual(await fs.readFile(f.companion),before);
+    }));
+    test('measured new source reports absent companion and rejected readiness never becomes a successful startup',()=>fixture(async f=>{
+        const p=f.activated(),before=await fs.readFile(f.source.path);await fs.unlink(f.companion);
+        f.plainActive();let view;f.onOpenWith(async()=>{view=await f.open(p);});
+        await f.command('spectralweb.measureRichOpening');assert.equal(p.openingPerformance.report().companion,'absent');
+        const generation=f.getGeneration(),stages={stateParsed:0,markupAssigned:1,projectionChecked:3,snapshotPrepared:5,mainHandlersReady:7};
+        await view.receive({type:'openingPerformanceResult',generation,stages});
+        await view.receive({type:'richViewReady',generation,snapshot:{epoch:0,plainText:'wrong',editorHtml:'wrong'}});
+        const waiting=p.openingPerformance.report();assert.equal(waiting.status,'opening');assert.equal(waiting.hostOffsetsMs.snapshotAccepted,null);
+        await f.ready(p,view,f.original,f.original);assert.equal(p.openingPerformance.report().status,'complete');
+        assert.deepEqual(await fs.readFile(f.source.path),before);await assert.rejects(fs.stat(f.companion),{code:'ENOENT'});
+    }));
+    const readOpeningState=page=>JSON.parse(/<script id="spectralweb-state"[^>]*>([\s\S]*?)<\/script>/.exec(page)[1]);
+    test('actual host large clean missing-companion opening sends exact source once and preserves full host markup and verified ready source',()=>fixture(async f=>{
+        const {textToSpectralHtml}=require('../lib/spectralwebCore'),{projectSource}=require('../lib/sourceProjection');
+        const raw=('  literal <&> \u{1F989}\t\r\n').repeat(23000)+'last',markup=textToSpectralHtml(raw);
+        await f.external(raw);await fs.unlink(f.companion);const bytes=await fs.readFile(f.source.path);
+        f.useRealOpeningPage();const p=f.activated(),view=await f.open(p),state=readOpeningState(view.html);
+        assert.equal(state.plainOpeningTransport,'source-v1');assert.ok(!Object.hasOwn(state,'initialEditorHtml'));assert.equal(state.sourceText,raw);
+        const host=p.stateByDocument.get(f.source.toString());assert.equal(host.editorHtml,markup);assert.equal(host.lastSavedEditorHtml,markup);assert.equal(host.plainText,raw);
+        await f.ready(p,view,markup.replace(/<br\/>/g,'<br>'),projectSource(raw));assert.equal(host.refreshReady,true);
+        assert.deepEqual(await fs.readFile(f.source.path),bytes);await assert.rejects(fs.stat(f.companion),{code:'ENOENT'});
+    }));
+    test('actual host refuses source-only transport for an existing rich companion, dirty source, or version drift during companion check',async()=>{
+        const {textToSpectralHtml}=require('../lib/spectralwebCore'),raw=('literal text \r\n').repeat(23000)+'last',markup=textToSpectralHtml(raw);
+        for(const mode of ['existing','dirty','version','changed'])await fixture(async f=>{
+            await f.external(raw);
+            if(mode==='existing')await fs.writeFile(f.companion,f.layer(raw,markup+f.note));
+            else await fs.unlink(f.companion);
+            if(mode==='dirty')f.markDirty();
+            if(mode==='version')f.beforeCompanionRead(()=>f.external(raw));
+            if(mode==='changed')f.beforeCompanionRead(()=>f.external(raw+' changed'));
+            f.useRealOpeningPage();const p=f.activated(),view=await f.open(p),state=readOpeningState(view.html);
+            assert.ok(!Object.hasOwn(state,'plainOpeningTransport'));assert.ok(Object.hasOwn(state,'initialEditorHtml'));
+            assert.equal(state.initialEditorHtml,mode==='existing'?markup+f.note:mode==='changed'?textToSpectralHtml(raw+' changed'):markup);
+            if(mode==='changed')assert.equal(p.stateByDocument.get(f.source.toString()).conflicted,true);
+        });
+    });
     const refreshSetup=async f=>{
         const old='first();\nlet n = 1;\nlast();',current=old.replace('1','2'),markup='first();'+f.note+'<br/>let n = 1;<br/>last();';
         await f.external(old);await fs.writeFile(f.companion,f.layer(old,markup));
