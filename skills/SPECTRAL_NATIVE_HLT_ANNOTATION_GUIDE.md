@@ -126,6 +126,8 @@ tclsh $tool --source .\foo.cpp --original .\foo.cpp.hlt --out .\foo.cpp.walkthro
 
 For a source with no canonical companion, use --new instead of --original. Do not combine a plan with single insertion options. All requested anchors are resolved against **one** immutable logical source and all payloads are verified before the one candidate is written. The actual HLT is traversed in source order; repeated items at the same cut within a T owner retain manifest order. At a shared source offset across T owners, the before/after owning-token rule above determines the order relative to the old rich atoms. The JSON receipt lists each ID and verified scalar sourceIndex/side/ownerPair in manifest order. IDs identify receipt items; only a PNG with explicit alternative text also persists its ID as a verified v2 native semantic image identity. One invalid item refuses the whole plan, without a partial adoption; if a late input change leaves an isolated output, do not adopt or overwrite it. The exact source, original companion and plan bytes are independently checked, candidate read back, and the original list reconstructed by removing only the specifically planned inserts. Optional planSha256 uses the fixed local SHA helper; independent raw byte checks remain authoritative.
 
+The manifest need not be sorted. For example, if three distinct exact anchors lie on one original T source line at columns 12, 3 and 7, the plan may list them in that order. The tool resolves all three against the untouched source and writes the earlier material first; it does not count the zero-width native notes/PNG as extra source characters. Two items at exactly the same T cut appear in manifest order. For this direct HLT workflow use the literal unique anchors and sides, not numerical SIP indices or offsets into the progressively generated HLT.
+
 This approach gives a local AI a repeatable way to propose a complete walkthrough rather than rebuilding the HLT from scratch. It is deliberately a reviewable **candidate**, not a live editor command or a compiler-input change.
 
 ## 4. Review, render, verify
@@ -150,3 +152,15 @@ The native annotation navigator also offers **Preview Note** for an explicitly s
 
 
 For a native raster carrying a verified semantic v1/v2 tag, select its image row and click **Inspect Image Label**. This explicitly inspects only the selected registered live Tk photo (bounded in memory) and its exact inert one-image tag span. It independently proves canonical transport (v1) or decoded RGBA (v2), shows literal ID, alternative text, dimensions and digest in the read-only pane, and rechecks the live photo/tag/editor before presenting the snapshot. It never opens the mapped backing file or changes the document. An ordinary unlabelled image, malformed/duplicate/stale metadata, changed pixels or oversized photo refuses; it does not guess a label. Listing and Locate still read no image bytes. Physical native rendering remains a separate review.
+
+## Native end-to-end review showcase
+
+Try the fully synthetic `development_tools/JMWrap/hltdiff_demo_ai_human`
+fixture. It uses the actual batch CLI above for two embedded notes and
+one readable PNG, while the human changes the input guard independently.
+Launch `launch_hltdiff_ai_human.bat` from JMWrap (or the corresponding
+shell launcher). Review L for the human hunk, R for the AI walkthrough;
+inspect the merged raw/rich view, and confirm the exact human source and
+four notes plus one PNG. Save a distinct result, never overwrite the
+branch inputs. See the fixture README for the explicit rich-first native
+save test in a disposable mirror.

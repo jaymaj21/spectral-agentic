@@ -2201,13 +2201,80 @@ proc fid-ratcliff-aux {pos l1 l2 s1 off1 len1 s2 off2 len2} {
     return $cnt
 }
 
+# Inline character tags are display-only. Preserve exact algorithms for
+# ordinary comparisons; bound admission to old recursive matching and tiny
+# tag creation while the rest of diff/merge waits. These are estimated work
+# budgets, not a wall-clock guarantee.
+proc hlt:inlineFineBudget {mode len1 len2} {
+    global g
+    if {$mode eq "recursive"} {
+        if {![info exists g(inlineWorkUsed)]} {set g(inlineWorkUsed) 0}
+        set cost [expr {$len1*$len2}]
+        if {max($len1,$len2)>2048 || $cost>1500000 || $g(inlineWorkUsed)+$cost>30000000} {return 0}
+        incr g(inlineWorkUsed) $cost
+    } else {
+        if {![info exists g(inlineByteWorkUsed)]} {set g(inlineByteWorkUsed) 0}
+        set cost [expr {max($len1,$len2)}]
+        if {$cost>16384 || $g(inlineByteWorkUsed)+$cost>1000000} {return 0}
+        incr g(inlineByteWorkUsed) $cost
+    }
+    return 1
+}
+
+# Prefix/suffix equality is monotone in the tested length. Exact
+# substring comparisons in a binary search avoid a Tcl command per
+# character on generated/minified long lines. No hashes, normalization,
+# guessing, or overlap between the two unchanged edges.
+proc hlt:commonInlineEdge {s1 s2 limit fromEnd} {
+    set lo 0;set hi $limit
+    set n1 [string length $s1];set n2 [string length $s2]
+    while {$lo<$hi} {
+        set mid [expr {($lo+$hi+1)/2}]
+        if {$fromEnd} {
+            set a [string range $s1 [expr {$n1-$mid}] end]
+            set b [string range $s2 [expr {$n2-$mid}] end]
+        } else {
+            set a [string range $s1 0 [expr {$mid-1}]]
+            set b [string range $s2 0 [expr {$mid-1}]]
+        }
+        if {$a eq $b} {set lo $mid} else {set hi [expr {$mid-1}]}
+    }
+    return $lo
+}
+proc hlt:appendInlineSpan {pos side line start end} {
+    global g
+    if {$start>=$end} {return 0}
+    set g(scrinline,$pos,$g(scrinline,$pos)) [list $side $line $start $end]
+    incr g(scrinline,$pos)
+    return 1
+}
+proc hlt:coarseInlineDiff {pos l1 l2 s1 s2 mode} {
+    global g
+    set n1 [string length $s1];set n2 [string length $s2]
+    set shorter [expr {min($n1,$n2)}]
+    set prefix [hlt:commonInlineEdge $s1 $s2 $shorter 0]
+    # Byte mode compares same-position characters. A shifted equal
+    # suffix does not prove same-position equality in that mode.
+    set suffix 0
+    if {$mode eq "recursive" || $n1==$n2} {
+        set suffix [hlt:commonInlineEdge $s1 $s2 [expr {$shorter-$prefix}] 1]
+    }
+    set r [hlt:appendInlineSpan $pos r $l2 $prefix [expr {$n2-$suffix}]]
+    set l [hlt:appendInlineSpan $pos l $l1 $prefix [expr {$n1-$suffix}]]
+    if {$r||$l} {set g(inlineCoarse,$pos) 1}
+    if {$mode eq "recursive"} {return [expr {2*($prefix+$suffix)}]}
+    return [expr {$r||$l}]
+}
+
 proc find-inline-diff-ratcliff {pos l1 l2 s1 s2} {
     global g
 
     set len1 [string length $s1]
     set len2 [string length $s2]
-    if {$len1 == 0 || $len2 == 0} {
-        return 0
+    if {$len1 == 0 || $len2 == 0} {return 0}
+    if {$s1 eq $s2} {return [expr {2*$len1}]}
+    if {![hlt:inlineFineBudget recursive $len1 $len2]} {
+        return [hlt:coarseInlineDiff $pos $l1 $l2 $s1 $s2 recursive]
     }
     return [fid-ratcliff-aux $pos $l1 $l2 $s1 0 $len1 $s2 0 $len2]
 }
@@ -2217,8 +2284,10 @@ proc find-inline-diff-byte {pos l1 l2 s1 s2} {
 
     set len1 [string length $s1]
     set len2 [string length $s2]
-    if {$len1 == 0 || $len2 == 0} {
-        return 0
+    if {$len1 == 0 || $len2 == 0} {return 0}
+    if {$s1 eq $s2} {return 0}
+    if {![hlt:inlineFineBudget byte $len1 $len2]} {
+        return [hlt:coarseInlineDiff $pos $l1 $l2 $s1 $s2 byte]
     }
 
     set cnt 0
@@ -2255,6 +2324,12 @@ proc find-inline-diff-byte {pos l1 l2 s1 s2} {
         set g(scrinline,$pos,$g(scrinline,$pos)) [list l $l1 [expr $i-$size] \
           $len1]
         incr g(scrinline,$pos)
+        incr cnt
+    } elseif {$len1 != $len2} {
+        # The original implementation missed the unmatched tail when the
+        # already-compared prefix ended equal. Only the longer side has it.
+        if {$len1>$len2} {hlt:appendInlineSpan $pos l $l1 $lenmin $len1}
+        if {$len2>$len1} {hlt:appendInlineSpan $pos r $l2 $lenmin $len2}
         incr cnt
     }
     return $cnt
@@ -6682,11 +6757,16 @@ proc add-lines {pos} {
 
     # Insert blank lines to match other window
     set line [expr {$s1 + $size($idx)}]
-    for {set i 0} {$i < $count} {incr i} {
-        $textWidget insert $line.0 "\n" hltdiff_padding
-        dict incr g(hltReviewPadding) $textWidget
-        $infoWidget insert $line.0 $blank
-        $cbWidget insert $line.0 "\n"
+    # Identical blank rows inserted at the same coordinate commute.
+    # Batch bounded native calls; padding remains explicitly tagged and
+    # counted one logical LF per row, never compiler-visible material.
+    for {set remaining $count} {$remaining>0} {incr remaining -$batch} {
+        set batch [expr {min(512,$remaining)}]
+        set padding [string repeat "\n" $batch]
+        $textWidget insert $line.0 $padding hltdiff_padding
+        dict incr g(hltReviewPadding) $textWidget $batch
+        $infoWidget insert $line.0 [string repeat $blank $batch]
+        $cbWidget insert $line.0 $padding
     }
 
     incr size($idx) $count
@@ -6706,6 +6786,7 @@ proc add-lines {pos} {
     set g(scrdiff,$g(count)) [list $thisdiff $s1 $e1 $s2 $e2 $type]
 
     set g(scrinline,$pos) 0
+    set g(inlineCoarse,$pos) 0
     if {$opts(showinline1) || $opts(showinline2)} {
         if {$type == "c"} {
             set numlines [max [expr {$e1-$s1+1}] [expr {$e2-$s2+1}]]
@@ -7153,7 +7234,11 @@ proc update-display {} {
 
     # update the status line
     set g(statusCurrent) "$g(pos) of $g(count)"
-    show-info $g(statusCurrent)
+    if {[info exists g(inlineCoarse,$g(pos))] && $g(inlineCoarse,$g(pos))} {
+        show-info "$g(statusCurrent): conservative inline ranges (long or dense comparison)"
+    } else {
+        show-info $g(statusCurrent)
+    }
 
     # update the combobox. We don't want its command to fire, so
     # we'll disable it temporarily
@@ -7391,6 +7476,8 @@ proc mark-diffs {} {
     set numdiff [llength "$g(diff)"]
 
     set g(count) 0
+    set g(inlineWorkUsed) 0
+    set g(inlineByteWorkUsed) 0
 
 
     # ain't this clever? We want to update the display as soon as

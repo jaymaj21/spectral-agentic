@@ -1255,3 +1255,248 @@ Open a disposable exact UTF-8 source (BOM/CRLF, tabs, trailing whitespace and Un
 
 #### Portable editor repeated double-click and large openings (Edge)
 In a fresh extracted copy, open `development_tools/SpectralHtmlEditor/spectralMultiCursor.html` in Edge and load a disposable large Spectral HTML (e.g. SmSurface.cpp.html). Double-click short identifiers such as a or if (no document-wide highlight), then a three-or-longer identifier such as int, then return, then return again; confirm only whole-word occurrences are highlighted, repeat does not freeze, note/media/diagram styling survives and source projection remains exact. Click whitespace, interactive controls and triple-click to confirm no unintended search. The toolbar's explicit regex remains a separate substring search. Repeat on plain large source and rich HTML with more than 65,536 direct child nodes, verify exact content and notes/links/media behavior after load. A very dense double-click should refuse visibly without changing the document. Cloud headless counts are not Edge responsiveness certification.
+
+#### Offline HTML note batch
+On a disposable conventional UTF-8 source/HTML pair with exact source metadata and projection, follow the direct HTML `skills/SPECTRAL_CODE_WALKTHROUGHS.md` note-batch instructions. Use three or more nonmonotone positions on one line, including two notes at the same cut, then preview. Confirm no files were created. Inspect the scalar columns/byte offsets and note order; approve exact output only in a new isolated non-Git folder, verify the source SHA-256 remains unchanged and original companion bytes unchanged. Open the new candidate, inspect all new and prior notes plus formatting; compare original rich view and save/reopen disposable candidate. Modify a plan or original after preview and verify old approval refuses. The CLI tests verify bytes and identity, not physical Windows browser Save timing.
+
+For a large exact saved source/companion pair (up to 2 MiB source, 8 MiB HTML, two million UTF-16 source units), repeat the offline note-plan test with up to 32 widely separated and repeated source indices. Compare the source hash and original rich view before adopting any result. The compact offline planner does not alter the existing live SIP source limit or authorize large remote transactions. A stale/legacy mismatched HTML must be reconciled before exporting a candidate; do not derive authoritative source from its metadata.
+
+For an older but exact-metadata companion (e.g. shipped k-d tree), default offline note export should refuse the normalized legacy projection. Explicit `--legacy` preview and publication may succeed for uniquely mapped source indices, but a hidden/ambiguous boundary or any source/metadata mismatch must refuse the entire plan. Receipt must clearly distinguish preserved legacy raw projection from exact physical source bytes. Inspect and test save/reopen only on a disposable pair; legacy mode does not reconcile source whitespace.
+
+#### Mixed offline notes and static SVG
+Follow the direct HTML guide's `spectral-html-annotation-batch-export.cjs` workflow with a disposable source/companion and at least one note and diagram at an equal original cut, plus a later-index item listed first. Preview must not write; inspect note previews and diagram alt/digests, approve the separate mixed receipt only after reviewing the plan, open the new candidate and confirm original source bytes, media and same-point order survive. Try unsafe SVG (script, external resource or foreignObject) and a stale approval; neither can publish. The note-only command must reject the mixed plan. Check original source hash again after rich save/reopen on disposable pair.
+
+For the mixed local annotation plan, include a styled literal explanation, a small prepared PNG and a canonical PCM WAV with valid digests and alt. Verify no source hunks in rich diff, note popup, static/raster previews and bounded waveform/explicit playback; approve only to a new isolated pair. Repeat save/reopen on a disposable copy and compare source hashes. Invalid asset digests, paths, staged tokens, unsafe styles or media and pixel/duration overloads refuse. Browser smoke now also exercises short double-click refusal and repeated standalone span identity; run the optional native browser check with a working CHROME_PATH (Chrome, Edge or Chromium).
+
+#### AI/human multimedia merge showcase
+Run `launch_spectral_vscode_ai_human.bat` from a fresh complete extension extraction, or command palette **Spectral Web: Open Rich Diff/Merge Showcase** → **AI walkthrough and human code edit**. The fixed disposable three branches contain synthetic source, an independently inserted human line/note, and AI note/SVG/styled text/PNG/PCM. Inspect the exact merged source, all seven annotations (including prior/human), visual media and provenance. Export a verified pair only to a new isolated directory, compare source SHA-256 to the left branch and open on a disposable copy. This is a verified independent edit case, not a forced conflict; existing original conflict showcase remains. Trust only the intended disposable workspace. Headless actual host protocol/CLI tests do not certify physical Windows rendering.
+
+### Native AI/human HLT walkthrough showcase
+- From `development_tools/JMWrap` run `launch_hltdiff_ai_human.bat`. Check the two independent changes and choose L for the human guard and R for the AI walkthrough if not already selected.
+- Open **Merge → Show Merge Preview**. The bottom-left raw HLT and bottom-right rich preview should agree; all four embedded notes should display the correct text when clicked, and the readable tax-flow PNG should render. Inspect the changed source and verify there is one of each annotation.
+- Write only a distinct merged HLT output. In a fresh folder copy it as `lesson.js.hlt`, open in the native editor and explicitly Save. A new `lesson.js` should project identically to the demo left branch. Compare exact bytes, and ensure the original six files stay unchanged. Native GUI verification is distinct from the headless test.
+
+### Portable pair verification
+- In the standalone browser editor bind an exact source, add notes and/or static media, and choose **Source file → Download verified pair (ZIP)**. Then select that same ZIP with **Verify downloaded pair (ZIP)**. The status should show matching exact archive/metadata/source projection, without opening or altering the current editor or source binding.
+- Change one byte in a disposable copy of the ZIP (or choose an unrelated ZIP) and verify refusal with an explanatory status. After verification, continue editing the original rich view and check its source/companion download still works. Verification is read-only, not an import or permission to activate arbitrary authored content.
+
+### Portable closed pair opening
+- In standalone, open a plain source via **Source file → Open exact source**, add a native note, choose **Download verified pair (ZIP)**. Open a different exact source, optionally edit it. Select **Open verified pair (ZIP)** and choose the prior ZIP. Cancel first (unchanged editor), then reselect and confirm. The original source and note should reopen; clicking the note opens its text. Download a verified pair again and compare exact plain source bytes, including BOM/CRLF/trailing whitespace.
+- **Download previous rich recovery** must contain the replaced rich draft and exact original bound source (and candidate source when independently verified). Input files on disk are unchanged. A pair with unsupported styling, noncanonical SVG/PNG/audio, noncanonical references or arbitrary embedded markup is outside the closed opener and should refuse without losing any current data; **Verify downloaded pair** remains read-only.
+
+### Closed typed AI note/static SVG pair
+- In the closed portable pair opener, a pair with typed native notes and canonical SIP static diagrams (including styled explanation SVG) may now open. Verify that the notes click, the diagrams render without active HTML, and reexported source bytes and rich material/IDs/contexts match. Try a deliberately unsupported active SVG, duplicate note/diagram ID, foreign style, noncanonical PNG/audio or arbitrary SVG: closed open must refuse the whole file and retain current editor. Read-only verification remains separate and does not certify active content.
+
+### Portable direct conventional pair
+- Select the source and matching portable-generated `.html` companion together via **Open source + HTML companion (2 files)**, in either order. Confirm open, verify exact source and notes/canonical static diagrams; reexport and compare. Choose mismatched names, stale source or a companion with an unsupported shell and confirm refusal without any current draft loss. No ZIP repack is necessary.
+
+### Portable closed canonical PNG + PCM
+- From an isolated portable default pair, use the offline typed annotation batch to add a real canonical static PNG and a bounded PCM WAV alongside notes/diagrams. Open the pair directly or as verified ZIP. Confirm exact compiler source, image dimensions/appearance and manual audio controls (no autoplay or loop). Reexport and compare canonical material. A structurally valid image with invalid scanline/filter/truncated/overlong deflate output, noncanonical markup, audio autoplay/loop, external URL or foreign style must refuse without replacing the current draft. A browser without native deflate streaming must refuse PNG opening, not claim decode proof.
+
+### Portable closed highlighting and passive references
+- Open a verified portable pair with ordinary nested bold/italic/highlight spans (e.g. background-color, font-weight), basic DIV/P code rows, safe root font/background, styled native note and canonical passive reference to an inline ID. Confirm exact visible formatting, note popup, passive inspection without navigation and exact source/HTML reexport. Try unsupported CSS display:none, position:fixed, url(...), extra event attributes or duplicate target IDs; whole open should refuse and preserve current draft.
+
+### Dense editor search boxes (both browser editors)
+On a disposable large file (e.g. SmSurface.cpp), search a very common
+single character in a coloured regex box (not double-click). For a search
+requiring more than 16,000 persistent text pieces, no source, SVG or prior
+colour is modified. With Show search results off, the status explains the
+limit; enable it and repeat for a temporary, clearly labelled preview of up
+to 200 complete single-node matches, without persisting highlights. Click
+one to select and scroll to the exact text, then edit any source or switch
+documents and click an old preview: it must refuse as stale. A narrower
+regex or less frequent short term still colours and lists all matches
+normally. Test a combination of source and multiple formatted SVG labels
+whose aggregate exceeds the limit; the whole request must refuse colouring,
+not partially colour the first stream. Native paint and arbitrary regex
+run-time are not certified by headless tests.
+
+### Exact VS Code-native pair in the portable editor
+In SpectralMultiCursor.html choose Open source + HTML companion (2 files),
+and select an exact saved VS Code pair with the original export shell,
+ordinary supported inline formatting and notes. The confirmation explains
+local styling and exclusion of the archived scripts and outer interface.
+Verify notes/open/reexport and compare raw source bytes. A stale companion
+or custom outer shell must refuse and leave the current editor unchanged.
+This route requires local Web Crypto and exact detached HTML round-trip;
+legacy HTML whose stored source metadata disagrees with its source file
+cannot be silently paired.
+
+### Native Tk dense search preview and whole-word cap
+Open a disposable large source or HLT (e.g. SmSurface.cpp) in
+spectral_on_barebones.tk. Choose a common single-character search box query
+with Remove Previous enabled. If the search requires more than 16,000 native
+result ranges, prior persistent styles, result history and source must remain
+unchanged; a separate temporary list shows at most 200 original exact matches.
+Double-click or select a row and press Enter/Select match to select its exact
+span, with no persistent colour. Change the source, insert a note/image or
+reopen a different file, then click an old row; it must refuse. Close the
+preview, narrow the query, and verify ordinary formatting, result rows,
+selection-only, multiline/-count and Next/Previous work normally. Short
+double-click words are already refused; a repeated three-character word
+above 16,000 hits must leave the native rich tags and modified state unchanged.
+A failed preflight should not partially colour. Run the optional native Tk
+search formatting, result binding, arrow navigation and double-click groups
+with a real display; the headless model does not certify Windows paint latency.
+
+### HLTdiff large changed lines and alignment blocks
+Compare two disposable files with a 4,001-character line differing in its
+middle, then files with an insertion of at least 1,200 lines. Check the
+current-diff status says "conservative inline ranges" for the long/dense
+case, the exact shared edges and ordinary small inline differences remain
+visible, and the orange current-block outline/linked scroll remain stable.
+Try byte inline mode with a short unmatched tail and confirm that tail
+is highlighted. Choose L/R and save to a separate test output; compare the
+exact input/output bytes, with no visual alignment rows added.
+Optional actual native Text padding check:
+`node check-spectral.cjs --tk --optional-only --suite "Native Tk HLT large alignment padding and inline budget"`.
+The synthetic Tcl algorithm benchmark is not a native layout/paint benchmark.
+
+### Dense literal search pagination (both browser editors)
+On the large SmSurface source, enable Show search results and enter a very
+frequent literal short identifier/character (for example a). The temporary
+list reports the complete bounded one-node match count, and has 200 rows
+per page; Previous/Next and First/Last navigate without persistent colouring.
+Select the final hit and verify its exact selected characters and location.
+A source or embedded-material change must invalidate the page and its old
+links. A regex with metacharacters keeps the deliberately limited first-200
+preview. A literal index that exceeds its 100,000-hit / 4 MiB / 150,000-part
+bound is explicitly partial or uses the first-200 fallback, never labelled
+complete. Cross-format multi-node hits are explicitly omitted in this
+temporary one-node navigation mode. Normal-sized persistent searches are
+unchanged. Browser/Edge responsiveness requires actual native checking.
+
+### Native Tk complete dense literal paging
+In the native editor, search an unrestricted short literal term with empty
+left/right contexts (e.g. a on SmSurface.cpp). Dense temporary results now
+include all exact native Text matches up to 100,000, with 200 rows per page
+and First/Previous/Next/Last controls. Select the final visible row; verify
+the original native source span and unchanged rich formatting. Change the
+document or embedded object coordinate layout, then request another page:
+the original temporary proof must be revoked. A query with regexp
+metacharacters, active context or selection restriction retains the
+first-200-only temporary preview. A literal above 100,000 is explicitly
+labelled partial. The no-colour behavior and ordinary manageable
+persistent search remain unchanged.
+
+### Portable HTML-only declared source
+In spectralMultiCursor.html choose Source file → Open HTML only (declared
+source) with a disposable canonical source.html. Cancel once, then accept;
+check the provenance status, original notes and exact downloaded UTF-8 bytes.
+The independent two-file command should still refuse a mismatched physical
+source. No silent fallback or original file overwrite.
+
+### Cancellable explicit regex search (both web editors)
+In a disposable rich file containing `alpha beta` and `alpha gamma`, enable
+or disable result listing, then enter `alpha\s+\w+` in a coloured search box.
+Two exact matches should be coloured and the compiler source must not change.
+Try `^(a+)+$` against a line of 50 a's followed by !; the search should return
+no match or a time-limit message within about two seconds on an otherwise idle
+computer, without freezing the editor or replacing previous results. While a
+search is pending, enter a new pattern or edit/switch document; old results
+must not appear. Test an invalid regex and then a literal; the latter should
+remain responsive, including one- and two-letter explicit search. This smoke
+test is for the explicit Enter-in-search-box route, not all regex commands.
+
+### Interactive Highlight and Multi-Regex popups (both web editors)
+On a disposable rich file with `Alpha`, `beta` on the next line and
+`GAMMA`, use the Highlight popup with `Alpha.*?beta`, colour 1 and flag
+`s`. The cross-line colour should appear without changing source or the
+case checkbox. Then use Multi-Regex with lines `alpha`,
+`/beta+/ @2`, and `/gamma/i @3`; check ordered colour/results and the
+case mode from each pattern. Try a pathological or invalid second regex in
+a batch; earlier deliberate colours stay, later patterns stop on timeout,
+and the report distinguishes refused and completed patterns. Start another
+search or edit/switch documents during a batch: obsolete remaining patterns
+must not appear. Try 33 lines; no colour changes. These tests concern the
+interactive popups, not synchronous local script compatibility commands.
+
+### Exact selected source navigation in the rendered merged layout
+Open the three-way rich merge showcase or a disposable exact source
+conflict. Select a source alternative and resolve remaining rich choices
+until verified merged output appears. Choose the source conflict again
+and press **Locate selected result in merged pane**: the ancestor and
+merged row should outline the precise selected edit, without changing a
+choice or saving. If the ancestor is retained and exact unchanged evidence
+is available, the control explicitly says there is no changed output
+marker. Ambiguous/coalesced/multi-hunk changes should instead defer to the
+verified output/original source review. Change a choice while an old
+layout is open; its old navigation action must retire. Compare input file
+hashes before and after. The physical VS Code optional host smoke now
+also locates the selected result, then chooses ancestor via a separate
+deliberate choice; it remains unexecuted in the Linux cloud without VS Code.
+
+### Rebase an ordinary C++ edit beside escaped operators
+Create disposable exact paired versions of `int foo(int &a);` with
+`&amp;` in the rich HTML and an existing nearby note. Independently change
+the identifier to fooL and fooR, open three-way rich review and select one
+source choice. The chosen identifier, original escaped operator and note
+should appear in verified merged output; the source is unchanged until
+explicit export. Compare exact saved source and companion bytes. Attempt
+an insertion directly against an entity or a change crossing a note or
+markup boundary: the narrow fallback must refuse rather than normalize
+the HTML or guess a location.
+
+### Selected stable-ID annotation in rich merged output
+Using a disposable paired three-way fixture, give the same existing note ID
+different contents in the left and right branches (same exact source/anchor).
+Resolve that choice, open the rich layout, select the rich conflict and
+click **Locate selected result in merged pane**. The ancestor/actual merged
+note should be outlined, not the branch conflict marker. Change the choice
+to ancestor: if unchanged, the control says the ancestor annotation was
+retained without a changed marker. If the chosen source moved the note anchor,
+the actual anchor-change stop may be located. Include a separate earlier note
+in one branch: the selected note must not be confused with the new note even
+when its output ordinal shifts. No originals or export destination should
+change during navigation. This native smoke is pending physical VS Code.
+
+### Large legacy literal HTML source cue
+Create a disposable pair with a 500,000+ character source and conventional
+Spectral HTML with the entire escaped source as one visible literal text
+node in an unframed editor div. Include a terminal CRLF and an ordinary
+interior C++ identifier edit in one branch. Compare or run a three-way
+preview; the raw source choice should locate its precise visible interior
+change, and unchanged physical row anchors should allow linked scrolling.
+Change only hidden leading/trailing whitespace or touch the trimmed
+boundary: no invented cue. The exact source and original HTML must remain
+unchanged; this is a navigation-only change, not SIP permission.
+
+### Cancellable source-only Find/Replace cursors (both web editors)
+In a disposable rich document, include the same word in code, an SVG label,
+a note and an ordinary hyperlink. Open Find/Replace and select **Place
+cursors only**. A regex for that word should install cursors in eligible
+source only, preserve SVG/note/link and compiler-visible source, and close
+the current dialog after success. Try a zero-width pattern and a Unicode
+supplementary scalar, an invalid pattern and a pattern with more than
+2,000 matches: no split scalar/partial cursor set or lost existing cursors.
+Use a catastrophic regex against a long nonmatching input; the UI should
+remain responsive and the worker should stop after about two seconds.
+Change pattern/case/mode, edit/switch file, or close and reopen the dialog
+while searching; obsolete results must not install or hide a new dialog.
+This smoke is not a claim of native Windows/Edge verification.
+
+### Guarded interactive Replace All (both web editors)
+In a disposable document place the same word in ordinary code, a diagram
+label, note and hyperlink. Open Find/Replace with **Place cursors only**
+unchecked; replace an eligible code match with a literal word or a regex
+capture reference. Only eligible source text nodes should change, with rich
+material and existing styles retained; a match split across differently
+formatted text nodes is not joined by this per-node replacement. Verify
+one undo restores the original content. Try invalid/catastrophic or huge
+expansion regex, an edit splitting a Unicode supplementary scalar, no
+match, and changing document or closing/reopening the dialog while it
+runs. No partial or obsolete edit should be applied. Test with actual
+large file and use Ctrl+S only if the changed source is desired. This
+native smoke is pending physical Windows/Edge/VS Code.
+
+### Interactive Substitute row range (both web editors)
+In a disposable three-row source add the same word on all three rows and
+inside a rich diagram or note. Open Substitute and enter a regex on line
+one of the popup, numeric capture expression on line two, optional flags
+on line three, and row numbers 2 and 2 on lines four and five. Only eligible
+literal text on the middle source row should change. One undo restores the
+prior content. Include a multiline literal source node and verify both
+CRLF neighbors stay byte-exact. Try invalid row range, invalid regex,
+large expansion, or a new popup/document while the old worker is busy:
+no outdated or partially applied edit. This is still pending native
+Windows/Edge/VS Code verification.

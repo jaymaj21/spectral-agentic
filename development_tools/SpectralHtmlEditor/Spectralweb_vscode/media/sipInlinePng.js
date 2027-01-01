@@ -38,8 +38,11 @@
             if(((crc^0xffffffff)>>>0)!==read(end-4))fail();
             if(type==='IHDR'){
                 if(n!==13||b[i+16]!==8||![2,6].includes(b[i+17])||b[i+18]!==0||b[i+19]!==0||b[i+20]!==0)fail();
-                result={width:read(i+8),height:read(i+12)};
-            }else if(type==='IDAT'?n===0:n!==0||end!==b.length)fail();
+                result={width:read(i+8),height:read(i+12),channels:b[i+17]===2?3:4};
+            }else if(type==='IDAT'){
+                if(n===0)fail();
+                result.compressed=b.subarray(i+8,end-4);
+            }else if(n!==0||end!==b.length)fail();
             i=end;
         }
         if(i!==b.length)fail();return result;
@@ -57,5 +60,50 @@
     const escape=t=>t.replace(/&/g,'&amp;').replace(/"/g,'&quot;');
     function markup(p){return '<img'+attributes(p).map(([k,v])=>' '+k+'="'+escape(v)+'"').join('')+'>';}
     function createNode(document,p){const attrs=attributes(p),node=document.createElement('img');for(const [k,v] of attrs)node.setAttribute(k,v);return node;}
-    return {MAX_BYTES,MAX_BASE64,MAX_SIDE,MAX_PIXELS,MAX_BATCH_PIXELS,validAlt,validBase64,validate,markup,createNode};
+    // Narrow inverse of the fixed typed static carrier, not general HTML.
+    function parseCanonicalMarkup(html,id){
+        if(typeof html!=='string'||html.length>MAX_BASE64+4096)return null;
+        const m=/^<img id="([A-Za-z][A-Za-z0-9_.:-]{0,127})" src="data:image\/png;base64,([A-Za-z0-9+/]+={0,2})" alt="([^"<>]*)" width="([1-9][0-9]{0,3})" height="([1-9][0-9]{0,3})" contenteditable="false">$/.exec(html);
+        if(!m||m[1]!==id)return null;
+        const alt=m[3].replace(/&(?:amp|quot);/g,x=>x==='&amp;'?'&':'"'),p={kind:'png',id,base64:m[2],width:Number(m[4]),height:Number(m[5]),alt};
+        try{return markup(p)===html?p:null;}catch{return null;}
+    }
+    // The host preflight decodes and reencodes; a standalone file has no
+    // trusted host, so verify its compressed scanlines before creating any
+    // img. Feed small chunks with stream backpressure; cancel immediately
+    // on output beyond the exact RGB/RGBA stride × height budget. The
+    // native deflate stream also rejects truncation and trailing junk.
+    async function verifyScanlines(p){
+        validate(p);
+        if(typeof DecompressionStream!=='function'||typeof ReadableStream!=='function')
+            throw Error('PNG scanline verification needs native deflate streaming; no raster opened.');
+        const h=inspectCanonical(p.base64),stride=h.width*h.channels+1,expected=stride*h.height;
+        let inputAt=0,total=0,nextRow=0,rows=0,complete=false;
+        const source=new ReadableStream({pull(controller){
+            if(inputAt===h.compressed.length){controller.close();return;}
+            const end=Math.min(inputAt+1024,h.compressed.length);
+            controller.enqueue(h.compressed.subarray(inputAt,end));inputAt=end;
+        }});
+        const reader=source.pipeThrough(new DecompressionStream('deflate')).getReader();
+        try{
+            for(;;){
+                const {value,done}=await reader.read();
+                if(done)break;
+                if(!ArrayBuffer.isView(value)||value.BYTES_PER_ELEMENT!==1||total+value.byteLength>expected)
+                    throw Error('PNG decoded scanlines exceed expected bounded dimensions.');
+                const end=total+value.byteLength;
+                while(nextRow<end){
+                    if(nextRow<total||value[nextRow-total]>4)throw Error('PNG scanline filter not supported.');
+                    nextRow+=stride;rows++;
+                }
+                total=end;
+            }
+            if(total!==expected||rows!==h.height)throw Error('PNG decoded scanline count differs from declared dimensions.');
+            complete=true;return Object.freeze({width:h.width,height:h.height,channels:h.channels,decodedBytes:total,rows});
+        }finally{
+            if(!complete)try{await reader.cancel();}catch{/* preserve the original proof error */}
+            reader.releaseLock();
+        }
+    }
+    return {MAX_BYTES,MAX_BASE64,MAX_SIDE,MAX_PIXELS,MAX_BATCH_PIXELS,validAlt,validBase64,validate,markup,createNode,parseCanonicalMarkup,verifyScanlines};
 });

@@ -11,6 +11,70 @@ const wrap=(s,f)=>'<html><body><div id="editor" data-source-file="fixture.js">\n
 const options=(b,l,r)=>({baseSource:b,leftSource:l,rightSource:r,baseSourceHash:hash(b),leftSourceHash:hash(l),rightSourceHash:hash(r)});
 const note=nativeNoteMarkup('note','original literal 🦉');
 module.exports=test=>{
+    test('ordinary identifier rebase across a document containing immutable escaped operators preserves every unrelated serialized byte',()=>{
+        const tokens=[['&amp;','&'],['&lt;','<'],['&gt;','>'],['&#38;','&'],['&#x26;','&'],['&copy;','©'],['&#x1f989;','🦉'],['&nbsp;','\u00a0']];
+        for(const [encoded,decoded] of tokens){
+            const body='int foo(int '+encoded+'alpha);',raw='int foo(int '+decoded+'alpha);',
+                f='<span style="color:blue">'+body+'</span>'+note,target=raw.replace('foo','fooL');
+            const x=reversibleLiteralRebase(inspectFragment(f,raw),target);
+            assert.equal(x.value.fragment,f.replace('foo','fooL'));
+            assert.equal(x.value.authority,target);assert.equal(reversibleLiteralRebase(x.value,raw).value.fragment,f);
+            assert.equal(x.value.inventory.find(r=>r.kind==='note').rawHash,hash(note));
+            assert.equal(require('../lib/semanticRichDiff').literalSourceNodes(f).nodes.length,0,'default map not expanded');
+        }
+    });
+    test('entity-separated raw offsets agree with decoded projection after CRLF, LF, invisible and supplementary scalar barriers',()=>{
+        const separators=[['\r\n','\r\n'],['\n','\n'],['\r','\r'],['\u200b','\u200b'],['🦉','🦉'],['&#13;','\r'],['&#x1f989;','🦉']];
+        for(const [encoded,raw] of separators){
+            const src='prefix;'+raw+'int foo(int &a);',fragment='prefix;'+encoded+'int foo(int &amp;a);'+note;
+            const target=src.replace('foo','fooL'),result=reversibleLiteralRebase(inspectFragment(fragment,src),target);
+            assert.equal(result.value.fragment,fragment.replace('foo','fooL'));
+            assert.equal(result.value.authority,target);assert.equal(reversibleLiteralRebase(result.value,src).value.fragment,fragment);
+        }
+        const f='x &amp; foo;<br>y &lt; bar;'+note,s='x & foo;\r\ny < bar;',t='x & fooL;\r\ny < barR;';
+        assert.equal(reversibleLiteralRebase(inspectFragment(f,s),t).value.fragment,'x &amp; fooL;<br>y &lt; barR;'+note);
+    });
+    test('entity and markup boundaries refuse insertion or removal crossing immutable barriers; adjacent literal replacement is exact only',()=>{
+        for(const [f,s,t] of [
+            ['a&amp;b','a&b','aX&b'],['a&amp;b','a&b','a&Xb'],['a&amp;b','a&b','a+b'],
+            ['a&amp;b','a&b','ab'],['x&#x1f989;y','x🦉y','x🐈y'],
+            ['x&#10;y','x\ny','xy'],['x\r\ny','x\r\ny','xy'],
+            ['a &amp; b','a & b','a &\n b'],['a &amp; b','a & b','a & \u200b b'],
+            ['a &amp; <span>b</span>','a & b','a & zb'],
+            ['a &amp; '+note+'b','a & b','a & zb'],
+            ['a &amp; b','a & b','a & '],
+            ['a &amp; b','a & b','a & <b>']
+        ])assert.throws(()=>reversibleLiteralRebase(inspectFragment(f,s),t),JSON.stringify([s,t]));
+        assert.equal(reversibleLiteralRebase(inspectFragment('a&amp;foo','a&foo'),'a&bar').value.fragment,'a&amp;bar');
+        for(const f of ['a&bogus; foo','a&amp foo','a& foo','a&#xD800; foo']){
+            assert.throws(()=>reversibleLiteralRebase(inspectFragment(f,'a& foo'),'a& fooL'));
+        }
+    });
+    test('hidden authoritative gaps never become an entity-run insertion address; BOM and CRLF remain byte exact',()=>{
+        const s='\uFEFFprefix;\r\nint foo(int &a);\r\n',f='prefix;<br>int foo(int &amp;a);<br>'+note,t=s.replace('foo','fooL');
+        assert.equal(reversibleLiteralRebase(inspectFragment(f,s),t).value.authority,t);
+        assert.equal(reversibleLiteralRebase(inspectFragment(f,s),t).value.fragment,f.replace('foo','fooL'));
+        const src='a & foo\u200bbar;',target='a & fooXbar;',frag='a &amp; foo bar;';
+        assert.throws(()=>reversibleLiteralRebase(inspectFragment(frag,src),target));
+    });
+    test('bounded entity run mapping preserves multiple exact serialized spellings and refuses over-budget maps',()=>{
+        const {literalSourceNodes}=require('../lib/semanticRichDiff');
+        const f='literal &AMP; &#x3c; written &#62; then &copy; end';
+        const proof=literalSourceNodes(f,{allowEntitySeparatedLiteralRuns:true});
+        assert.equal(proof.raw,'literal & < written > then © end');
+        assert.equal(proof.nodes.length,5);
+        for(const r of proof.nodes)assert.equal(f.slice(r.start,r.end),proof.raw.slice(r.pStart,r.pEnd));
+        assert.equal(literalSourceNodes('literal & more',{allowEntitySeparatedLiteralRuns:true}).nodes.length,0);
+        assert.throws(()=>literalSourceNodes('a&amp;'.repeat(150001),{allowEntitySeparatedLiteralRuns:true}),/run budget/);
+        let state=0x41523910;
+        for(let i=0;i<64;i++){
+            state=(Math.imul(state,1664525)+1013904223)>>>0;
+            const old=state.toString(16),src='int p & q; '+old+'; < n',raw='int p &amp; q; '+old+'; &lt; n',target=src.replace(old,old+'Q');
+            const x=reversibleLiteralRebase(inspectFragment(raw,src),target);
+            assert.equal(x.value.fragment,raw.replace(old,old+'Q'));
+            assert.equal(reversibleLiteralRebase(x.value,src).value.fragment,raw);
+        }
+    });
     test('literal LF insertion and deletion strictly inside a source text node reverse exactly and retain annotations',()=>{
         const s='alpha;beta;',target='alpha;\r\ninserted;\r\nbeta;',f='<span data-spectral-role="source-line">alpha;beta;</span>'+note;
         const x=reversibleLiteralRebase(inspectFragment(f,s),target);

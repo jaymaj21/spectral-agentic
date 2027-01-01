@@ -301,6 +301,10 @@ request order. Do not guess if the listener returns UNMAPPABLE_TARGET.
 Use a human-confirmed different exact index, or ask whether placement
 at an editor edge is acceptable. Do not silently substitute.
 
+**Multiple insertions on the same line.** For example, send source-index targets 2.12, 2.3, 2.7, 2.3 in one message bound to one baseRevision. All four positions are measured on the original source, not on the rich display after an insertion. The engine resolves every target before applying any mutation; at the same exact raw cut the two 2.3 items retain request order. before-rich/after-rich determine the side of pre-existing rich material. Do not add the lengths of earlier notes or media to later indices. If there are actual literal source insertions, they too use the original pre-transaction source positions within their supported batch. After a successful message, obtain the returned revision and recompute the next message's source indices if compiler-visible code has changed. Independent legacy/local rich-inclusive commands are not this transaction: their indices refer to the current rich document.
+
+For a saved HTML pair with no listening editor, the separate direct-HTML guide `skills/SPECTRAL_CODE_WALKTHROUGHS.md` in the full Spectral source distribution documents the local-only, explicitly approved note batch and separate typed note/static-SVG/styled-text/inline PNG/WAV annotation exporters. Neither is a SIP operation or remote permission.
+
 ### B. Insert a static SVG diagram and explanatory note (implemented in Diagram sessions)
 
 Require hello payloadKinds containing svg and note, with rich.insert.

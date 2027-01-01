@@ -6,7 +6,8 @@
 const {createHash}=require('node:crypto');
 const {ATTR:NOTE_ATTR,parseNoteContext}=require('./noteContextEvidence');
 const {lineStarts,lineAt}=require('./annotationContextReview');
-const ATTR='data-spectral-note-anchor-context',VERSION='sip-note-anchor-context-v1',MAX_CONTEXT=8192,MAX_OFFSET=2000000;
+const {ANCHOR_ATTR:ATTR,ANCHOR_VERSION:VERSION,MAX_OFFSET,parseNoteAnchorContext}=require('./noteDeclarationSyntax');
+const MAX_CONTEXT=8192;
 const hash=x=>createHash('sha256').update(x,'utf8').digest('hex');
 const sha=x=>typeof x==='string'&&x.length===64&&/^[0-9a-f]{64}$/.test(x);
 const splitScalar=(s,i)=>i>0&&i<s.length&&s.charCodeAt(i-1)>=0xd800&&s.charCodeAt(i-1)<=0xdbff&&s.charCodeAt(i)>=0xdc00&&s.charCodeAt(i)<=0xdfff;
@@ -28,13 +29,6 @@ function declareNoteAnchorContext(noteDeclaration,source,offset,starts=null){
     if(typeof source!=='string'||!base||hash(source)!==base.sourceTextSha256)return null;
     const n=neighborhood(source,starts??lineStarts(source),offset);if(!n)return null;
     return VERSION+':'+offset+':'+n.sha256+':'+binding(noteDeclaration,offset,n.sha256);
-}
-function parseNoteAnchorContext(value){
-    if(typeof value!=='string'||value.length>180)return null;
-    const [version,offset,contextSha256,bindingSha256,...extra]=value.split(':');
-    if(extra.length||version!==VERSION||typeof offset!=='string'||!/^(?:0|[1-9][0-9]{0,6})$/.test(offset)||/[\r\n]/.test(offset)||
-        Number(offset)>MAX_OFFSET||!sha(contextSha256)||!sha(bindingSha256))return null;
-    return {format:VERSION,capturedUtf16Offset:Number(offset),contextSha256,bindingSha256};
 }
 // Current extent is compared only at a uniquely mapped zero-width source
 // boundary, never by a search for another occurrence of the old text.

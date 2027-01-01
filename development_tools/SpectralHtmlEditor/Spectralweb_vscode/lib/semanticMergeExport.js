@@ -154,7 +154,7 @@ function writeReviewedPair(prepared,approval,io=fs){
         !path.isAbsolute(dst.directory)||path.dirname(dst.directory)!==dst.parent||
         (Object.hasOwn(approval,'parentIdentitySha256')&&hash(dst.parentIdentity)!==approval.parentIdentitySha256))
         throw Error('Prepared destination no longer matches exact export approval.');
-    if(!['spectral-merge-receipt.json','spectral-source-insertion-receipt.json','spectral-note-identity-receipt.json'].includes(receiptName)||
+    if(!['spectral-merge-receipt.json','spectral-source-insertion-receipt.json','spectral-note-identity-receipt.json','spectral-html-note-batch-receipt.json','spectral-html-annotation-batch-receipt.json'].includes(receiptName)||
         [dst.sourceName,dst.companionName].some(n=>n.toLowerCase()===receiptName)||
         typeof recheckInputs!=='function'||typeof makeReceipt!=='function')throw Error('Invalid reviewed pair publication contract.');
     recheckInputs();

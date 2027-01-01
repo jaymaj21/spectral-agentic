@@ -717,15 +717,50 @@ async function run() {
                 editor.innerHTML='fo<b>o</b><svg class="cursor-marker" xmlns="http://www.w3.org/2000/svg"><g class="cursor"><text>foo diagram</text></g></svg> foo<br>😀';
                 {
                     const previousHtml=editor.innerHTML;
+                    // Actual local Blob worker path for explicit search boxes.
+                    editor.innerHTML='alpha beta<br>alpha gamma';
+                    const searchListing=document.getElementById('showSearchResults'),previousListing=searchListing.checked;searchListing.checked=false;
+                    const workerExpected=standaloneExactProjection(editor);
+                    if(await runStandaloneSearchBox('alpha\\s+\\w+',1,false)!==2||
+                        standaloneExactProjection(editor)!==workerExpected||editor.querySelectorAll('.highlight1').length!==2)
+                        throw Error('Standalone real regex worker did not apply exact verified matches');
+                    editor.innerHTML='alpha beta';
+                    const pendingRegex=runStandaloneSearchBox('alpha\\s+\\w+',1,false);
+                    editor.innerHTML='new document';
+                    if(await pendingRegex!==0||editor.innerHTML!=='new document')throw Error('Standalone stale regex worker changed new document');
+                    editor.innerHTML='Alpha<br>beta alpha';
+                    const popupSource=standaloneExactProjection(editor);
+                    if(await runStandalonePopupHighlight('Alpha.*?beta',1,'s')!==2||standaloneExactProjection(editor)!==popupSource)
+                        throw Error('Standalone popup explicit dotall worker did not preserve source');
+                    editor.innerHTML='alpha beta GAMMA';
+                    const batchSource=standaloneExactProjection(editor),batch=await runStandaloneRegexBatch('alpha\n/beta+/ @2\n/gamma/i @3');
+                    if(batch.status!=='ok'||batch.completed!==3||batch.matches!==3||standaloneExactProjection(editor)!==batchSource)
+                        throw Error('Standalone real worker batch did not preserve exact source or per-pattern flags');
+                    searchListing.checked=previousListing;
                     editor.innerHTML='alpha<svg xmlns="http://www.w3.org/2000/svg"><defs><text>alpha</text></defs><text fill="navy">alpha alpha al<tspan>pha</tspan><title>alpha</title></text><desc>alpha</desc></svg>';
                     const svgExpected=standaloneExactProjection(editor),opaque=[...editor.querySelectorAll('defs,title,desc')].map(node=>[node,node.outerHTML]);
                     if(highlightRegexRobust('alpha',0,false)!==4||standaloneExactProjection(editor)!==svgExpected||
                        editor.querySelectorAll('tspan[data-spectral-svg-hl]').length!==4||opaque.some(([node,html])=>node.outerHTML!==html))
                         throw Error('Standalone repeated SVG label or protected metadata smoke failed');
+                    editor.innerHTML='if alpha if';
+                    const shortBefore=editor.innerHTML,shortNode=editor.firstChild;
+                    getSelection().setBaseAndExtent(shortNode,0,shortNode,2);
+                    editor.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));
+                    if(editor.innerHTML!==shortBefore)throw Error('Standalone short double-click unexpectedly changed the DOM');
                     editor.innerHTML=Array(4200).fill('alpha beta').join('<br>');
-                    const expected=standaloneExactProjection(editor);
-                    if(highlightRegexRobust('alpha',0,false)!==4200||standaloneExactProjection(editor)!==expected||
-                        editor.querySelectorAll('.highlight').length!==4200)throw Error('Standalone large persistent highlight exact-source smoke failed');
+                    const expected=standaloneExactProjection(editor),firstWord=editor.firstChild;
+                    getSelection().setBaseAndExtent(firstWord,0,firstWord,5);
+                    editor.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));
+                    const originalSpans=Array.from(editor.querySelectorAll('.highlight'));
+                    if(standaloneExactProjection(editor)!==expected||originalSpans.length!==4200)
+                        throw Error('Standalone large persistent double-click exact-source smoke failed');
+                    const repeatWord=originalSpans[0].firstChild;
+                    getSelection().setBaseAndExtent(repeatWord,0,repeatWord,5);
+                    editor.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));
+                    const repeatSpans=Array.from(editor.querySelectorAll('.highlight'));
+                    if(standaloneExactProjection(editor)!==expected||repeatSpans.length!==originalSpans.length||
+                        repeatSpans.some((span,i)=>span!==originalSpans[i]))
+                        throw Error('Standalone repeated double-click did not reuse exact highlight spans');
                     if(highlightRegexRobust('beta',1,true)!==4200||standaloneExactProjection(editor)!==expected||
                         editor.querySelectorAll('.highlight1').length!==4200)throw Error('Standalone large regex highlight exact-source smoke failed');
                     const results=()=>document.querySelectorAll('#searchResults1listing a');
@@ -747,6 +782,22 @@ async function run() {
                     oldNext.click();
                     if(pager()||results().length!==1)throw Error('Stale standalone pager repopulated replaced note results');
                     clearStandaloneHighlightResults(document.getElementById('searchResults1listing'));
+                    editor.replaceChildren(document.createTextNode('a '.repeat(16001)));
+                    const denseHtml=editor.innerHTML,denseText=editor.firstChild;
+                    if(highlightRegexRobust('a',1,true)!==0||editor.innerHTML!==denseHtml||editor.firstChild!==denseText||
+                       results().length!==200||!document.getElementById('searchResults1listing').textContent.includes('Temporary preview'))
+                        throw Error('Standalone dense explicit search did not produce a bounded nonmutating preview');
+                    results()[0].click();if(getSelection().toString()!=='a')throw Error('Standalone dense preview did not select exact match');
+                    const oldDenseLink=results()[1];
+                    [...pager().querySelectorAll('button')].find(button=>button.textContent==='Last').click();
+                    if(results().length!==1||!pager().textContent.includes('16001–16001 of 16001'))throw Error('Standalone dense literal index did not reach final bounded page');
+                    results()[0].click();
+                    if(getSelection().toString()!=='a'||getSelection().anchorOffset!==32000||editor.innerHTML!==denseHtml)
+                        throw Error('Standalone last temporary hit not exactly selected');
+                    denseText.data='b'+denseText.data.slice(1);const denseAnchor=getSelection().anchorNode,denseOffset=getSelection().anchorOffset;
+                    oldDenseLink.click();if(getSelection().anchorNode!==denseAnchor||getSelection().anchorOffset!==denseOffset)
+                        throw Error('Standalone stale dense preview navigated after source edit');
+                    clearStandaloneHighlightResults(document.getElementById('searchResults1listing'));
                     document.getElementById('searchResults1').style.display='none';
                     editor.innerHTML=previousHtml;
                 }
@@ -757,7 +808,37 @@ async function run() {
                 if(addCursorsAtRegex('^',true,true)!==1||standaloneExactProjection(editor)!==regexCursorBefore)throw Error('Standalone zero-width source regex did not terminate safely');
                 const regexClone=editor.cloneNode(true);stripStandaloneTransientMarkers(regexClone);
                 if(regexClone.querySelector('svg')?.outerHTML!==regexCursorSvg||regexClone.querySelectorAll('span.cursor').length)throw Error('Standalone saved SVG marker-name collision');
+                showFindReplaceDialog();
+                document.getElementById('findPattern').value='foo';
+                document.getElementById('useRegex').checked=true;
+                document.getElementById('caseSensitive').checked=true;
+                document.getElementById('cursorOnlyMode').checked=true;
+                await runFindReplace();
+                if(cursors.length!==2||document.getElementById('findReplaceDialog').style.display!=='none'||
+                    standaloneExactProjection(editor)!==regexCursorBefore||editor.querySelector('svg').outerHTML!==regexCursorSvg)
+                    throw Error('Standalone actual interactive worker cursor placement changed source or rich material');
+                showFindReplaceDialog();document.getElementById('findPattern').value='[';
+                const workerPrevious=cursors;await runFindReplace();
+                if(cursors!==workerPrevious||document.getElementById('findReplaceDialog').style.display==='none')
+                    throw Error('Standalone invalid worker cursor request did not keep existing cursors');
+                hideFindReplaceDialog();
                 clearCursorSpans();cursors=[];if(editor.querySelector('svg').outerHTML!==regexCursorSvg)throw Error('Standalone clear removed authored SVG class');
+
+                const replaceOriginal=editor.innerHTML,replaceSource=standaloneExactProjection(editor),replaceUndoLength=undoStack.length;
+                showFindReplaceDialog();document.getElementById('findPattern').value='foo';
+                document.getElementById('replaceText').value='bar';document.getElementById('cursorOnlyMode').checked=false;
+                await runFindReplace();
+                if(standaloneExactProjection(editor)!==replaceSource.replace(/foo(?=\n)/,'bar')||
+                    editor.querySelector('svg').outerHTML!==regexCursorSvg||undoStack.length!==replaceUndoLength+1||
+                    document.getElementById('findReplaceDialog').style.display!=='none')throw Error('Standalone actual source-only Replace All or undo snapshot failed');
+                undo();if(editor.innerHTML!==replaceOriginal||standaloneExactProjection(editor)!==replaceSource)throw Error('Standalone source-only Replace All undo did not restore original');
+                editor.innerHTML='one foo<br>two foo<svg xmlns="http://www.w3.org/2000/svg"><text>foo</text></svg><br>three foo';
+                const subOriginal=editor.innerHTML,subSvg=editor.querySelector('svg').outerHTML,subUndoLength=undoStack.length;
+                showSubstitutePopup();document.getElementById('popupTextarea').value='(foo)\n[$1]\n\n2\n2';submitTextPopup();
+                for(let tries=0;tries<150&&undoStack.length===subUndoLength;tries++)await new Promise(r=>setTimeout(r,20));
+                if(standaloneExactProjection(editor)!=='one foo\ntwo [foo]\nthree foo'||editor.querySelector('svg').outerHTML!==subSvg||
+                    undoStack.length!==subUndoLength+1)throw Error('Standalone actual guarded Substitute row range, rich proof or undo failed');
+                undo();if(editor.innerHTML!==subOriginal)throw Error('Standalone guarded Substitute undo failed');
 
                 // Save through the actual local download path and reopen through the file chooser.
                 editor.setAttribute('style', 'width: 720px; font-family: Consolas; font-size: 20px; white-space: pre;');
@@ -911,6 +992,26 @@ async function run() {
                     const metadata=JSON.parse(parsed.querySelector('#spectralweb-metadata').textContent);
                     if(metadata.plainText!==exactRaw||metadata.sourceFileName!=='exact.js'||!parsed.querySelector('#editor .note-button')||parsed.querySelector('#standalone-ref')?.outerHTML!==refBefore||parsed.querySelector('#standalone-insert-ref')?.outerHTML!==created.outerHTML||editor.getAttribute('data-source-file')==='exact.js')
                         throw Error('Standalone exact companion did not preserve source and rich metadata without changing live editor');
+                    // True native detached template projection of the
+                    // actual previously downloaded pair (no live import).
+                    const beforePair=editor.innerHTML,beforeBinding=standaloneSourceBinding,beforeFile=currentFileName;
+                    blob=null;verifiedStandalonePairDownload();
+                    if(!blob)throw Error('Native standalone verified pair download unavailable');
+                    const pairBlob=blob,readPair=SpectralStandaloneSourceAuthority.readBoundPairArchive(new Uint8Array(await pairBlob.arrayBuffer()));
+                    if(!await verifyStandalonePairFile(new File([pairBlob],'exact.js.spectral-pair.zip'))||editor.innerHTML!==beforePair||standaloneSourceBinding!==beforeBinding||currentFileName!==beforeFile)
+                        throw Error('Native pair verification did not preserve the live editor and binding');
+                    const wrong=SpectralStandaloneSourceAuthority.buildBoundPairArchive({...readPair,fragment:'wrong',logicalProjection:readPair.logical});
+                    let refused=false;try{await verifyStandalonePairFile(new File([wrong],'wrong.zip'));}catch{refused=true;}
+                    if(!refused||editor.innerHTML!==beforePair||standaloneSourceBinding!==beforeBinding)throw Error('Native canonical archive with stale editor projection not refused');
+                    globalThis.__spectralDetachedPairExecuted=false;
+                    const passiveCheck=SpectralStandaloneSourceAuthority.buildBoundPairArchive({...readPair,
+                        fragment:readPair.fragment+'<img src="data:image/png;base64,AA==" onerror="globalThis.__spectralDetachedPairExecuted=true">',
+                        logicalProjection:readPair.logical});
+                    if(!await verifyStandalonePairFile(new File([passiveCheck],'detached.zip')))throw Error('Detached source-neutral media proof failed');
+                    await new Promise(resolve=>setTimeout(resolve,0));
+                    if(globalThis.__spectralDetachedPairExecuted||editor.innerHTML!==beforePair||standaloneSourceBinding!==beforeBinding)
+                        throw Error('Detached verification activated authored markup or mutated live editor');
+                    delete globalThis.__spectralDetachedPairExecuted;
                     const codeNode=[...editor.childNodes].find(n=>n.nodeType===Node.TEXT_NODE&&n.data.includes('owl'));if(!codeNode)throw Error('Exact word after guarded insertion unavailable');codeNode.data=codeNode.data.replace('owl','hawk');blob=null;
                     verifiedStandaloneSourceDownload();
                     const dialog=Array.from(document.querySelectorAll('dialog')).find(n=>n.open&&n.textContent.includes('Review changed source'));
@@ -919,6 +1020,136 @@ async function run() {
                     button.click();
                     if(!blob||new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await blob.arrayBuffer())!==exactRaw.replace('owl','hawk'))
                         throw Error('Standalone confirmed source download did not preserve exact intended bytes');
+                    // Actual native DOM closed pair adoption with an earlier
+                    // rich draft, a local note callback and injected rollback.
+                    closeTextPopup();editor.setAttribute('class','editor');editor.setAttribute('contenteditable','true');
+                    const newRaw='\ufeff alpha\r\nbeta  ',newLogical=SpectralStandaloneSourceAuthority.normalizeEol(newRaw),
+                        newId='spectral-note-'+'2'.repeat(32),noteText='Literal <note> 🦉',noteData=Base64.encode(noteText),
+                        newArchive=SpectralStandaloneSourceAuthority.buildBoundPairArchive({
+                            name:'closed.js',sourceBytes:new TextEncoder().encode(newRaw),
+                            opening:'<div id="editor" class="editor" contenteditable="true" data-source-file="closed.js" data-spectral-standalone="true">',
+                            fragment:'\ufeff alpha<button class="note-button" data-message="'+noteData+'" id="'+newId+'" onclick="noteButtonClickHandler(event)">N</button><br>beta  ',
+                            logicalProjection:newLogical,styles:[document.getElementById('inline-style').textContent]});
+                    const oldBinding=standaloneSourceBinding,oldHtml=editor.innerHTML,oldNodes=[...editor.childNodes],realReplace=editor.replaceChildren.bind(editor);
+                    let inject=true;editor.replaceChildren=(...args)=>{realReplace(...args);if(inject){inject=false;editor.firstChild.data='wrong';}};
+                    let rolledBack=false;
+                    try{await openStandaloneVerifiedPair(new File([newArchive],'closed.zip'));}catch(err){rolledBack=String(err.message).includes('original editor restored');}
+                    finally{delete editor.replaceChildren;}
+                    if(!rolledBack||standaloneSourceBinding!==oldBinding||editor.innerHTML!==oldHtml||oldNodes.some((n,i)=>editor.childNodes[i]!==n))
+                        throw Error('Native pair opening did not restore exact prior live nodes on failed adoption');
+                    if(!await openStandaloneVerifiedPair(new File([newArchive],'closed.zip')))throw Error('Native closed note pair open failed');
+                    const openedNote=editor.querySelector('button.note-button');
+                    if(standaloneExactProjection(editor)!==newLogical||currentFileName!=='closed.js'||openedNote?.id!==newId||
+                       openedNote.getAttribute('data-message')!==noteData||openedNote.hasAttribute('onclick')||
+                       new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(standaloneSourceBinding.model.preview(newLogical).bytes)!==newRaw)
+                        throw Error('Native closed pair did not preserve raw source and note identity');
+                    openedNote.click();
+                    if(document.getElementById('popupTextarea').value!==noteText)throw Error('Native closed note did not use the expected local handler');
+                    closeTextPopup();
+                    if(recoveryExactSourceDraft?.source?.originalUtf8!==exactRaw||recoveryExactSourceDraft?.source?.candidateUtf8!==exactRaw.replace('owl','hawk'))
+                        throw Error('Native pair open did not retain original and edited prior source evidence');
+                    blob=null;verifiedStandalonePairDownload();
+                    if(!blob||SpectralStandaloneSourceAuthority.readBoundPairArchive(new Uint8Array(await blob.arrayBuffer())).logical!==newLogical)
+                        throw Error('Native opened pair did not reexport its exact source');
+                    // Canonical typed SVG and AI note evidence round-trip.
+                    const svgId='ai-diagram',typedId='ai-note',typedBody=Base64.encode('AI literal context'),
+                        svgPrepared=SpectralStandaloneStaticSvg.prepareStaticSvg({kind:'svg',id:svgId,svg:'<svg viewBox="0 0 40 20"><rect width="40" height="20" fill="blue"/></svg>',alt:'Diagram'},svgId),
+                        contextDecl='sip-note-context-v1:'+'a'.repeat(64)+':'+'b'.repeat(64),
+                        anchorDecl='sip-note-anchor-context-v1:0:'+'c'.repeat(64)+':'+'d'.repeat(64),
+                        typedNote='<button type="button" class="note-button" id="'+typedId+'" data-message="'+typedBody+'" data-spectral-note-context="'+contextDecl+'" data-spectral-note-anchor-context="'+anchorDecl+'">N</button>',
+                        typedPair={name:'closed-ai.js',sourceBytes:new TextEncoder().encode('alpha\r\nbeta'),
+                            opening:'<div id="editor" class="editor" contenteditable="true" data-source-file="closed-ai.js" data-spectral-standalone="true">',
+                            fragment:'alpha'+typedNote+'<br>beta'+svgPrepared.markup,logicalProjection:'alpha\nbeta',styles:[document.getElementById('inline-style').textContent]};
+                    const typedArchive=SpectralStandaloneSourceAuthority.buildBoundPairArchive(typedPair);
+                    const previousBinding=standaloneSourceBinding,previousHtml=editor.innerHTML;
+                    let activeSvgRefused=false;
+                    const activeSvg=SpectralStandaloneSourceAuthority.buildBoundPairArchive({...typedPair,fragment:typedPair.fragment.replace('<rect','<rect onclick="bad()"')});
+                    try{await openStandaloneVerifiedPair(new File([activeSvg],'active.zip'));}catch{activeSvgRefused=true;}
+                    if(!activeSvgRefused||standaloneSourceBinding!==previousBinding||editor.innerHTML!==previousHtml)throw Error('Native active SVG pair was not safely refused');
+                    if(!await openStandaloneVerifiedPair(new File([typedArchive],'typed.zip')))throw Error('Native static SVG and typed note pair failed');
+                    const typed=editor.querySelector('button.note-button'),liveSvg=editor.querySelector('svg');
+                    if(typed?.getAttribute('data-spectral-note-context')!==contextDecl||typed?.getAttribute('data-spectral-note-anchor-context')!==anchorDecl||liveSvg?.outerHTML!==svgPrepared.markup||standaloneExactProjection(editor)!=='alpha\nbeta')
+                        throw Error('Native typed note evidence, static SVG or exact source changed on pair open');
+                    typed.click();
+                    if(document.getElementById('popupTextarea').value!=='AI literal context')throw Error('Native typed note local callback failed');
+                    closeTextPopup();
+                    blob=null;verifiedStandalonePairDownload();
+                    if(!blob||SpectralStandaloneSourceAuthority.readBoundPairArchive(new Uint8Array(await blob.arrayBuffer())).fragment!==typedPair.fragment)
+                        throw Error('Native typed pair did not round-trip the same canonical material');
+                    const directCompanion=SpectralStandaloneSourceAuthority.buildBoundCompanion({...typedPair,raw:'alpha\r\nbeta'});
+                    const directSourceFile=new File([typedPair.sourceBytes],typedPair.name),directHtmlFile=new File([directCompanion],typedPair.name+'.html');
+                    if(!await openStandaloneVerifiedPair([directHtmlFile,directSourceFile],'documents')||editor.innerHTML!==typedPair.fragment)
+                        throw Error('Native conventional direct source and companion open failed');
+                    const directBinding=standaloneSourceBinding;let staleDirectRefused=false;
+                    try{await openStandaloneVerifiedPair([new File(['changed'],typedPair.name),directHtmlFile],'documents');}catch{staleDirectRefused=true;}
+                    if(!staleDirectRefused||standaloneSourceBinding!==directBinding||editor.innerHTML!==typedPair.fragment)
+                        throw Error('Native stale direct pair altered live editor');
+                    // Real VS Code export shell, with source independently
+                    // selected. The native scripts and popup shell must not
+                    // be adopted; native notes use the existing local handler.
+                    const legacyRaw='one two three four five',
+                        nativeFiles=[new File([saved],'fixture.java.html'),new File([legacyRaw],'fixture.java')];
+                    if(!await openStandaloneVerifiedPair(nativeFiles,'documents')||standaloneExactProjection(editor)!==legacyRaw||
+                       editor.querySelectorAll('button.note-button').length!==1||currentFileName!=='fixture.java')
+                        throw Error('Native VS Code pair did not open using the closed portable route');
+                    const nativeBinding=standaloneSourceBinding,nativeHtml=editor.innerHTML;
+                    let changedNativeShell=false;
+                    try{await openStandaloneVerifiedPair([new File([saved.replace('font-size: medium','font-size: small')],'fixture.java.html'),nativeFiles[1]],'documents');}
+                    catch{changedNativeShell=true;}
+                    if(!changedNativeShell||standaloneSourceBinding!==nativeBinding||editor.innerHTML!==nativeHtml)
+                        throw Error('Modified native outer shell was not refused');
+                    // HTML-only must remain explicitly distinct from both
+                    // independently selected pair paths; test each real writer.
+                    if(!await openStandaloneVerifiedPair(nativeFiles[0],'declared')||
+                        standaloneSourceBinding.sourceProvenance!=='declared-html'||editor.innerHTML!==nativeHtml||
+                        standaloneExactProjection(editor)!==legacyRaw)
+                        throw Error('Native declared HTML-only opening failed');
+                    if(!await openStandaloneVerifiedPair(directHtmlFile,'declared')||
+                        standaloneSourceBinding.sourceProvenance!=='declared-html'||editor.innerHTML!==typedPair.fragment||
+                        !document.getElementById('exactSourceStatus').textContent.includes('no independent source file checked'))
+                        throw Error('Portable declared HTML-only opening failed');
+                    blob=null;verifiedStandalonePairDownload();
+                    const declaredArchive=SpectralStandaloneSourceAuthority.readBoundPairArchive(new Uint8Array(await blob.arrayBuffer()));
+                    if(declaredArchive.fragment!==typedPair.fragment||declaredArchive.sourceProvenance==='declared-html'||
+                        new TextDecoder().decode(declaredArchive.sourceBytes)!=='alpha\r\nbeta')
+                        throw Error('HTML-only exact source/companion re-export failed');
+                    // Static raster is independently checked with native
+                    // deflate streaming before its actual img is built;
+                    // fixed PCM audio has manual controls only.
+                    const raster={kind:'png',id:'native-png',base64:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOoYGL+DwAC8AF9m7TGOgAAAABJRU5ErkJggg==',width:1,height:1,alt:'Raster'},
+                        pcm={kind:'wav',id:'native-wav',base64:'UklGRoQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YWAAAAD+/wAAAgAEAAYACAAKAAwADgDx//P/9f/3//n/+//9////AQADAAUABwAJAAsADQAPAPL/9P/2//j/+v/8//7/AAACAAQABgAIAAoADAAOAPH/8//1//f/+f/7//3///8=',channels:1,sampleRate:8000,frames:48,alt:'PCM test clip'},
+                        mediaFragment=typedPair.fragment+SpectralStandaloneInlinePng.markup(raster)+SpectralStandaloneInlineWav.markup(pcm),
+                        mediaZip=SpectralStandaloneSourceAuthority.buildBoundPairArchive({...typedPair,fragment:mediaFragment});
+                    if(!await openStandaloneVerifiedPair(new File([mediaZip],'media.zip')))throw Error('Native verified raster and PCM pair failed');
+                    const liveRaster=editor.querySelector('img'),liveAudio=editor.querySelector('audio');
+                    await liveRaster.decode();
+                    if(liveRaster.naturalWidth!==1||liveRaster.naturalHeight!==1||liveRaster.outerHTML!==SpectralStandaloneInlinePng.markup(raster)||
+                       liveAudio.outerHTML!==SpectralStandaloneInlineWav.markup(pcm)||!liveAudio.controls||!liveAudio.paused||liveAudio.autoplay||liveAudio.loop||
+                       standaloneExactProjection(editor)!=='alpha\nbeta')throw Error('Native raster or manual audio carrier not faithfully adopted');
+                    blob=null;verifiedStandalonePairDownload();
+                    if(!blob||SpectralStandaloneSourceAuthority.readBoundPairArchive(new Uint8Array(await blob.arrayBuffer())).fragment!==mediaFragment)
+                        throw Error('Native media pair did not reexport identical material');
+                    const fmtRaw='alpha beta\r\ngamma\r\n',fmtLogical='alpha beta\ngamma\n',
+                        fmtStyle='background-color: rgb(255, 255, 0); color: navy;',
+                        fmtRoot='font-family: "Courier New", monospace; font-size: medium;',
+                        fmtOpening='<div id="editor" class="editor" contenteditable="true" style="font-family: &quot;Courier New&quot;, monospace; font-size: medium;" data-source-file="format.js" data-spectral-standalone="true">',
+                        passive=SpectralStandaloneTypedLink.canonicalLink({kind:'link',label:'Inspect highlighted code',target:{kind:'editor-id',id:'fmt-target'}},'fmt-link'),
+                        fmtFragment='<div><span id="fmt-target" class="highlight2" style="'+fmtStyle+'">alpha <b>beta</b></span>'+passive.html+'</div><p><i>gamma</i></p>',
+                        fmt={name:'format.js',sourceBytes:new TextEncoder().encode(fmtRaw),opening:fmtOpening,fragment:fmtFragment,logicalProjection:fmtLogical,styles:[document.getElementById('inline-style').textContent]};
+                    const beforeStyle=editor.innerHTML,beforeStyleBinding=standaloneSourceBinding;
+                    let hiddenRefused=false;
+                    const hidden=SpectralStandaloneSourceAuthority.buildBoundPairArchive({...fmt,fragment:fmtFragment.replace(fmtStyle,'display: none;')});
+                    try{await openStandaloneVerifiedPair(new File([hidden],'hidden.zip'));}catch{hiddenRefused=true;}
+                    if(!hiddenRefused||editor.innerHTML!==beforeStyle||standaloneSourceBinding!==beforeStyleBinding)throw Error('Native unsafe inline CSS not refused');
+                    if(!await openStandaloneVerifiedPair(new File([SpectralStandaloneSourceAuthority.buildBoundPairArchive(fmt)],'format.zip')))throw Error('Native closed inline and reference open failed');
+                    const highlighted=editor.querySelector('#fmt-target'),passiveNode=editor.querySelector('#fmt-link');
+                    if(editor.innerHTML!==fmtFragment||editor.getAttribute('style')!==fmtRoot||standaloneExactProjection(editor)!==fmtLogical||
+                       !highlighted?.querySelector('b')||highlighted.style.backgroundColor!=='rgb(255, 255, 0)'||passiveNode.hasAttribute('onclick')||
+                       standalonePassiveReferenceDetail(editor,passiveNode)?.status!=='verified')throw Error('Native formatting or passive reference identity changed');
+                    blob=null;verifiedStandalonePairDownload();
+                    const fmtRead=SpectralStandaloneSourceAuthority.readBoundPairArchive(new Uint8Array(await blob.arrayBuffer()));
+                    if(fmtRead.fragment!==fmtFragment||fmtRead.opening!==fmtOpening||new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(fmtRead.sourceBytes)!==fmtRaw)
+                        throw Error('Native format and reference exact reexport failed');
                 }finally{
                     window.confirm=originalConfirm;URL.createObjectURL=originalCreateUrl;HTMLAnchorElement.prototype.click=originalClick;
                 }

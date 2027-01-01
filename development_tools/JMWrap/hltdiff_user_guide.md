@@ -45,6 +45,20 @@ Keyboard shortcuts in diff panes:
 - `c` center
 - `1`, `2`, `3`, `4` merge choice
 
+## Large comparisons and inline detail
+
+The rich panes and choices always use the normal verified line/material
+comparison. For unusually long changed lines or a very dense comparison,
+inline detail may conservatively highlight the middle between exactly
+equal edges instead of running the full recursive algorithm or adding an
+unbounded number of tiny formatting tags. The current-diff status explicitly
+says "conservative inline ranges" when this occurs. It is a display cue, not
+a different merge choice or evidence that all text in the middle changed.
+The byte-comparison inline option retains finer same-position comparisons
+within its own larger per-line budget. Ordinary manageable changes keep
+their exact inline algorithm. Alignment padding is batched but remains
+visual only and never enters plain source or saved merge content.
+
 ## Marking Diffs
 Marking is a bookmark system for diff records.
 

@@ -545,7 +545,35 @@ function compareEditorHtml(leftHtml,rightHtml,{leftSource,rightSource,leftSource
     return compareInspections(L,R);
 }
 // Internal safe literal source-node map for a strictly bounded rebase.
-function literalSourceNodes(fragment,{allowLiteralLF=false}={}){
+function separatedLiteralRuns(n,raw){
+    // Entire projected node must agree, not just a convenient substring.
+    // Entity spellings and normalized separators remain immutable barriers.
+    // Sticky-free global token scan avoids slicing the remaining node for
+    // every character. Bare/unsupported ampersands cannot authorize runs.
+    const projection=raw.slice(n.pStart,n.pEnd),runs=[];
+    if(decodeEntities(n.raw).replace(/\r\n?/g,'\n')!==projection)return [];
+    let htmlAt=0,pAt=0;
+    const append=end=>{
+        const len=end-htmlAt;
+        if(n.raw.slice(htmlAt,end)!==projection.slice(pAt,pAt+len))return false;
+        if(len){
+            if(runs.length>=150000)throw Error('entity-separated literal run budget exceeded');
+            runs.push({start:n.start+htmlAt,end:n.start+end,pStart:n.pStart+pAt,pEnd:n.pStart+pAt+len});
+        }
+        htmlAt=end;pAt+=len;return true;
+    };
+    for(const m of n.raw.matchAll(/&(?:#x[\da-f]+|#\d+|[a-z][\da-z]*);|&|\r\n?|[\n\x00-\x08\x0b-\x1f\x7f-\x9f\u00A0\u200B-\u200D\uFEFF]|[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF]/gi)){
+        if(!append(m.index))return [];
+        const token=m[0],issues=new BoundedIssues();
+        if(token==='&'||(token.length===1&&/[\uD800-\uDFFF]/.test(token)))return [];
+        const decoded=decodeEntities(token,issues).replace(/\r\n?/g,'\n');
+        if(issues.size||projection.slice(pAt,pAt+decoded.length)!==decoded)return [];
+        htmlAt+=token.length;pAt+=decoded.length;
+    }
+    if(!append(n.raw.length)||pAt!==projection.length)return [];
+    return runs;
+}
+function literalSourceNodes(fragment,{allowLiteralLF=false,allowEntitySeparatedLiteralRuns=false}={}){
     const {root,issues}=parseEditorTree(fragment);
     const raw=projectTree(root,issues);
     if(issues.size)throw Error('editor projection is not certified');
@@ -558,6 +586,12 @@ function literalSourceNodes(fragment,{allowLiteralLF=false}={}){
             if(n.raw.length===n.pEnd-n.pStart&&n.raw===raw.slice(n.pStart,n.pEnd)&&
                 !/[&\r\u200B-\u200D\uFEFF\u00A0]/.test(n.raw)&&(allowLiteralLF||!n.raw.includes('\n')))
                 nodes.push({start:n.start,end:n.end,pStart:n.pStart,pEnd:n.pEnd});
+            else if(allowEntitySeparatedLiteralRuns){
+                for(const run of separatedLiteralRuns(n,raw)){
+                    if(nodes.length>=150000)throw Error('entity-separated literal run budget exceeded');
+                    nodes.push(run);
+                }
+            }
             return;
         }
         for(const c of n.children||[])visit(c);
@@ -625,7 +659,7 @@ function catalogReusableReferences(fragment,plainText){
     }
     return reusableReferenceCatalog(visit(root),counts,'editor');
 }
-function createEditorBoundaryIndex(fragment){
+function createEditorBoundaryIndex(fragment,{compactExactBatch=false}={}){
     if(typeof fragment!=='string')throw Error('editor snapshot must be a string');
     const {root,issues}=parseEditorTree(fragment),raw=projectTree(root,issues);
     if(issues.size||raw.length>2000000)throw Error('editor projection is not certified');
@@ -639,6 +673,51 @@ function createEditorBoundaryIndex(fragment){
     }
     collectIds(root); // include descendants of hidden atomic/media records
     let work=0;
+    // Local immutable offline batch only. At each parent certify sorted
+    // projection intervals once, then inspect just the children touching
+    // the requested coordinate. The legacy/live path retains its exact
+    // existing all-child traversal and work limit.
+    const compactParents=new WeakSet(),compactPlainText=new WeakMap();
+    const charge=n=>{work+=n;if(work>2000000)throw Error('editor boundary analysis work budget exceeded');};
+    function childWindow(n,q){
+        const list=n.children||[];
+        if(!compactExactBatch)return [0,list.length];
+        if(!compactParents.has(n)){
+            let lastStart=n.pStart,lastEnd=n.pStart;
+            charge(list.length);
+            for(const c of list){
+                if(!Number.isSafeInteger(c.pStart)||!Number.isSafeInteger(c.pEnd)||
+                    c.pStart<lastStart||c.pEnd<lastEnd||c.pStart>c.pEnd||
+                    c.pStart<n.pStart||c.pEnd>n.pEnd)
+                    throw Error('editor child projection intervals are not certified monotone');
+                lastStart=c.pStart;lastEnd=c.pEnd;
+            }
+            compactParents.add(n);
+        }
+        // Inclusive at both ends: zero-width rich groups, exactly shared
+        // sibling cuts and candidate parent boundaries must all survive.
+        const first=lowerBound(list,q,x=>x.pEnd),last=lowerBound(list,q+1,x=>x.pStart);
+        if(first>last)throw Error('editor projection window is ambiguous');
+        return [first,last];
+    }
+    function decodeBoundary(n,offset){
+        if(!compactExactBatch){charge(n.raw.length);return literalDecodedBoundary(n,raw,offset);}
+        if(!compactPlainText.has(n)){
+            charge(n.raw.length);
+            // Only direct literal identity allows an O(1) repeated cut.
+            // Escaped entities, physical CRLF and capped table ranges
+            // retain the established exact lexical decoder instead.
+            const actual=raw.slice(n.pStart,n.pEnd);
+            compactPlainText.set(n,n.raw===actual?{decodedLength:actual.length,decodedHash:hash(actual)}:null);
+        }else if(!compactPlainText.get(n))charge(n.raw.length);
+        const direct=compactPlainText.get(n);
+        if(!direct)return literalDecodedBoundary(n,raw,offset);
+        if(offset<0||offset>n.raw.length||
+            (offset>0&&offset<n.raw.length&&n.raw.charCodeAt(offset-1)>=0xd800&&n.raw.charCodeAt(offset-1)<=0xdbff&&
+                n.raw.charCodeAt(offset)>=0xdc00&&n.raw.charCodeAt(offset)<=0xdfff))
+            throw Error('compact literal boundary splits a Unicode scalar');
+        return {rawHtmlOffset:n.start+offset,...direct};
+    }
     function resolve(q,affinity){
         if(!Number.isSafeInteger(q)||q<0||q>raw.length||!['before-rich','after-rich'].includes(affinity))
             throw Error('invalid raw projection boundary');
@@ -659,9 +738,7 @@ function createEditorBoundaryIndex(fragment){
             if(n.type==='text'){
                 if(!parentBlocked&&parentSafe&&n.pStart<q&&q<n.pEnd){
                     const offset=q-n.pStart;
-                    work+=n.raw.length;
-                    if(work>2000000)throw Error('editor boundary analysis work budget exceeded');
-                    text.push({kind:'text',path,textUtf16Offset:offset,...literalDecodedBoundary(n,raw,offset)});
+                    text.push({kind:'text',path,textUtf16Offset:offset,...decodeBoundary(n,offset)});
                 }
                 return;
             }
@@ -672,20 +749,20 @@ function createEditorBoundaryIndex(fragment){
             // rich/empty anchors at one projected position. Don't guess
             // a side of structural markup with no source origin.
             if(n.type!=='root'&&n.pStart===q&&n.pEnd===q)opaque=true;
-            const list=n.children||[];
-            for(let i=0;i<=list.length;i++){
+            const list=n.children||[],[from,to]=childWindow(n,q);
+            for(let i=from;i<=to;i++){
                 if(++work>2000000)throw Error('editor boundary analysis work budget exceeded');
                 const prev=list[i-1],next=list[i];
                 const left=prev?.pEnd??n.pStart,right=next?.pStart??(prev?.pEnd??n.pStart);
                 if(safe&&left===q&&right===q&&(list.length||n.type==='root'))
                     children.push(childPoint(n,path,i));
             }
-            for(let i=0;i<list.length;){
+            for(let i=from;i<to;){
                 if(++work>2000000)throw Error('editor boundary analysis work budget exceeded');
                 const c=list[i];
                 if(omitted(c)&&c.pStart===q&&c.pEnd===q){
                     let j=i+1;
-                    while(j<list.length&&omitted(list[j])&&list[j].pStart===q&&list[j].pEnd===q)j++;
+                    while(j<to&&omitted(list[j])&&list[j].pStart===q&&list[j].pEnd===q)j++;
                     groups.push({safe,before:childPoint(n,path,i,{richCount:j-i}),after:childPoint(n,path,j,{richCount:j-i})});
                     i=j;continue;
                 }

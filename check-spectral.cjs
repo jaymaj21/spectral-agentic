@@ -167,6 +167,7 @@ if(!optionalOnly){
     run('HLT plain source and merge revision guards (headless Text model)',jm,tcl,['test_hltdiff_plain_guard.tcl']);
     run('HLT global document metadata review (headless Text model)',jm,tcl,['test_hltdiff_document_metadata.tcl']);
     run('HLT fixed-point layout and scroll callback stability (headless Tk model)',jm,tcl,['test_hltdiff_scroll_stability.tcl']);
+    run('HLT bounded inline character comparison and large padding',jm,tcl,['test_hltdiff_inline_budget.tcl']);
     run('HLT rendered-side canonical material guard (headless Tk dump model)',jm,tcl,['test_hltdiff_side_canonical.tcl']);
     run('HLT embedded merge preview lifecycle (headless Tk geometry model)',jm,tcl,['test_hltdiff_merge_dock.tcl']);
     run('HLT current diff orange outline (headless Tk geometry model)',jm,tcl,['test_hltdiff_current_outline.tcl']);
@@ -226,6 +227,8 @@ if (flags.includes('--tk')) {
         virtual?['-a',tcl,'test_tk_search_navigation.tcl','--native']:['test_tk_search_navigation.tcl','--native']);
     run('Native Tk original document search result action guard',jm,virtual?'xvfb-run':tcl,
         virtual?['-a',tcl,'test_tk_search_result_binding.tcl','--native']:['test_tk_search_result_binding.tcl','--native']);
+    run('Native Tk HLT large alignment padding and inline budget',jm,virtual?'xvfb-run':tcl,
+        virtual?['-a',tcl,'test_hltdiff_inline_budget.tcl','--native']:['test_hltdiff_inline_budget.tcl','--native']);
 } else skipMessages.push('SKIPPED Tk GUI (add --tk)');
 if (flags.includes('--host')) {category='host';run('VS Code extension host',web,process.execPath,['test/run-host.js'],{},180000,'host');}
 else skipMessages.push('SKIPPED VS Code (add --host)');

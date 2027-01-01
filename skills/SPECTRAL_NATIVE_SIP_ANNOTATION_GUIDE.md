@@ -90,6 +90,8 @@ tclsh .\sip_client.tcl --check-json .\insert-notes.json
 tclsh .\sip_client.tcl $port --json .\insert-notes.json
 ```
 
+For a same-line batch, suppose the source indices are 2.12, 2.3, 2.7, 2.3 in request order. All four refer to the immutable original source revision. Earlier rich inserts occupy editor indices but do not shift the specified source indices; the two 2.3 items at the same exact native cut appear in request order. Their affinity chooses the side of pre-existing rich atoms. Do not increment the later requested offsets or feed these source coordinates to legacy rich-inclusive insertion commands. On a subsequent request, use the returned revision and recompute source indices if source code changed.
+
 The native note is a clickable N button with literal text, not Tcl, HTML or source. Use unique request IDs and annotation IDs. All items in a batch refer to one pre-transaction revision; start with one, then batches of approximately 3–10. Require an ok:true matching receipt, expected applied/richItemsAdded counts and insertedIds, sourceChanged:false and sourceBytesAdded:0. Use the actual returned revision in the next request. The human should inspect the buttons.
 
 Native passive references are a distinct link-only session: use the literal link request examples in the shared Spectral-AI-Command-Client-Guide.md only if hello confirms link. It doesn't navigate remotely and cannot Save.

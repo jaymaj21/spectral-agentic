@@ -5,21 +5,31 @@ set "MODE="
 if /I "%~1"=="diff" set "MODE=diff"
 if /I "%~1"=="merge" set "MODE=merge"
 if /I "%~1"=="html" set "MODE=html"
+if /I "%~1"=="ai-human" set "MODE=ai-human"
 if defined MODE goto mode_ok
-echo Usage: %~nx0 diff ^| merge ^| html
+echo Usage: %~nx0 diff ^| merge ^| html ^| ai-human
 exit /b 2
 
 :mode_ok
 for %%I in ("%~dp0.") do set "EXT=%%~fI"
 set "DEMO=%EXT%\spectral_diff_demo_3way"
+if "%MODE%"=="ai-human" set "DEMO=%EXT%\spectral_diff_demo_ai_human"
 if not exist "%EXT%\package.json" goto missing
 if not exist "%DEMO%\.spectral-showcase" goto missing
+if "%MODE%"=="ai-human" goto ai_human_files
 if not exist "%DEMO%\base\retry.js.html" goto missing
 if not exist "%DEMO%\left\retry.js.html" goto missing
 if not exist "%DEMO%\right\retry.js.html" goto missing
 if not exist "%DEMO%\standalone\left.html" goto missing
 if not exist "%DEMO%\standalone\right.html" goto missing
+goto code_lookup
 
+:ai_human_files
+if not exist "%DEMO%\base\lesson.js.html" goto missing
+if not exist "%DEMO%\left\lesson.js.html" goto missing
+if not exist "%DEMO%\right\lesson.js.html" goto missing
+
+:code_lookup
 set "CODE="
 if defined SPECTRAL_VSCODE_PATH (
     if not exist "%SPECTRAL_VSCODE_PATH%" (

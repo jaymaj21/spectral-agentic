@@ -2538,14 +2538,14 @@ class SpectralWebEditorProvider {
             sourceText,
             editorFunctionNames: [...fs.readFileSync(
                 vscode.Uri.joinPath(this.context.extensionUri, 'media', 'editor.js').fsPath, 'utf8'
-            ).matchAll(/^    (?:async )?function ([A-Za-z_$][\w$]*)\(/gm)].map(match => match[1]).filter(name=>!['currentSipEpoch','captureSipSnapshot','handleSipSnapshot','handleSipInsertNotes','sipLiveAnchorResolver','richRefreshBusy','handleRichRefreshApply','getPlainTextFrom','getEditorHtmlFrom','captureDeferredEditorAction','claimDeferredEditorAction','cancelDeferredEditorAction','openDeferredFilePicker','readDeferredFile','insertCapturedMedia','beginDeferredSvgInsertion','completeDeferredSvgInsertion','startDeferredRecording','finishDeferredRecording','retainRecoveredRecording','insertRecoveredRecording','updateRecordingRecoveryStrip','handleRecordingRecoveryResult','buildRecordedMedia','browserRecordingPermission','finishBrowserRecording','failBrowserRecording','readDeferredFile','insertCapturedMedia','deferredCursorCurrent','claimDeferredToken','highlightPatternImpl','doubleClickRangeContainsPoint','getDoubleClickTokenAtOffset','projectGeneratedPlainOpening'].includes(name))
+            ).matchAll(/^    (?:async )?function ([A-Za-z_$][\w$]*)\(/gm)].map(match => match[1]).filter(name=>!['currentSipEpoch','captureSipSnapshot','handleSipSnapshot','handleSipInsertNotes','sipLiveAnchorResolver','richRefreshBusy','handleRichRefreshApply','getPlainTextFrom','getEditorHtmlFrom','captureDeferredEditorAction','claimDeferredEditorAction','cancelDeferredEditorAction','openDeferredFilePicker','readDeferredFile','insertCapturedMedia','beginDeferredSvgInsertion','completeDeferredSvgInsertion','startDeferredRecording','finishDeferredRecording','retainRecoveredRecording','insertRecoveredRecording','updateRecordingRecoveryStrip','handleRecordingRecoveryResult','buildRecordedMedia','browserRecordingPermission','finishBrowserRecording','failBrowserRecording','readDeferredFile','insertCapturedMedia','deferredCursorCurrent','claimDeferredToken','highlightPatternImpl','walkEditorHighlightStreams','captureEditorRegexStreams','sameEditorRegexStreams','runEditorSearchBox','beginEditorRegexOperation','editorRegexFlags','editorRegexStamp','ownsEditorRegex','sameEditorRegexStamp','runEditorInteractiveRegex','runEditorPopupHighlight','runEditorRegexBatch','doubleClickRangeContainsPoint','getDoubleClickTokenAtOffset','projectGeneratedPlainOpening'].includes(name))
         }).replace(/[<>&]/g, char => ({ '<': '\\u003c', '>': '\\u003e', '&': '\\u0026' }[char]));
 
         return `<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} data:; media-src ${webview.cspSource} data: blob:; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}' 'unsafe-eval';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${webview.cspSource} data:; media-src ${webview.cspSource} data: blob:; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}' 'unsafe-eval'; worker-src blob:;">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="stylesheet" href="${styleUri}">
   <title>Spectral Web Rich Editor</title>
@@ -2708,6 +2708,8 @@ class SpectralWebEditorProvider {
   <script nonce="${nonce}" src="${mediaScript('rich-refresh.js')}"></script>
   <script nonce="${nonce}" src="${mediaScript('deferred-editor-actions.js')}"></script>
   <script nonce="${nonce}" src="${mediaScript('local-performance.js')}"></script>
+  <script nonce="${nonce}" src="${mediaScript('dense-search-index.js')}"></script>
+  <script nonce="${nonce}" src="${mediaScript('regex-search-worker.js')}"></script>
   ${options.measureOpening?`<script nonce="${nonce}" src="${mediaScript('opening-performance.js')}"></script>`:''}
   <script nonce="${nonce}" src="${mediaScript('rich-persistence.js')}"></script>
   <script nonce="${nonce}" src="${scriptUri}"></script>

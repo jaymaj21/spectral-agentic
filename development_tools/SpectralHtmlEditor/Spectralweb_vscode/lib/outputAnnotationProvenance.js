@@ -4,6 +4,7 @@
 // exact compatible records at the same normalized anchor; they are
 // not alternative claims about who actually wrote an explanation.
 const {createHash}=require('node:crypto');
+const {buildStableChoiceEvidence}=require('./stableRichChoiceEvidence');
 const {buildNoteContextQueue,buildMediaContextQueue,buildRasterAudioContextQueue,captureContextRisk}=require('./noteContextReview');
 const hash=x=>createHash('sha256').update(x,'utf8').digest('hex');
 const sides=['base','left','right'],MAX_ROWS=180,MAX_EQUIVALENT_ORDINALS=8;
@@ -29,7 +30,7 @@ function compatibleIndex(inventory,contextByOrdinal){
     }
     return map;
 }
-function traceOutputAnnotations({reviewId,choicesSha256,sourceSha256,companionSha256,final,branches,routes,includeAll=false}){
+function traceOutputAnnotations({reviewId,choicesSha256,sourceSha256,companionSha256,final,branches,routes,richGroups,richChoices,includeAll=false}){
     if(!final.projectionVerified||!final.sourceBytesVerified||final.sourceHash!==sourceSha256||
         final.inventoryConfidence!=='bounded-balanced')throw Error('unverified output inventory');
     const output=final.inventory.filter(a=>a.category==='annotation');
@@ -92,7 +93,10 @@ function traceOutputAnnotations({reviewId,choicesSha256,sourceSha256,companionSh
     const rank=r=>r.alternativeContextRisk||captureContextRisk(r)?Math.min(priority[r.status],2):priority[r.status];
     const evidenceSha256=hash(JSON.stringify({reviewId,choicesSha256,sourceSha256,companionSha256,branchEvidence,records}));
     const ordered=[...records].sort((a,b)=>rank(a)-rank(b)||Number(a.kind==='formatting')-Number(b.kind==='formatting')||a.outputOrdinal-b.outputOrdinal);
+    const stableChoiceNavigation=buildStableChoiceEvidence({reviewId,choicesSha256,sourceSha256,companionSha256,evidenceSha256,summary},
+        records,branches,final,richGroups,richChoices);
     return {format:'spectral-output-annotation-provenance-v1',reviewId,choicesSha256,sourceSha256,companionSha256,branchEvidence,evidenceSha256,
+        ...(stableChoiceNavigation?{stableChoiceNavigation}:{}),
         summary,byKind,noteContextReview:buildNoteContextQueue(final.inventory),mediaContextReview:buildMediaContextQueue(final.inventory),rasterAudioContextReview:buildRasterAudioContextQueue(final.inventory),records:ordered.slice(0,MAX_ROWS),omitted:Math.max(0,records.length-MAX_ROWS),...(includeAll===true?{allRecords:records}:{}),
         notice:'Mechanical construction trace only, not authorship or semantic correctness. Compatible records match exact payload and anchor; repeated anonymous records can have multiple equivalents. Review changed or uncertain context, including other compatible versions.'};
 }

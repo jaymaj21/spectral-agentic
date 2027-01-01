@@ -42,5 +42,17 @@
     const escape=t=>t.replace(/&/g,'&amp;').replace(/"/g,'&quot;');
     function markup(p){return '<audio'+attributes(p).map(([k,v])=>' '+k+'="'+escape(v)+'"').join('')+'></audio>';}
     function createNode(document,p){const attrs=attributes(p),n=document.createElement('audio');for(const [k,v] of attrs)n.setAttribute(k,v);return n;}
-    return {MAX_BYTES,MAX_BASE64,MAX_STAGED_BYTES,MAX_STAGED_BASE64,MAX_SECONDS,MAX_BATCH_SECONDS,validate,markup,createNode};
+    // Only the canonical fixed PCM data carrier is recognized. No src
+    // URL, child source tag, autoplay, loop or author event attribute.
+    function parseCanonicalMarkup(html,id){
+        if(typeof html!=='string'||html.length>MAX_STAGED_BASE64+4096)return null;
+        const m=/^<audio id="([A-Za-z][A-Za-z0-9_.:-]{0,127})" src="data:audio\/wav;base64,([A-Za-z0-9+/]+={0,2})" aria-label="([^"<>]*)" controls="" preload="metadata" contenteditable="false"><\/audio>$/.exec(html);
+        if(!m||m[1]!==id)return null;
+        const alt=m[3].replace(/&(?:amp|quot);/g,x=>x==='&amp;'?'&':'"'),staged=m[2].length>MAX_BASE64;
+        try{
+            const h=inspect(m[2],staged),p={kind:staged?'staged-wav':'wav',id,base64:m[2],channels:h.channels,sampleRate:h.sampleRate,frames:h.frames,alt};
+            return markup(p)===html?p:null;
+        }catch{return null;}
+    }
+    return {MAX_BYTES,MAX_BASE64,MAX_STAGED_BYTES,MAX_STAGED_BASE64,MAX_SECONDS,MAX_BATCH_SECONDS,validate,markup,createNode,parseCanonicalMarkup};
 });

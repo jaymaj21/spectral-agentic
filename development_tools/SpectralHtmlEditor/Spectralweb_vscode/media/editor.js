@@ -235,9 +235,9 @@
                 return;
             }
             event.preventDefault();
-            const count = highlightSearchPattern(input.value, Number(input.dataset.searchColid));
-            setStatus(`${count} match${count === 1 ? '' : 'es'} highlighted for search box ${input.dataset.searchColid}.`);
-            scheduleSend();
+            const value=input.value,colid=Number(input.dataset.searchColid);
+            void runEditorSearchBox(value,colid,()=>input.value===value&&Number(input.dataset.searchColid)===colid);
+
         });
     });
 
@@ -7439,7 +7439,15 @@
         scheduleSend();
     }
 
+    let sourceSubstitutePopupGeneration=0,activeSourceSubstituteSerial=null;
+    function invalidateSourceSubstitutePopup(){
+        sourceSubstitutePopupGeneration++;
+        if(activeSourceSubstituteSerial!==null&&ownsEditorRegex(activeSourceSubstituteSerial)){
+            beginEditorRegexOperation();setStatus('Substitution cancelled; no changes adopted.');
+        }
+    }
     function showTextPopup(callback, heading, initialText) {
+        invalidateSourceSubstitutePopup();
         const outputMode = typeof callback !== 'function';
         if (typeof callback !== 'function') {
             initialText = callback == null ? '' : String(callback);
@@ -8535,12 +8543,14 @@
     }
 
     function showFindReplaceDialog() {
+        invalidateCursorDialog();
         ensureFindReplaceDialog();
         findReplaceDialog.style.display = 'block';
         document.getElementById('findPattern').focus();
     }
 
     function hideFindReplaceDialog() {
+        invalidateCursorDialog();
         ensureFindReplaceDialog();
         findReplaceDialog.style.display = 'none';
     }
@@ -8552,17 +8562,41 @@
         }
     }
 
-    function runFindReplace() {
-        const findPattern = document.getElementById('findPattern').value;
-        const replaceText = document.getElementById('replaceText').value;
-        const useRegex = document.getElementById('useRegex').checked;
-        const caseSensitive = document.getElementById('caseSensitive').checked;
-        const cursorOnlyMode = document.getElementById('cursorOnlyMode').checked;
-        if (cursorOnlyMode) {
-            if (addCursorsAtRegex(findPattern, useRegex, caseSensitive)) hideFindReplaceDialog();
+    let cursorDialogGeneration=0,activeCursorDialogSerial=null;
+    const observedCursorDialogs=new WeakSet();
+    function invalidateCursorDialog(){
+        cursorDialogGeneration++;
+        if(activeCursorDialogSerial!==null&&ownsEditorRegex(activeCursorDialogSerial)){
+            beginEditorRegexOperation();setStatus('Find/Replace operation cancelled; no changes adopted.');
+        }
+    }
+    function observeCursorDialog(dialog){
+        if(dialog&&!observedCursorDialogs.has(dialog)){
+            observedCursorDialogs.add(dialog);
+            dialog.addEventListener('input',invalidateCursorDialog);
+            dialog.addEventListener('change',invalidateCursorDialog);
+        }
+    }
+    async function runFindReplace() {
+        const dialog=document.getElementById('findReplaceDialog');
+        observeCursorDialog(dialog);invalidateCursorDialog();
+        const generation=cursorDialogGeneration;
+        const findPattern=document.getElementById('findPattern').value;
+        const replaceText=document.getElementById('replaceText').value;
+        const useRegex=document.getElementById('useRegex').checked;
+        const caseSensitive=document.getElementById('caseSensitive').checked;
+        const cursorOnlyMode=document.getElementById('cursorOnlyMode').checked;
+        if(cursorOnlyMode){
+            const inputCurrent=()=>generation===cursorDialogGeneration&&document.getElementById('findReplaceDialog')===dialog&&dialog.style.display!=='none'&&
+                document.getElementById('findPattern').value===findPattern&&document.getElementById('useRegex').checked===useRegex&&
+                document.getElementById('caseSensitive').checked===caseSensitive&&document.getElementById('cursorOnlyMode').checked;
+            if(await addInteractiveSourceCursors(findPattern,useRegex,caseSensitive,inputCurrent)&&inputCurrent())hideFindReplaceDialog();
             return;
         }
-        replace(findPattern, replaceText, useRegex, caseSensitive);
+        const inputCurrent=()=>generation===cursorDialogGeneration&&document.getElementById('findReplaceDialog')===dialog&&dialog.style.display!=='none'&&
+            document.getElementById('findPattern').value===findPattern&&document.getElementById('replaceText').value===replaceText&&
+            document.getElementById('useRegex').checked===useRegex&&document.getElementById('caseSensitive').checked===caseSensitive&&!document.getElementById('cursorOnlyMode').checked;
+        if(await addInteractiveSourceReplacement(findPattern,replaceText,useRegex,caseSensitive,inputCurrent)&&inputCurrent())hideFindReplaceDialog();
     }
 
     function replace(findPattern, replaceText, useRegex = true, caseSensitive = true) {
@@ -8615,8 +8649,10 @@
         if (caseInsensitive) caseInsensitive.checked = String(flags || '').includes('i');
         const count = highlightPattern(pattern, Number.parseInt(colid, 10) || 1, flags);
         if (caseInsensitive) caseInsensitive.checked = oldCaseInsensitive;
-        setStatus(`hl: highlighted ${count} match${count === 1 ? '' : 'es'}.`);
-        scheduleSend();
+        if (!editorHighlightLimitRefused) {
+            setStatus(`hl: highlighted ${count} match${count === 1 ? '' : 'es'}.`);
+            if (count > 0) scheduleSend();
+        }
         return count;
     }
 
@@ -8626,7 +8662,7 @@
             const pattern = lines.shift() || '';
             const colid = (lines.shift() || '1').trim();
             const flags = (lines.shift() || '').trim();
-            hl(pattern, colid, flags);
+            void runEditorPopupHighlight(pattern,colid,flags);
         }, 'Highlight: regex, color id, optional flags', '');
     }
 
@@ -8639,16 +8675,19 @@
     }
 
     function showSubstitutePopup() {
+        const opening=editorRegexStamp();let generation;
         showTextPopup(raw => {
-            const lines = String(raw || '').split(/\r?\n/);
-            const pattern = lines.shift() || '';
-            const replacement = lines.shift() || '';
-            const flags = (lines.shift() || '').trim();
-            const firstLine = (lines.shift() || '').trim();
-            const lastLine = (lines.shift() || '').trim();
-            substitute(pattern, replacement, flags, firstLine || null, lastLine || null);
+            const current=()=>generation===sourceSubstitutePopupGeneration&&sameEditorRegexStamp(opening,editorRegexStamp());
+            if(!current()){setStatus('Substitution document or popup changed; reopen Substitute.');return;}
+            const lines=String(raw||'').split(/\r?\n/);
+            const pattern=lines.shift()||'',replacement=lines.shift()||'',flags=(lines.shift()||'').trim(),
+                firstLine=(lines.shift()||'').trim(),lastLine=(lines.shift()||'').trim();
+            if(lines.some(x=>x.trim())){setStatus('Substitute expects pattern, replacement, flags and two line fields.');return;}
+            return addInteractiveSourceReplacement(pattern,replacement,true,true,current,{flags,firstLine,lastLine});
         }, 'Substitute: pattern, replacement, optional flags, first line, last line', '');
+        generation=sourceSubstitutePopupGeneration;
     }
+
 
     function substitute(pattern, replacement, flags = '', firstLine = null, lastLine = null) {
         if (!pattern) {
@@ -8994,20 +9033,14 @@
         return root.getAttribute?.('contenteditable') !== 'false';
     }
 
-    function planSourceRegexCursors(root, pattern, useRegex, caseSensitive) {
-        pattern = String(pattern ?? '');
-        if (!pattern) throw Error('Please enter a pattern for cursor placement.');
-        if (pattern.length > 4096) throw Error('Cursor-search pattern exceeds the local limit.');
-        const regex = new RegExp(useRegex ? pattern : pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), caseSensitive ? 'g' : 'gi');
-        const { source, spans } = sourceRegexCursorIndex(root);
+    function mapSourceCursorStarts(root, snapshot, starts) {
+        const { source, spans } = snapshot;
         const points = [];
-        let spanIndex = 0, match, count = 0, skipped = 0;
-        while ((match = regex.exec(source)) !== null) {
-            if (++count > 2000) throw Error('More than 2,000 matches; narrow the search before placing cursors.');
-            const at = match.index;
-            // RegExp.exec does not advance after an empty match. Step by a
-            // whole Unicode scalar and terminate beyond the terminal position.
-            if (!match[0].length) regex.lastIndex = at + ((source.codePointAt(at) ?? 0) > 0xffff ? 2 : 1);
+        let spanIndex = 0, skipped = 0, previous = -1;
+        if (!Array.isArray(starts) || starts.length > 2000) throw Error('More than 2,000 matches; narrow the search before placing cursors.');
+        for (const at of starts) {
+            if (!Number.isSafeInteger(at) || at < 0 || at > source.length || at <= previous) throw Error('Invalid cursor match coordinates.');
+            previous = at;
             while (spanIndex < spans.length && spans[spanIndex].end <= at) spanIndex++;
             let span = spans[spanIndex];
             if (!span && at === source.length && spans.at(-1)?.end === at) span = spans.at(-1);
@@ -9016,7 +9049,52 @@
                 points.push({ node: span.node, offset: at - span.start });
             } else skipped++;
         }
-        return { source, points, count, skipped };
+        return { source, points, count: starts.length, skipped };
+    }
+
+    function planSourceRegexCursors(root, pattern, useRegex, caseSensitive) {
+        pattern = String(pattern ?? '');
+        if (!pattern) throw Error('Please enter a pattern for cursor placement.');
+        if (pattern.length > 4096) throw Error('Cursor-search pattern exceeds the local limit.');
+        const regex = new RegExp(useRegex ? pattern : pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), caseSensitive ? 'g' : 'gi');
+        const snapshot = sourceRegexCursorIndex(root), starts = [];
+        let match;
+        while ((match = regex.exec(snapshot.source)) !== null) {
+            if (starts.length >= 2000) throw Error('More than 2,000 matches; narrow the search before placing cursors.');
+            const at = match.index;
+            starts.push(at);
+            if (!match[0].length) regex.lastIndex = at + ((snapshot.source.codePointAt(at) ?? 0) > 0xffff ? 2 : 1);
+        }
+        return mapSourceCursorStarts(root, snapshot, starts);
+    }
+
+    // Immutable source and node identity on each side of an async worker.
+    // No arbitrary regex runs here. The cursor plan remains source-only.
+    function captureSourceCursorSnapshot(root) {
+        const snapshot = sourceRegexCursorIndex(root);
+        return { source: snapshot.source, spans: snapshot.spans.map(p => ({ ...p, raw: p.node.textContent, eligible: sourceRegexCursorTextEligible(p.node, root) })) };
+    }
+    function sameSourceCursorSnapshot(a, b) {
+        return a.source === b.source && a.spans.length === b.spans.length && a.spans.every((p,i) => {
+            const q = b.spans[i];
+            return p.node === q.node && p.start === q.start && p.end === q.end && p.raw === q.raw && p.eligible === q.eligible;
+        });
+    }
+    async function planInteractiveSourceCursors(root, pattern, useRegex, caseSensitive, session, api, current) {
+        pattern = String(pattern ?? '');
+        if (!pattern || pattern.length > api.bounds.cursorPattern) return { status: 'invalid' };
+        const expression = useRegex ? pattern : pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        if (expression.length > api.bounds.cursorPattern) return { status: 'invalid' };
+        if (!current()) return { status: 'stale' };
+        const before = captureSourceCursorSnapshot(root);
+        if (!current()) return { status: 'stale' };
+        const reply = await session.run({ mode: 'cursor', pattern: expression, flags: caseSensitive ? 'g' : 'gi', streams: [before.source] });
+        if (!current()) return { status: 'stale' };
+        const verifiedReply = api.validateReply(reply, [before.source], 'cursor');
+        if (!verifiedReply || verifiedReply.status !== 'ok') return { status: verifiedReply?.status || (['timeout','unavailable','cancelled'].includes(reply?.status) ? reply.status : 'error') };
+        const after = captureSourceCursorSnapshot(root);
+        if (!current() || !sameSourceCursorSnapshot(before, after)) return { status: 'stale' };
+        return { status: 'ok', plan: mapSourceCursorStarts(root, after, verifiedReply.rows[0].map(hit => hit[0])) };
     }
 
     // Keep prior cursors and all rich content on invalid/no-match/failed
@@ -9064,26 +9142,200 @@
     }
     // END SHARED SOURCE REGEX CURSORS
 
-    function addCursorsAtRegex(pattern, useRegex = false, caseSensitive = false) {
-        const root = editor;
-        try {
-            const plan = planSourceRegexCursors(root, pattern, useRegex, caseSensitive);
-            if (!plan.points.length) {
-                setStatus(plan.count ? 'No safely addressable source matches; existing cursors kept.' : 'No source matches; existing cursors kept.');
-                return 0;
+    // BEGIN SHARED GUARDED SOURCE REPLACE
+    function captureSourceReplaceSnapshot(root) {
+        const html=root.innerHTML;
+        if(html.length>16*1024*1024)throw Error('Rich editor exceeds the replacement snapshot budget.');
+        const snapshot=captureSourceCursorSnapshot(root),targets=[];
+        for(const [index,p] of snapshot.spans.entries()){
+            // Never edit a partially projected text node (e.g. table trim).
+            if(p.eligible&&p.raw.length===p.end-p.start&&p.raw===snapshot.source.slice(p.start,p.end))
+                targets.push({index,...p});
+        }
+        return {...snapshot,html,targets};
+    }
+    function replacementShadowMatches(a,b){
+        return a.html===b.html&&a.source===b.source&&a.spans.length===b.spans.length&&a.spans.every((p,i)=>{
+            const q=b.spans[i];return p.start===q.start&&p.end===q.end&&p.raw===q.raw&&p.eligible===q.eligible;
+        });
+    }
+    // Explicit structural source row range. The first and last rows are
+    // inclusive, including a following separator when it is literal text.
+    function sourceSubstituteBounds(source,firstLine,lastLine){
+        if(!firstLine)return {start:0,end:source.length};
+        if(!/^[1-9]\d*$/.test(firstLine)||lastLine&&!/^[1-9]\d*$/.test(lastLine))return null;
+        const first=Number(firstLine),last=lastLine?Number(lastLine):first;
+        if(!Number.isSafeInteger(first)||!Number.isSafeInteger(last)||last<first)return null;
+        let line=1,start=first===1?0:null,end=source.length;
+        for(const m of source.matchAll(/\r\n?|\n/g)){
+            const after=m.index+m[0].length;
+            if(line===last){end=after;break;}
+            if(++line===first)start=after;
+        }
+        return start===null?null:{start,end};
+    }
+    function sourceReplacementTargets(snapshot,options){
+        if(!options)return snapshot.targets.map(p=>({...p,sliceStart:0,sliceEnd:p.raw.length,text:p.raw}));
+        const bounds=sourceSubstituteBounds(snapshot.source,options.firstLine,options.lastLine);
+        if(!bounds)return null;
+        const targets=[];
+        for(const p of snapshot.targets){
+            if(p.end<=bounds.start||p.start>=bounds.end)continue;
+            const sliceStart=Math.max(0,bounds.start-p.start),sliceEnd=Math.min(p.raw.length,bounds.end-p.start);
+            if(sliceStart<sliceEnd)targets.push({...p,sliceStart,sliceEnd,text:p.raw.slice(sliceStart,sliceEnd)});
+        }
+        return targets;
+    }
+    function buildSourceReplacementPlan(snapshot,reply,api,targets=sourceReplacementTargets(snapshot),mode='replace'){
+        const checked=api.validateReply(reply,targets.map(p=>p.text),mode);
+        if(!checked||checked.status!=='ok')throw Error('Invalid source replacement response.');
+        const changed=[];let expected='',sourceAt=0;
+        for(const row of checked.rows){
+            const target=targets[row.stream];let text=target.raw.slice(0,target.sliceStart),at=0;
+            for(const [start,end,replacement] of row.edits){text+=target.text.slice(at,start)+replacement;at=end;}
+            text+=target.text.slice(at)+target.raw.slice(target.sliceEnd);
+            if(text===target.raw)continue;
+            if(target.start<sourceAt)throw Error('Overlapping source replacement ranges.');
+            expected+=snapshot.source.slice(sourceAt,target.start)+text;sourceAt=target.end;
+            changed.push({index:target.index,node:target.node,before:target.raw,after:text});
+        }
+        expected+=snapshot.source.slice(sourceAt);
+        if(expected.length>api.bounds.replaceUnits)throw Error('Replaced source exceeds the exact source budget.');
+        return {snapshot,changed,expected,count:checked.count};
+    }
+    async function planInteractiveSourceReplace(root,pattern,replacement,useRegex,caseSensitive,session,api,current,options=null){
+        pattern=String(pattern??'');replacement=String(replacement??'');
+        const expression=useRegex?pattern:pattern.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+        if(!pattern||expression.length>api.bounds.replacePattern||replacement.length>api.bounds.replaceText)return {status:'invalid'};
+        if(!current())return {status:'stale'};
+        const before=captureSourceReplaceSnapshot(root);
+        if(!current())return {status:'stale'};
+        const targets=sourceReplacementTargets(before,options);
+        if(!targets)return {status:'invalid-range'};
+        const mode=options?'substitute':'replace',flags=options?Array.from(new Set(String(options.flags||'').replace(/[gs]/g,'')+'g')).join(''):caseSensitive?'g':'gi';
+        const reply=await session.run({mode,pattern:expression,replacement,flags,streams:targets.map(p=>p.text)});
+        if(!current())return {status:'stale'};
+        if(reply?.status!=='ok')return {status:reply?.status||'error'};
+        const after=captureSourceReplaceSnapshot(root);
+        if(!current()||before.html!==after.html||!sameSourceCursorSnapshot(before,after))return {status:'stale'};
+        return {status:'ok',plan:buildSourceReplacementPlan(after,reply,api,sourceReplacementTargets(after,options),mode)};
+    }
+    function commitSourceReplacement(root,plan,current){
+        if(!plan.changed.length)return false;
+        const {snapshot,changed,expected}=plan;
+        if(!current()||root.innerHTML!==snapshot.html||!sameSourceCursorSnapshot(snapshot,captureSourceCursorSnapshot(root)))
+            throw Error('Source replacement became stale.');
+        const clone=root.cloneNode(true),shadow=captureSourceReplaceSnapshot(clone);
+        if(!replacementShadowMatches(snapshot,shadow))throw Error('Detached replacement preview does not match original.');
+        for(const edit of changed){
+            const p=shadow.spans[edit.index];
+            if(!p?.eligible||p.raw!==edit.before)throw Error('Detached replacement target changed.');
+            p.node.textContent=edit.after;
+        }
+        // Verify the full visible source, including all untouched spans and
+        // synthetic separators, before touching live rich material.
+        const verified=captureSourceReplaceSnapshot(clone),expectedHtml=clone.innerHTML;
+        if(verified.source!==expected||!current())throw Error('Detached replacement changes unexpected source material.');
+        const template=root.ownerDocument.createElement('template');
+        template.innerHTML=expectedHtml;
+        if(template.innerHTML!==expectedHtml)throw Error('Replacement cannot round-trip exact rich markup.');
+        const proof=template.content.cloneNode(true);stripSourceExcludedNodes(proof);
+        if(sourceClipboardTreeText(proof)!==expected||!current()||root.innerHTML!==snapshot.html)
+            throw Error('Replacement cannot round-trip exact source or document changed.');
+        const applied=[];
+        try{
+            for(const edit of changed){
+                if(!sourceRegexCursorTextEligible(edit.node,root)||edit.node.textContent!==edit.before)throw Error('Source replacement target changed.');
+                applied.push(edit);edit.node.textContent=edit.after;
             }
-            const next = installSourceRegexCursors(root, plan, cursors);
-            cursors = next.reverse();
-            cursorInsertMode = false;
-            document.getElementById('toggleCursorModeBtn').classList.remove('active');
-            editor.style.cursor = '';
-            setStatus(`${cursors.length} source cursor(s) placed${plan.skipped ? `; ${plan.skipped} unsupported position(s) skipped` : ''}.`);
-            scheduleSend();
-            return cursors.length;
-        } catch (error) {
-            setStatus('Cursor placement refused: ' + error.message);
+            if(root.innerHTML!==expectedHtml||captureSourceReplaceSnapshot(root).source!==expected)
+                throw Error('Live replacement differs from detached preview.');
+        }catch(error){
+            let restored=true;
+            for(const edit of applied.reverse()){
+                try{if(!root.contains(edit.node))restored=false;else edit.node.textContent=edit.before;}catch{restored=false;}
+            }
+            try{restored=restored&&root.innerHTML===snapshot.html&&captureSourceReplaceSnapshot(root).source===snapshot.source;}catch{restored=false;}
+            if(!restored)throw Error('Replacement rollback could not be verified. Keep the editor open and inspect the draft.');
+            throw Error('Replacement refused; exact original source and rich content restored.');
+        }
+        return true;
+    }
+    // END SHARED GUARDED SOURCE REPLACE
+
+
+    function addCursorsAtRegex(pattern, useRegex = false, caseSensitive = false) {
+        const root=editor;
+        try {
+            return applySourceCursorPlan(root,planSourceRegexCursors(root,pattern,useRegex,caseSensitive));
+        } catch(error) {
+            setStatus('Cursor placement refused: '+error.message);return 0;
+        }
+    }
+    function applySourceCursorPlan(root,plan) {
+        if (!plan.points.length) {
+            setStatus(plan.count ? 'No safely addressable source matches; existing cursors kept.' : 'No source matches; existing cursors kept.');
             return 0;
         }
+        const next = installSourceRegexCursors(root, plan, cursors);
+        cursors = next.reverse();
+        cursorInsertMode = false;
+        document.getElementById('toggleCursorModeBtn').classList.remove('active');
+        editor.style.cursor = '';
+        setStatus(`${cursors.length} source cursor(s) placed${plan.skipped ? `; ${plan.skipped} unsupported position(s) skipped` : ''}.`);
+        scheduleSend();
+        return cursors.length;
+    }
+    async function addInteractiveSourceCursors(pattern,useRegex,caseSensitive,inputCurrent=()=>true){
+        const serial=beginEditorRegexOperation(),stamp=editorRegexStamp(),root=editor,api=globalThis.SpectralRegexSearchWorker;
+        const prior=cursors.slice(),priorMode=cursorInsertMode;
+        const positions=prior.map(c=>({span:c.span,parent:c.span?.parentNode,before:c.span?.previousSibling,after:c.span?.nextSibling}));
+        activeCursorDialogSerial=serial;
+        const current=()=>ownsEditorRegex(serial)&&sameEditorRegexStamp(stamp,editorRegexStamp())&&inputCurrent()&&cursorInsertMode===priorMode&&
+            prior.length===cursors.length&&prior.every((c,i)=>c===cursors[i]&&c.span===positions[i].span&&c.span?.parentNode===positions[i].parent&&
+                c.span?.previousSibling===positions[i].before&&c.span?.nextSibling===positions[i].after);
+        const refuse=reason=>{if(ownsEditorRegex(serial))setStatus(reason+'; existing cursors kept.');return 0;};
+        try{
+            if(!api)return refuse('Cursor regex worker unavailable');
+            if(!current())return refuse('Cursor search or document changed');
+            editorRegexSearchSession??=api.createSession();
+            setStatus('Searching source for cursors in a cancellable worker…');
+            const result=await planInteractiveSourceCursors(root,pattern,useRegex,caseSensitive,editorRegexSearchSession,api,current);
+            if(!current()||result.status==='stale')return refuse('Cursor search or document changed');
+            if(result.status!=='ok')return refuse(({timeout:'Cursor regex exceeded its time limit',limit:'More than 2,000 matches; narrow the cursor search',
+                'invalid-regex':'Invalid cursor regex',invalid:'Cursor pattern or source exceeds its budget',unavailable:'Cursor regex worker unavailable',cancelled:'Cursor search cancelled',error:'Cursor regex worker failed'})[result.status]||'Cursor search refused');
+            return applySourceCursorPlan(root,result.plan);
+        }catch(error){return refuse('Cursor placement refused: '+error.message);}
+        finally{if(activeCursorDialogSerial===serial)activeCursorDialogSerial=null;}
+    }
+
+
+    async function addInteractiveSourceReplacement(pattern,replacement,useRegex,caseSensitive,inputCurrent=()=>true,options=null){
+        const serial=beginEditorRegexOperation(),stamp=editorRegexStamp(),root=editor,api=globalThis.SpectralRegexSearchWorker;
+        if(options)activeSourceSubstituteSerial=serial;else activeCursorDialogSerial=serial;
+        const current=()=>ownsEditorRegex(serial)&&sameEditorRegexStamp(stamp,editorRegexStamp())&&inputCurrent();
+        const refuse=reason=>{if(ownsEditorRegex(serial))setStatus(reason+'; no replacement adopted.');return 0;};
+        try{
+            if(!api)return refuse('Source replacement worker unavailable');
+            if(!current())return refuse('Replacement input or document changed');
+            editorRegexSearchSession??=api.createSession();
+            setStatus('Preparing exact source replacement in a cancellable worker…');
+            const result=await planInteractiveSourceReplace(root,pattern,replacement,useRegex,caseSensitive,editorRegexSearchSession,api,current,options);
+            if(!current()||result.status==='stale')return refuse('Replacement input or document changed');
+            if(result.status!=='ok')return refuse(({timeout:'Replacement regex exceeded its time limit',limit:'Replacement exceeds its match or expansion budget',
+                'invalid-regex':'Invalid replacement regex','invalid-range':'Invalid source line range',invalid:'Replacement pattern, source or text exceeds its budget',
+                'unsafe-boundary':'Replacement would split a Unicode scalar',unavailable:'Replacement worker unavailable',cancelled:'Replacement cancelled',error:'Replacement worker failed'})[result.status]||'Source replacement refused');
+            if(!result.plan.changed.length){setStatus(result.plan.count?'Matches found, but source unchanged.':'No eligible source matches.');return 0;}
+            const beforeUndo={html:getEditorHtmlForSave(),selection:savedEditorRange?savedEditorRange.cloneRange():null};
+            if(!commitSourceReplacement(root,result.plan,current))return 0;
+            undoStack.push(beforeUndo);redoStack=[];
+            setStatus(result.plan.count+' source match(es); '+result.plan.changed.length+' text node(s) changed. Rich material preserved.');
+            scheduleSend();
+            return result.plan.changed.length;
+        }catch(error){
+            if(ownsEditorRegex(serial))setStatus(error.message);
+            return 0;
+        }finally{if(activeCursorDialogSerial===serial)activeCursorDialogSerial=null;if(activeSourceSubstituteSerial===serial)activeSourceSubstituteSerial=null;}
     }
 
     function quickfixGitHubDiff(root = editor) {
@@ -9903,8 +10155,9 @@
                 setStatus('No patterns supplied.');
                 return;
             }
+            if(String(text).length>16384){setStatus('Multi-Regex: input exceeds batch budget. Nothing coloured.');return;}
             saveLastMultiRegexText(text);
-            runMultiRegexHighlight(text);
+            void runEditorRegexBatch(text);
         }, 'Multi-Regex Highlight (one per line)', prefill);
     }
 
@@ -9928,7 +10181,7 @@
         const lines = String(raw || '').split(/\r?\n/);
         let assigned = 1;
         let patternCount = 0;
-        let matchCount = 0;
+        let matchCount = 0, limitedPatterns = 0;
 
         function nextColId() {
             if (assigned <= 7) {
@@ -9952,10 +10205,11 @@
                 }
             }
             matchCount += highlightPattern(parsed.pattern, parsed.colid, parsed.flags);
+            if (editorHighlightLimitRefused) limitedPatterns++;
         });
 
-        setStatus(`Multi-Regex: highlighted ${matchCount} match${matchCount === 1 ? '' : 'es'} from ${patternCount} pattern${patternCount === 1 ? '' : 's'}.`);
-        scheduleSend();
+        setStatus(`Multi-Regex: highlighted ${matchCount} match${matchCount === 1 ? '' : 'es'} from ${patternCount-limitedPatterns} pattern${patternCount-limitedPatterns === 1 ? '' : 's'}.${limitedPatterns ? ' '+limitedPatterns+' too-dense pattern(s) left unchanged; use a more specific regex.' : ''}`);
+        if (matchCount > 0) scheduleSend();
     }
 
     function parseMultiRegexLine(line, nextColId) {
@@ -10627,6 +10881,17 @@
         return visited >= 4096 || pieces >= 256;
     }
 
+    // Count actual text pieces (including split-format hits and diagram
+    // labels), not only match count. A dense search must not leave a
+    // partially coloured document or allocate unbounded live ranges.
+    const editorPersistentHighlightPieceLimit=16000;
+    let editorHighlightLimitRefused=false;
+    function refuseDenseEditorHighlight(){
+        editorHighlightLimitRefused=true;
+        setStatus('More than '+editorPersistentHighlightPieceLimit+' persistent highlight pieces; narrow the word or regex. Nothing changed.');
+        return 0;
+    }
+
     // Search may color visible SVG labels, never metadata or definitions.
     // Keep controls, protected rich atoms and non-label SVG text outside
     // the search stream without changing the compiler-visible projection.
@@ -10651,6 +10916,7 @@
     }
 
     function highlightRegexRobust(pattern, colid, showResultsListing) {
+        editorHighlightLimitRefused=false;
         void showResultsListing;
         const color = colid ? colorForHighlighter(colid) : randomHilightColor();
         const matches = [];
@@ -10670,7 +10936,9 @@
 
         let node = walker.nextNode();
         while (node) {
-            collectWholeWordMatches(node, pattern).forEach(match => matches.push(match));
+            const local=collectWholeWordMatches(node,pattern,editorPersistentHighlightPieceLimit-matches.length);
+            if(!local)return refuseDenseEditorHighlight();
+            for(const match of local)matches.push(match);
             node = walker.nextNode();
         }
 
@@ -10695,41 +10963,209 @@
         try{count=highlightPatternImpl(pattern,colid,explicitFlags);return count;}
         finally{meter?.finish(ticket,count);}
     }
-    function highlightPatternImpl(pattern, colid, explicitFlags) {
+    function walkEditorHighlightStreams(accept,stopped=()=>false,budget=false){
+        let text='',parts=[],visited=0,units=0,partCount=0,over=false,streams=0;
+        const excluded=highlightExcludedSelector();
+        function append(value){
+            if(over||stopped())return;
+            if(budget&&(units+=value.length)>4*1024*1024){over=true;return;}
+            text+=value;
+        }
+        function flush(){
+            if(over||stopped())return;
+            if(text.length){
+                if(budget&&++streams>4096){over=true;return;}
+                accept(text,parts);
+            }
+            text='';parts=[];
+        }
+        function visit(node,depth=0) {
+            if(over||stopped())return;
+            visited++;
+            if(budget&&(visited>500000||depth>256)){over=true;return;}
+            if (node.nodeType === Node.TEXT_NODE) {
+                if(isSvgTextNode(node)&&!node.parentElement?.closest('text')){flush();return;}
+                const start = text.length;
+                append(node.data);
+                if(over||stopped())return;
+                if (text.length > start) { parts.push({ node, start, end: text.length }); if(budget&&++partCount>150000)over=true; }
+            } else if (node.nodeType === Node.ELEMENT_NODE) {
+                // Unknown SVG text containers and data are opaque. An
+                // actual text label is its own search stream; a regex must
+                // not concatenate separate diagram labels.
+                if (node.matches(excluded)) {
+                    flush();
+                    return;
+                }
+                if (node.matches('br')) { append('\n'); return; }
+                const boundary=node.matches('svg')||node.namespaceURI==='http://www.w3.org/2000/svg'&&node.matches('text');
+                if (boundary) flush();
+                const block = node.matches('div,p,li,tr,h1,h2,h3,h4,h5,h6');
+                if (block && text && !text.endsWith('\n')) append('\n');
+                node.childNodes.forEach(child=>visit(child,depth+1));
+                if (block) append('\n');
+                if (boundary) flush();
+            }
+        }
+        editor.childNodes.forEach(child=>visit(child));flush();
+        return {visited,over};
+    }
+    function captureEditorRegexStreams(){
+        const streams=[];
+        const walk=walkEditorHighlightStreams((text,parts)=>streams.push({text,parts}),()=>false,true);
+        if(walk.over)throw Error('Search exceeds the bounded regex snapshot size.');
+        return {streams,visited:walk.visited};
+    }
+    function sameEditorRegexStreams(a,b){
+        return a.streams.length===b.streams.length&&a.streams.every((x,i)=>{
+            const y=b.streams[i];
+            return x.text===y.text&&x.parts.length===y.parts.length&&x.parts.every((p,j)=>{
+                const q=y.parts[j];return p.node===q.node&&p.start===q.start&&p.end===q.end;
+            });
+        });
+    }
+    let editorRegexSearchSession=null,editorRegexSearchSerial=0;
+    function beginEditorRegexOperation(){
+        const serial=++editorRegexSearchSerial;editorRegexSearchSession?.cancel();return serial;
+    }
+    function editorRegexFlags(explicit='',insensitive=false){
+        const flagSet=new Set(String(explicit||'').replace(/g/g,'').split('').filter(Boolean));
+        if(insensitive||flagSet.has('i'))flagSet.add('i');
+        flagSet.add('g');return Array.from(flagSet).join('');
+    }
+    function editorRegexStamp(){return {generation:richRefreshGeneration,epoch:currentSipEpoch()};}
+    function ownsEditorRegex(serial){
+        return serial===editorRegexSearchSerial&&document.getElementById('editor')===editor&&editor.isConnected!==false;
+    }
+    function sameEditorRegexStamp(a,b){return a.generation===b.generation&&a.epoch===b.epoch;}
+    async function runEditorInteractiveRegex(pattern,colid,{serial,flags,listing,inputCurrent=()=>true,label=null}){
+        const source=String(pattern||'').trim(),stamp=editorRegexStamp(),api=globalThis.SpectralRegexSearchWorker;
+        const current=()=>ownsEditorRegex(serial)&&sameEditorRegexStamp(stamp,editorRegexStamp())&&inputCurrent();
+        function finish(status,count=0,reason=''){return {status,count,reason,stamp:editorRegexStamp()};}
+        function stale(){
+            if(ownsEditorRegex(serial))setStatus('Search input or document changed; rerun the search. Nothing coloured.');
+            return finish('stale',0,'Search or document changed');
+        }
+        function refuse(status,reason){
+            if(ownsEditorRegex(serial))setStatus(reason+'; no colour or results changed.');
+            return finish(status,0,reason);
+        }
+        function report(count){
+            if(editorHighlightLimitRefused)return finish('dense',0,'Too many persistent highlight pieces');
+            if(label)setStatus(`${label}: ${count} match${count===1?'':'es'} highlighted.`);
+            if(count>0)scheduleSend();
+            return finish('ok',count);
+        }
+        const options={flags,listing};
+        let adopting=false,count=0;
+        const meter=globalThis.SpectralLocalPerformance,ticket=meter?.begin('regex-search-highlight');
+        try{
+            if(!current())return stale();
+            if(!source)return finish('empty',0,'No pattern');
+            // Use the sync path only for short literal identifiers under the
+            // proven flags grammar. No arbitrary regex compilation here.
+            if(api?.isFastLiteral(source,flags)??(/^[A-Za-z0-9_]{1,64}$/.test(source)&&/^[gim]{1,3}$/.test(flags)&&flags.includes('g'))){
+                adopting=true;count=highlightPatternImpl(source,colid,'',null,options);return report(count);
+            }
+            if(!api)return refuse('unavailable','Regex worker unavailable');
+            if(source.length>api.bounds.pattern)return refuse('invalid','Regex exceeds the pattern budget');
+            const captured=captureEditorRegexStreams();
+            if(!current())return stale();
+            editorRegexSearchSession??=api.createSession();
+            setStatus('Searching in a cancellable worker…');
+            const reply=await editorRegexSearchSession.run({pattern:source,flags,streams:captured.streams.map(s=>s.text)});
+            if(!current())return stale();
+            if(reply.status!=='ok'){
+                const reason={timeout:'Regex exceeded its time limit',limit:'Regex exceeded its match budget',
+                    invalid:'Regex or source exceeds the worker budget','invalid-regex':'Invalid regex',unavailable:'Regex worker unavailable',
+                    error:'Regex worker failed',cancelled:'Search cancelled'}[reply.status]||'Regex worker refused';
+                return refuse(reply.status,reason);
+            }
+            const verified=captureEditorRegexStreams();
+            if(!current()||!sameEditorRegexStreams(captured,verified))return stale();
+            adopting=true;count=highlightPatternImpl(source,colid,'',{snapshot:verified,rows:reply.rows,flags},options);return report(count);
+        }catch{
+            const reason=adopting?'Search highlighting may be incomplete; inspect current editor and undo if needed.':'Regex search could not complete safely; no search result adopted.';
+            if(ownsEditorRegex(serial))setStatus(reason);return finish('error',0,reason);
+        }finally{meter?.finish(ticket,count);}
+    }
+    async function runEditorSearchBox(pattern,colid,inputCurrent=()=>true){
+        const serial=beginEditorRegexOperation(),insensitive=document.getElementById('caseInsensitive').checked,
+            listing=document.getElementById('showSearchResults').checked;
+        const r=await runEditorInteractiveRegex(pattern,colid,{serial,flags:editorRegexFlags('',insensitive),listing,
+            inputCurrent:()=>inputCurrent()&&insensitive===document.getElementById('caseInsensitive').checked&&listing===document.getElementById('showSearchResults').checked,
+            label:'Search box '+colid});
+        return r.count;
+    }
+    async function runEditorPopupHighlight(pattern,colid,explicitFlags=''){
+        const serial=beginEditorRegexOperation(),listing=document.getElementById('showSearchResults').checked;
+        // Legacy hl() explicitly takes its case mode from flags; do not
+        // temporarily flip the checkbox while awaiting a worker.
+        const r=await runEditorInteractiveRegex(pattern,Number.parseInt(colid,10)||1,{serial,
+            flags:editorRegexFlags(explicitFlags,false),listing,inputCurrent:()=>listing===document.getElementById('showSearchResults').checked,label:'hl'});
+        return r.count;
+    }
+    async function runEditorRegexBatch(raw){
+        const serial=beginEditorRegexOperation(),api=globalThis.SpectralRegexSearchWorker;
+        if(!api){setStatus('Regex worker unavailable; batch not started.');return null;}
+        const parsed=api.parseBatch(raw);
+        if(parsed.status!=='ok'){setStatus('Multi-Regex: '+parsed.reason+'. Nothing coloured.');return null;}
+        const queries=parsed.queries;
+        const insensitive=document.getElementById('caseInsensitive').checked,listing=document.getElementById('showSearchResults').checked;
+        let stamp=editorRegexStamp();
+        const optionCurrent=()=>insensitive===document.getElementById('caseInsensitive').checked&&listing===document.getElementById('showSearchResults').checked;
+        const current=()=>ownsEditorRegex(serial)&&sameEditorRegexStamp(stamp,editorRegexStamp())&&optionCurrent();
+        const summary=await api.runBatch(queries,{current,execute:q=>runEditorInteractiveRegex(q.pattern,q.colid,{serial,
+            flags:editorRegexFlags(q.flags,insensitive),listing,inputCurrent:current}),
+            accept(q,r){
+                if(!ownsEditorRegex(serial)||!optionCurrent()||!sameEditorRegexStamp(r.stamp,editorRegexStamp()))return false;
+                stamp=r.stamp;
+                if((r.status==='ok'||r.status==='dense')&&q.colid>=1&&q.colid<=7){
+                    const box=document.getElementById('searchBox'+q.colid);if(box)box.value=q.pattern;
+                }
+                return true;
+            }});
+        if(ownsEditorRegex(serial))setStatus(`Multi-Regex: ${summary.matches} matches from ${summary.completed}/${summary.total} patterns.${summary.refused?' '+summary.refused+' refused.':''}${summary.status!=='ok'||summary.reason?' '+summary.reason+'.':''}`);
+        return summary;
+    }
+    function highlightPatternImpl(pattern, colid, explicitFlags, prepared=null, options=null) {
+        editorHighlightLimitRefused=false;
         const source = String(pattern || '').trim();
         if (!source) {
             return 0;
         }
 
         const color = colorForHighlighter(colid);
-        const flagSet = new Set(String(explicitFlags || '').replace(/g/g, '').split('').filter(Boolean));
-        if (document.getElementById('caseInsensitive').checked || flagSet.has('i')) {
-            flagSet.add('i');
-        }
-        flagSet.add('g');
-        const flags = Array.from(flagSet).join('');
+        const flags=options?.flags??editorRegexFlags(explicitFlags,document.getElementById('caseInsensitive').checked);
         let regex;
         try {
-            regex = new RegExp(source, flags);
+            if(prepared){if(prepared.flags!==flags)throw Error('Stale regex flags.');}
+            else regex = new RegExp(source, flags);
         } catch (error) {
             setStatus(`Invalid regex: ${error.message}`);
             return 0;
         }
 
         const matches = [];
-        const shouldShowResults = document.getElementById('showSearchResults').checked;
-        let parts = [];
-        let text = '';
-        let visited = 0, pieceCount = 0;
-        const excluded=highlightExcludedSelector();
-        function flush() {
+        const shouldShowResults=options?.listing??document.getElementById('showSearchResults').checked;
+        let visited = 0, pieceCount = 0, limited=false, denseBuilder=null;
+        function* workerHits(text,rows){
+            for(const [start,end] of rows)yield {0:text.slice(start,end),index:start};
+        }
+        function flush(text,parts,rows=null) {
+            if(limited)return;
+            if(denseBuilder){
+                if(!denseBuilder.addStream(text,parts))limited=true;
+                return;
+            }
             let first = 0;
-            for (const hit of text.matchAll(regex)) {
+            for (const hit of rows===null?text.matchAll(regex):workerHits(text,rows)) {
                 if (!hit[0].length) continue;
                 const start = hit.index, end = start + hit[0].length;
                 while (first < parts.length && parts[first].end <= start) first++;
                 const pieces = [];
                 for (let i = first; i < parts.length && parts[i].start < end; i++) {
+                    if(pieceCount+pieces.length>=editorPersistentHighlightPieceLimit){limited=true;return;}
                     const part = parts[i];
                     pieces.push({ node: part.node, start: Math.max(0, start - part.start),
                         end: Math.min(part.end, end) - part.start });
@@ -10741,36 +11177,60 @@
                         afterContext: text.slice(end, end + 48).split('\n')[0] } : {pieces});
                 }
             }
-            parts = [];
-            text = '';
         }
-        function visit(node) {
-            visited++;
-            if (node.nodeType === Node.TEXT_NODE) {
-                if(isSvgTextNode(node)&&!node.parentElement?.closest('text')){flush();return;}
-                const start = text.length;
-                text += node.data;
-                if (text.length > start) parts.push({ node, start, end: text.length });
-            } else if (node.nodeType === Node.ELEMENT_NODE) {
-                // Unknown SVG text containers and data are opaque. An
-                // actual text label is its own search stream; a regex must
-                // not concatenate separate diagram labels.
-                if (node.matches(excluded)) {
-                    flush();
-                    return;
+        if(prepared){
+            visited=prepared.snapshot.visited;
+            prepared.snapshot.streams.forEach((stream,i)=>{if(!limited)flush(stream.text,stream.parts,prepared.rows[i]);});
+        }else visited=walkEditorHighlightStreams(flush,()=>limited).visited;
+        if(limited){
+            refuseDenseEditorHighlight();
+            if(shouldShowResults){
+                // Dense search is only a bounded read-only navigation
+                // preview. No persistent colour, Range per hit or source
+                // mutation. Only complete one-node matches are eligible.
+                let preview=[];
+                const stamp={generation:richRefreshGeneration,epoch:currentSipEpoch()};
+                for(const match of matches){
+                    if(preview.length>=200)break;
+                    if(match.pieces.length!==1)continue;
+                    const p=match.pieces[0],data=p.node.data;
+                    if(data.slice(p.start,p.end)!==match.text)continue;
+                    preview.push({text:match.text,beforeContext:match.beforeContext,afterContext:match.afterContext,
+                        temporary:{node:p.node,start:p.start,end:p.end,data,stamp,color:String(colid),owner:preview}});
                 }
-                if (node.matches('br')) { text += '\n'; return; }
-                const boundary=node.matches('svg')||node.namespaceURI==='http://www.w3.org/2000/svg'&&node.matches('text');
-                if (boundary) flush();
-                const block = node.matches('div,p,li,tr,h1,h2,h3,h4,h5,h6');
-                if (block && text && !text.endsWith('\n')) text += '\n';
-                node.childNodes.forEach(visit);
-                if (block) text += '\n';
-                if (boundary) flush();
+                preview.temporaryPreview=true;
+                // For safe literal identifiers, build a compact complete
+                // single-node index with the SAME search traversal; lazily
+                // render 200 rows without allocating a Range for each hit.
+                // Arbitrary regexes keep their existing bounded preview.
+                denseBuilder=globalThis.SpectralDenseSearchIndex?.create(source,flags);
+                if(denseBuilder){
+                    matches.length=0;limited=false;
+                    walkEditorHighlightStreams(flush,()=>limited);
+                    const index=denseBuilder.finish();
+                    if(index.complete||(index.length&&index.reason.startsWith('temporary '))){
+                        const owner={temporaryPreview:true,indexed:true,stamp,
+                            get length(){return index.length;},get complete(){return index.complete;},get omitted(){return index.omitted;},
+                            dispose:()=>index.dispose(),
+                            get(i){
+                                const p=index.read(i);if(!p)return null;
+                                return {text:p.text,beforeContext:p.beforeText,afterContext:p.afterText,
+                                    temporary:{node:p.node,start:p.start,end:p.end,data:p.data,stamp,color:String(colid),owner}};
+                            }
+                        };
+                        preview=owner;
+                    }else index.dispose();
+                }
+                setEditorSearchResults(colid,source,preview);
+                prepareSearchResults(source,colid,preview);showSearchResults(preview);
+                setStatus(preview.indexed?
+                    'Nothing coloured. Temporary literal navigation: '+(preview.complete?'':'first ')+preview.length+' complete one-node matches; 200 per page. Narrow the regex to apply colour.':
+                    'Too many persistent highlight pieces. Nothing coloured. Temporary preview: up to 200 complete single-node matches; narrow the regex to apply colour.');
+            }else{
+                setStatus('More than '+editorPersistentHighlightPieceLimit+' persistent highlight pieces; nothing changed. Enable Show search results for a temporary preview, or narrow the regex.');
             }
+            return 0;
         }
-        editor.childNodes.forEach(visit);
-        flush();
         const bulk = bulkHighlightMode(visited, pieceCount);
         const toolbarStyles = highlightToolbarStyles(),svgFills=new Map();
         matches.forEach(match=>match.pieces.forEach(part=>captureSvgSearchFill(svgFills,part.node)));
@@ -10797,7 +11257,7 @@
         }
 
         if (shouldShowResults) {
-            resultsByColor.set(String(colid), { source, matches });
+            setEditorSearchResults(colid,source,matches);
             prepareSearchResults(source, colid, matches);
             showSearchResults(matches);
         }
@@ -10805,9 +11265,21 @@
     }
 
     const searchResultsPageSize = 200;
+    function setEditorSearchResults(colid,source,matches){
+        const old=resultsByColor.get(String(colid))?.matches;
+        if(old!==matches&&old?.indexed)old.dispose();
+        resultsByColor.set(String(colid),{source,matches});
+    }
     function prepareSearchResults(pattern, colid, matches, page = 0) {
         ensureSearchResultsPopup();
-        searchResultsTitle.textContent = `Search ${colid}: ${matches.length} match${matches.length === 1 ? '' : 'es'} for ${pattern}`;
+        if(matches.indexed&&(resultsByColor.get(String(colid))?.matches!==matches||
+            matches.stamp.generation!==richRefreshGeneration||matches.stamp.epoch!==currentSipEpoch())){
+            searchResultsTitle.textContent='Temporary search results changed; rerun the search.';
+            searchResultsList.textContent='';setStatus('Temporary search results changed. Run the search again.');return false;
+        }
+        searchResultsTitle.textContent = matches.temporaryPreview?
+            `Search ${colid}: temporary preview (${matches.indexed&&!matches.complete?'first ':''}${matches.length} complete single-node matches; no colour${matches.indexed&&matches.omitted?'; '+matches.omitted+' cross-node hits omitted':''}) for ${pattern}`:
+            `Search ${colid}: ${matches.length} match${matches.length === 1 ? '' : 'es'} for ${pattern}`;
         searchResultsList.textContent = '';
         const pages = Math.max(1, Math.ceil(matches.length / searchResultsPageSize));
         page = Math.min(Math.max(0, page), pages - 1);
@@ -10821,6 +11293,9 @@
                 const b = document.createElement('button');
                 b.type = 'button'; b.textContent = label; b.disabled = disabled;
                 b.addEventListener('click', () => {
+                    if(matches.indexed&&resultsByColor.get(String(colid))?.matches!==matches){
+                        setStatus('Temporary search results were replaced. Run the search again.');return;
+                    }
                     stopPopupSpeech('searchResultsList');
                     prepareSearchResults(pattern, colid, matches, target);
                 });
@@ -10830,10 +11305,12 @@
             label.textContent = `${start + 1}–${end} of ${matches.length}`;
             pager.append(button('Previous', page - 1, page === 0), label,
                 button('Next', page + 1, page === pages - 1));
+            if(matches.indexed)pager.append(button('First',0,page===0),button('Last',pages-1,page===pages-1));
             fragment.appendChild(pager);
         }
         for (let index = start; index < end; index++) {
-            const match = matches[index];
+            const match = matches.indexed?matches.get(index):matches[index];
+            if(!match)continue;
             const row = document.createElement('button');
             row.type = 'button';
             row.className = 'search-result-row';
@@ -10874,7 +11351,7 @@
         if (!matches.length) {
             const empty = document.createElement('div');
             empty.className = 'search-result-empty';
-            empty.textContent = 'No matches.';
+            empty.textContent = matches.temporaryPreview?'No complete single-node preview matches; narrow the regex.':'No matches.';
             searchResultsList.appendChild(empty);
         }
         searchResultsPopup.style.display = 'block';
@@ -10931,6 +11408,23 @@
     }
 
     function selectSearchResult(match) {
+        if(match.temporary){
+            const p=match.temporary,n=p.node;
+            if(resultsByColor.get(p.color)?.matches!==p.owner||p.stamp.generation!==richRefreshGeneration||p.stamp.epoch!==currentSipEpoch()||
+               !editor.contains(n)||n.data!==p.data||!searchableHighlightText(n)||n.data.slice(p.start,p.end)!==match.text){
+                setStatus('Temporary search result changed. Run the search again.');return;
+            }
+            const range=document.createRange();range.setStart(n,p.start);range.setEnd(n,p.end);
+            editor.focus();const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
+            savedEditorRange=range.cloneRange();
+            const rect=range.getBoundingClientRect?.(),box=editor.getBoundingClientRect?.();
+            if(rect&&box){
+                if(editor.scrollHeight>editor.clientHeight)editor.scrollTop+=rect.top-box.top-editor.clientHeight/2;
+                const after=range.getBoundingClientRect();
+                if(after.top<0||after.bottom>window.innerHeight)window.scrollBy(0,after.top-window.innerHeight/2);
+            }else n.parentElement.scrollIntoView({block:'center',inline:'nearest'});
+            return;
+        }
         if (!match.first || !match.last || !editor.contains(match.first) || !editor.contains(match.last)) {
             setStatus('Text changed. Run the search again.');
             return;
@@ -10950,7 +11444,7 @@
         match.first.scrollIntoView({ block: 'center', inline: 'nearest' });
     }
 
-    function collectWholeWordMatches(node, word) {
+    function collectWholeWordMatches(node, word, limit=Infinity) {
         const matches = [];
         const text = node.nodeValue || '';
         let index = text.indexOf(word);
@@ -10958,6 +11452,7 @@
         while (index !== -1) {
             const end = index + word.length;
             if (isWordBoundary(text, index - 1) && isWordBoundary(text, end)) {
+                if(matches.length>=limit)return null;
                 matches.push({ node, start: index, end });
             }
             index = text.indexOf(word, index + Math.max(word.length, 1));

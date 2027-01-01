@@ -82,6 +82,14 @@ module.exports=test=>{
         child=f.panels.at(-1);model=decode(child);
         assert.ok(model.output?.verifiedCorrespondence);assert.equal(model.output.right.sourceHash,next.complete.sourceSha256);
         assert.equal(model.output.right.companionHash,next.complete.companionSha256);assert.equal(model.choiceProgress.rich.remaining,0);
+        const chosenOutput=model.choiceCatalog.items.find(x=>x.layer==='source');
+        assert.equal(chosenOutput.outputLocation?.basis,'exact-replayed-source-choice');assert.equal(chosenOutput.outputLocation.row,'output');
+        assert.equal(model.output.reviewStops[chosenOutput.outputLocation.index].kind,'source');
+        const chosenRich=model.choiceCatalog.items.find(x=>x.layer==='rich');
+        assert.equal(chosenRich.outputLocation?.basis,'exact-selected-stable-annotation');
+        assert.equal(chosenRich.outputLocation.row,'output');
+        assert.equal(model.output.reviewStops[chosenRich.outputLocation.index].kind,'rich');
+        assert.equal(model.output.right.records.find(r=>r.ordinal===model.output.reviewStops[chosenRich.outputLocation.index].right).id,'review-note');
         // Original technical radio edits now retire the automatically
         // reopened faithful panel even though it was not manually opened
         // from the new technical page.

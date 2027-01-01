@@ -221,3 +221,12 @@ of the VS Code extension-host tests.
 
 ### HLTdiff Find span
 - In HLTdiff **Find...**, select Regexp and Ignore Case, search a differently cased term; the exact match should be selected. Try a multiline regexp (e.g. `abc\nDEF` if text contains this), repeated Find Next, reverse direction and switch Left/Right. A malformed regexp should produce a clear warning without changing the selected text or file. A zero-width regexp such as `^` moves to its actual match and leaves no false selected characters. Exact search for a leading dash is literal. This is search/navigation, not merge choice or save.
+
+### Native AI/human showcase
+- Run `development_tools/JMWrap/launch_hltdiff_ai_human.bat`. Select L for human input guard and R for the AI walkthrough, inspect the merged raw/rich panes, click four notes and view the PNG. Save only to a fresh target; see the full smoke guide for exact source checks.
+
+### Standalone exact pair read-back
+- Use **Source file → Download verified pair (ZIP)** then **Verify downloaded pair (ZIP)**; status confirms exact projection, and current editor remains unchanged. An unrelated/tampered ZIP refuses.
+
+### Standalone closed verified pair
+- Download a plain-source + native note pair, open another file, use **Open verified pair (ZIP)**, cancel once then confirm. Confirm exact source and native note popup, and previous rich recovery download. Unsupported style/media pairs refuse without replacing the editor.

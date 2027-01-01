@@ -2846,3 +2846,319 @@ The faithful child may now submit a bounded displayed source/rich conflict choic
 ### Three-character minimum for automatic double-click highlighting
 - Following Jayanta's suggestion, both web editors now decline a document-wide double-click search for a token under three Unicode characters before planning, DOM mutations, or VS Code dirty notifications. Ordinary selection, explicit search-box regex/literal searches and format tools are unchanged.
 - Inspection found the native default double-click still accepted short tokens, so its default editor and result-window bindings now pass the same minimum. The explicit native force-highlight command retains its existing behavior; normal search boxes are unchanged. Web handler and native Text-model regression tests verify the threshold and no scan/dirty for short tokens.
+
+### Offline HTML note batch: immutable original source indices
+- New local-only `spectral-html-note-batch-export.cjs` uses a closed strict JSON note plan (1–32, 1 MiB, unique IDs, exact source index and explicit before/after-rich affinity). All cuts resolve against one immutable source and editor snapshot; output is assembled in cut order with manifest ordering at equal cuts. Physical UTF-8 BOM/CRLF bytes are preserved, with BOM omitted from logical source indices. Existing raw editor fragments and literal outer metadata/shell bytes are verified by independent inverse, exact source projection, and old/new identity and inventory checks.
+- Preview is read-only. Explicit hash/identity/plan/destination-bound approval publishes only a new isolated pair and receipt using the existing exclusive safe publisher; no canonical writes, arbitrary HTML, remote capability or evaluator. Legacy projection ambiguities or source >500,000 UTF-16 units refuse. Existing active shell is inherited, never executed or sanitized. Four AI workflow guides explain same-line nonmonotone and equal-cut insertions across SIP, offline HTML and HLT; explicit local legacy indices remain current-rich rather than immutable source.
+
+### Large exact offline source note batches
+- The new local-only note planner resolves only the requested source rows and scalar columns, infers physical byte offsets by disjoint ordered slices, certifies monotone child projection intervals once per visited parent, then inspects only children touching each target. Repeated cuts in an exact literal text node reuse the verified identity/hash; entities, normalized line breaks and non-identical literal nodes retain the existing lexical decoder. The default/live SIP anchor resolver and its 500,000-unit cap remain unchanged. Offline exact sources now use the existing two-million-UTF-16-unit semantic bound (2 MiB source/8 MiB HTML byte caps, original input and output proof unchanged).
+- Compact and established boundary rules compared over every cut on fixed and randomized rich structures; source coordinates compared to the existing small-source oracle across 100 mixed-EOL/Unicode fixtures. A 35,000-line generated exact pair and 32 distributed/equal-cut notes pass the same full inverse/inventory checks, and a long exact literal node can handle repeated cuts without weakening the legacy work budget.
+- Private headless diagnostic constructed a synthetic exact rich companion from authorized SmSurface.cpp (1,626,281 bytes, 35,386 logical rows by newline split, 12 synthetic existing notes), then inserted 32 nonmonotone notes with independent byte/source/markup inverse proof. Separately supplied real HTML differs from the source metadata and raw projection; it is correctly refused, not falsely matched or repaired. Private source/HTML not in releases. This is a local headless planner test, not native browser timing.
+
+### Explicit legacy note-only offline mode
+- Exact raw source/editor projection remains default; `--legacy` explicitly allows the existing conservative normalized-origin planner only when the physical source bytes exactly match saved companion metadata, normalized projection and old rich inventory verify, and every requested source boundary has a unique safe origin. The bound 500,000-unit legacy route is separate from the compact exact route. Hidden/ambiguous whitespace, stale metadata or a visible transport BOM refuse; no raw layout changes, and output source is byte-identical. Approval binds the route; receipt reports exactEditorProjection=false and rawEditorProjectionUnchanged=true rather than pretending legacy text is exact.
+- Real shipped k-d tree walkthrough with pre-existing normalized layout: four nonmonotone/same-cut notes, all 483 existing inventory records preserved and exact original companion recovered by removing only the new buttons; actual CLI no-write preview, explicit approval, new-only publication and ambiguous first-position refusal tested.
+
+### Typed mixed offline HTML note and static diagram batches
+- Separate `spectral-html-annotation-batch-export.cjs` with closed `spectral-html-annotation-batch-v1` data-only plan (notes and canonical static SVG, explicit unique IDs, original source index/affinity, literal note bodies or SVG and required alt). The note-only command remains note-only. The existing static SVG validator forbids scripts/events, external resources, foreignObject, general CSS/HTML and unsupported geometry; exact compact and explicitly unique legacy modes share the existing source-neutral codecs. Aggregate markup bounded. Mixed approval/receipt formats distinct; exact original source+plan+companion identity, new-only safe publication, untouched original records/HTML shell and full inverse remain mandatory.
+- Eight registered actual-code cases: mixed nonmonotone/equal cuts with prior SVG and native note, strict schema and old command refusal, unsafe static SVG rejection, real legacy k-d tree mixed placement and inverse, actual isolated CLI and stale/mid-publication rollback, both documented JSON examples executed end-to-end, large exact 32 mixed inserts. Direct HTML guide contains a worked mixed manifest and invocation; the live SIP guide points to it as local-only, not a listener capability.
+
+### Typed offline multimedia annotation batches and review integration
+- The separate mixed annotation CLI now supports the existing closed styled-text compiler and independently validated inline static PNG / canonical PCM16 WAV, in addition to notes and static SVG. Explicit typed style and literal Base64 asset+SHA with nonempty alt; no staged tokens, paths, arbitrary markup, external resources, autoplay/loop or remote grants. Exact and uniquely mapped legacy routes share the validated codecs; canonical media markup proof, source unchanged/full inverse and original inventory checks retained. PNG decoded-pixel validation/re-encoding plus bounded aggregate pixel count and PCM exact samples/format/duration limits are checked. Receipt exposes kind, original and canonical asset digests/dimensions/PCM metadata and literal styled explanation evidence.
+- Six new focused multimedia cases verify same-line mixed order, literal styled text, negative malformed and unsafe media/style cases, PNG ancillary-stripped canonical identity and aggregate pixel overload, actual old k-d tree mixed media, actual shipped multimedia guide example executed end-to-end, and actual approved CLI plus saved-pair visual diff: no source hunks, prior rich note unchanged, note popup data, static SVG/styled SVG, raster thumbnail and bounded PCM waveform available. Four AI guides synchronized with literal example assets and client preparation.
+- Optional real-browser smoke now explicitly checks the three-character double-click threshold in both web editors and standalone repeated large exact spans reuse identity, rather than only calling the underlying search helper. Native browser execution remains blocked on this Linux cloud by the missing underlying Chromium executable; Windows/Edge must still be retested physically.
+
+### AI/human multimedia authoring-to-merge showcase and exact interior line rebase
+- A narrow fallback to the existing reversible literal source rebase now handles a uniquely identified complete visible literal line block inserted/deleted at an interior root row cut immediately after a plain BR and before literal text. Requires exact EOL-normalized raw source, unique physical source insertion/deletion, identical before/after-rich cut, exact literal LF bytes/inventory, independent reverse restoring the original HTML. No leading/trailing document boundary, wrapper/style inheritance, structural BR deletion, hidden whitespace, ambiguous repeated lines, rich anchors or active delimiter crossing. Existing legacy/default rebase behavior unchanged.
+- Real end-to-end synthetic showcase exercises actual offline typed authoring and human literal source insertion/new note, then combined three-way preview and separate approved export. Human source exact, original and human notes plus AI note/static SVG/styled SVG/PNG/PCM WAV payloads unchanged, origin side/identity proofs retained. New bundled `spectral_diff_demo_ai_human` base/left/right exact conventional pairs, deterministic generator/check, README, **AI walkthrough and human code edit** option in existing Spectral showcase menu and fixed isolated Windows launcher `launch_spectral_vscode_ai_human.bat`. Fixed bundled folder and trust gates preserved. Six focused actual-code cases added (five source+combined/CLI and one showcase host model), all existing refusal/whole-line rebase and showcase tests retained; native Windows UI still separate.
+
+- Adversarial raw mixed-CR/LF uniqueness audit (10,000 synthetic line blocks) identified an alternate-cut case where one candidate's content was ineligible. The line fallback now determines uniqueness across all explanatory physical row cuts before filtering allowed literals, and refuses CRLF coalescence/splits. Explicit regression reproduces the ambiguity without guessing. The initial pre-hardening candidate was superseded before certification.
+
+### Native HLTdiff AI/human walkthrough showcase (1 January 2027)
+- Independent native counterpart to the VS Code showcase in `development_tools/JMWrap/hltdiff_demo_ai_human`. Synthetic JavaScript input guard edited by the human; source unchanged on the AI branch, with a pre-existing note and true typed offline batch note/PNG/note additions. Readable 460×140 PNG shows the tax/gross/rounding flow. No SVG or executable hooks, no source or rich input overwritten.
+- New Windows and shell launchers set the base/left/right HLT inputs and a distinct output path. Expected review: actual left/human source with exact original, human and both AI notes plus one PNG. Native output carries those five items once. Explicit native-editor rich Save can create the suffixless source in a fresh mirror.
+- The actual headless HLTdiff semantic test now verifies the seven deterministic fixture files through the shipped offline batch CLI, actual normal diff projections against the ancestor, actual ancestor default choices (L then R), actual guarded HLT merge publication, exact output source/atoms, native-model restore and four note callbacks. 202 assertions passed locally. Native layout and Windows launcher still need physical verification.
+
+### Portable exact-pair read-back verification
+- In standalone `spectralMultiCursor.html`, **Source file → Verify downloaded pair (ZIP)** now reads a previously produced deterministic two-member stored ZIP locally. It independently validates bounded names, CRC, lengths, exact source UTF-8, byte-identical writer framing/metadata/central directory and no trailing records; no general archive extraction, paths, decompression, network or writes.
+- Pure inverse returns source bytes and unframed rich fragment only after a full deterministic rebuild byte comparison. It explicitly does not claim a DOM projection proof. The browser then independently projects a detached inert template (no live document adoption, styling, event handlers or resource activation), and compares exact logical source against the original UTF-8 bytes. This is read-only verification, not approval to load active HTML. Current rich draft, source binding, history, filename and all original files remain unchanged.
+- Four new registered cases include leading BOM/mixed EOL/no final newline, name/framing/style preservation, every single-byte mutation of a real archive, repaired-CRC stale metadata, valid canonical archive with wrong source projection, busy read guard and live draft identity checks; 35,386 synthetic source rows + 15 rich notes verified by actual reader and existing semantic projection. Optional real browser smoke uses actual downloaded pair, wrong projection and inert authored-handler test; physical Edge/VS Code remains separate.
+
+### Portable verified-pair opening: closed source + native notes
+
+- Standalone **Source file → Open verified pair (ZIP)** is distinct from read-only **Verify downloaded pair (ZIP)**. It accepts the exact writer-owned ZIP and verifies independent detached source projection, default editor wrapper, only the identical local base CSS (or no archived CSS), and closed top-level literal source, plain BR and native note carriers. The note payload is canonical bounded Base64 UTF-8, optional generated unique ID, fixed native note semantics; foreign namespaces, arbitrary handlers, style overrides, images/links/SVG/audio, unsupported rich layouts and outer interface ID collisions refuse the entire opening, never discard material. The original handler spelling is not copied: reconstructed notes receive the trusted local callback as a function.
+- Explicit confirmation, actual editor mutation history and identity/appearance/binding guards before adoption. Reconstruct fresh typed detached nodes and compare exact source and ordered note material/positions before and after actual live placement. Retain original live node identities for rollback, restore binding, source name, style/CSS, cursor/history/recovery and selection on failure. Prior rich/source recovery retains original exact bytes, verified edited source when possible and previous rich/CSS draft. No file on disk is changed.
+- Seven added registered cases from the prior certified read-back: closed descriptor/appearance/hostile data and 35,386-row/15-note independent positions; actual picker adoption, exact reexport and note callback; unsupported material, collision, stale epoch and cancel; late failure rollback including source binding/style/history/selection. Optional real browser check extended native adopted note and original rich draft recovery. Native GUI verification remains separate.
+
+### Portable closed AI note and static diagram pair opening
+- Extended the guarded standalone opener to canonical typed static SVG (including the fixed styled-explanation compiler's SVG output) only. The exact shared SVG parser now exposes the validated canonical tree, while existing recognition semantics are unchanged. Reconstruct via existing safe SVG namespace constructor, independently compare exact serialization and ordered annotation ID/position before and after placement, reject external resources/events/unknown SVG/CSS instead of activating or losing them. Shared bounds include 16 diagrams and 1 MiB aggregate canonical SVG markup; cross-note/diagram ID collisions and UI collisions refuse. Broader user-authored SVG, PNG/audio, custom style and arbitrary markup are not yet authorized by the narrow opener.
+- Extended closed native notes to canonical typed note IDs with explicit button type, and retain literal whole-source and anchor-context declarations using the same factored grammar as host evidence inspection. These declarations remain advisory, not authenticated or refreshed. Exact payload/IDs/context/position, note handler and previous-draft recovery verified by actual headless portable controller.
+- Actual offline typed batch engine generates an AI note and static diagram plus a styled explanation SVG into a portable default source companion with an existing human contextual note. Actual reconstructed pair opens and reexports the same rich fragment with source exact, both context strings and all material identities retained. Additional adversarial tests for active and noncanonical SVG, typed-note context syntax, cross-type identity collisions and aggregate limits. Optional real browser smoke extends canonical diagrams, typed context and active SVG refusal; native Windows/Edge remains separate.
+
+### Portable conventional two-file verified opening
+- **Source file → Open source + HTML companion (2 files)** accepts two conventional names in either selection order, requires exact bounded UTF-8 source and canonical portable writer-owned companion envelope/metadata derived independently from raw source. Refuses stale mismatched source, incorrect names, arbitrary shells and malformed bytes. No ZIP repack required. Uses the same detached projection, closed notes/static SVG typed reconstruction, epoch guards, explicit confirmation, previous recovery and exact rollback as the verified ZIP opener. Direct document evidence does not claim ZIP integrity; archive input still independently verifies every ZIP byte.
+- Actual typed offline AI note + canonical diagram + styled explanation with a prior contextual note is opened directly from the original source and emitted HTML companion, then reexported with exact source bytes and same fragment. Tests cover exact BOM/CRLF/name, stale raw source and extra shell, wrong chooser names, reversed picker order and old binding intact on refusal. Optional native browser direct file smoke extended. AI HTML skill guide updated.
+
+### Portable closed canonical PNG and PCM audio opening
+- Extended the exact conventional/ZIP pair opener to the fixed typed static raster and PCM audio carriers. Shared data-only inverse requires exact canonical markup/IDs/payload and no other attributes (no external sources, handlers, extra child media, autoplay or loop). PNG structural proof checks signature, one IHDR/IDAT/IEND, CRC, bounded RGB/RGBA dimensions and canonical Base64. In standalone, **before constructing any live image**, a separate bounded native deflate stream fed in small chunks verifies exact decoded stride × height and allowed scanline filters; overlong output, invalid filter, truncation, trailing compressed junk, missing API and malformed PNG all refuse. Image plans require this independent proof before construction. Caps: eight images, aggregate 3M pixels/2 MiB raster; eight PCM clips, 60 seconds/2 MiB total audio. PCM inverse independently proves fixed RIFF 16-bit header/alignment/length/rate/channel/sample count and manual-only controls. Cross-kind duplicate/external ID collisions and exact ordered material source proofs retained.
+- Actual offline mixed AI annotation batch (native human contextual note, AI note, static SVG, styled SVG, canonical PNG and synthetic PCM format-test clip) opens both verified ZIP and direct conventional source+HTML, and reexports exact raw source and entire canonical rich fragment. Headless controller refuses invalid PNG decoded filter before replacement confirmation; media verification awaits stale-generation guard so even edits undone to identical bytes cannot authorize replacement. Native optional smoke uses actual 1×1 PNG decode and manual PCM controls/paused state + reexport. Native browser/Windows still not verified.
+
+### Portable closed inline highlighting and passive references
+- Portable guarded ZIP/conventional opener now also reconstructs bounded ordinary nested source formatting: span (known highlight1–7 classes), bold/italic/underline/basic semantic inline tags and normal DIV/P source blocks with independently verified newline projection. Bounded exact inline declarations cover literal foreground/background colors, common local font lists and bounded absolute font sizes/weights, decoration and white-space/vertical-align presentation; no stylesheet imports, remote URLs, arbitrary variables, positioning, hidden content, active attributes or unsafe relative font-size stacking. Strict optional root style is verified from canonical default wrapper and applied only after confirmation; existing trusted local base CSS remains unchanged. Note presentation also preserves the same closed style grammar. Exact ordered open/close style structure, literal attributes, source and all annotation IDs/positions checked pre/live/post-reset.
+- Canonical typed passive HTTPS/editor-ID references are recreated by the existing closed constructor: no author handlers, href navigation or remote fetch. Ordinary safe inline target IDs and note/diagram/media/link IDs share one collision namespace, including outside the editor. Whole unsupported layout/style/refusal and recovery/rollback safeguards unchanged.
+- Actual direct conventional file opening of nested highlighted source, root style, styled note and canonical local passive reference to a source span; source bytes incl CRLF and entire fragment/appearance exact on reexport. Injected CSS URL/hidden/position/unsafe relative size/duplicate declarations, invalid classes, deep nesting, active link, duplicate source IDs and outer collision refuse. Optional native real DOM formatting and reference inspection smoke extended. Native GUI unverified.
+
+### Portable exact material comparison for large highlighted source
+- The guarded pair opening's detached/live ordered material verification now compares closed verified plans field by field, rather than serializing source text and several MiB of rich markup to paired JSON strings repeatedly. Exact source, text/BR, open/close tag and literal attrs, note ID/payload/context/style (excluding only fixed native callback spelling), and SVG/PNG/PCM/passive-reference markup/IDs and positions still compare. No material hash shortcut or weakened identity check. Generic native highlight class also supported, matching the actual editor's existing highlighting operation.
+- Private authorized SmSurface.cpp raw-source diagnostic (1,626,281 bytes, 35,386 logical rows) with independently constructed synthetic exact 579 highlight spans / 67,057 material atoms: interleaved 15-iteration Node headless median exact comparison 29.56 ms → 1.05 ms (~28×), avoids 4,485,454 temporary UTF-16 serialization units per comparison. This is comparison-only, not browser UI timing. Actual supplied private HTML lexical scan found 35,385 BR,629 RGB-background spans and four generic highlight classes. The separately supplied HTML metadata and plain file differ by four transport bytes, so no automatic source binding or silent repair was attempted. Private fixture not in release.
+
+### 2027-01-01: portable native-pair interoperability and dense search safety
+The independently selected source + ordinary native VS Code HTML companion
+can now open via the portable verified-pair command. The original/current
+native shell is checked in full (apart from validated filename fields and
+shell EOL transport) with local Web Crypto; exact native metadata, detached
+parser round-trip, closed rich-material proof and guarded adoption are
+required. No archived scripts, stylesheet or URI is activated; stale pairs
+are refused. Verified 1,360 web cases and 102 Linux core groups, optional
+native Windows/Edge/Tk verification pending.
+
+Both browser editors now cap a persistent highlight operation at 16,000
+actual text pieces across source, formatted boundaries and visible SVG
+labels. Dense searches with the result listing enabled offer a temporary
+preview of up to 200 complete single-node matches, scoped to the precise
+current editor revision, without persistent colouring. With results off
+they refuse visibly before changing material. Ordinary short explicit
+regexes remain supported and normal-sized searches retain persistent
+formatting. Arbitrary regex runtime is a separate concern. See Windows
+smoke steps; native desktop responsiveness is not inferred from headless
+tests.
+
+### 2027-01-01: native Tk dense search parity
+Native search boxes now plan actual Tk search/count spans and context/selection
+constraints before configuring/removing rich tags or creating ordinary results.
+More than 16,000 native result ranges opens a separate bounded temporary list
+of up to 200 exact original matches; the previous persistent styles, history,
+result document and source are not changed. Selecting a temporary row requires
+the original exact source/embedded-location/widget/generation proof; no batch
+note or colour actions are present. Native double-click likewise preflights the
+whole bounded plan before configuring the tag and keeps bounded application
+batches for ordinary matches. Failed preflight never applies partial colour.
+Native GUI testing remains separate from the headless Text count models.
+
+### 2027-01-01: HLTdiff bounded inline detail and alignment padding
+Ordinary inline recursive and byte comparison retain their exact algorithms.
+Oversized lines or aggregate fine-work budgets switch to a labelled
+conservative changed middle between proven equal edges, not an inferred
+merge decision. Identical long lines skip the recursive search. Byte mode
+also fixes the previously missed unmatched tail when a shorter prefix
+compared equal. Visual alignment inserts are now batched in at most 512
+rows per widget call; exact tagged-row count and raw source/merge exclusion
+are unchanged. In synthetic Tcl algorithm tests 1,000 ordinary comparisons
+matched the prior implementation, and a 4,001-character single-middle-edit
+line retained identical spans (127.446 ms old / 0.044 ms bounded median,
+algorithm only). Actual native Windows rendering is still to be checked.
+
+### 2027-01-01: complete paged temporary literal navigation
+For dense literal alphanumeric/underscore search-box terms in both browser
+editors, a shared bounded compact index consumes the editors' existing exact
+search streams (including independent visible diagram labels). Node data is
+stored once per matching part with compact ordered offsets; only 200 visible
+rows/snippets and the one explicitly selected native Range are produced.
+Page/First/Last navigation and selection require the original editor epoch
+and result session. Multi-node matches are not silently advertised as
+whole one-node hits; the omission count is visible. Bounded or unsupported
+indices retain an explicitly partial or first-200 preview. The persistent
+colour cap and normal regex behavior are unchanged. No source or rich
+material is written and no user query is sent outside the editor.
+
+### 2027-01-01: native Tk temporary literal paging parity
+Native unrestricted ASCII literal dense searches with empty contexts now
+retain up to 100,000 exact native Tk Text search/count coordinates, rather
+than stopping at the first 200. The separate temporary list renders only
+200 snippets per page with First/Previous/Next/Last navigation. It rechecks
+the exact current source, glyph layout, document generation and widget
+identity before both page publication and row selection; stale or failed
+pages revoke navigation proof. Regexp-metacharacter, restricted selection
+and contextual dense searches retain the explicitly limited first 200.
+No source, persistent tags, normal search history or batch note action is
+changed. Physical Tk paint timing remains separate from the headless model.
+
+### 2027-01-01: portable rich-first opening
+The standalone browser editor can open a known canonical Spectral source.html
+without a separate source file. It explicitly labels HTML-declared source rather
+than claiming independent file verification. Exact metadata, detached source
+projection, canonical closed rich material and appearance are checked before
+adoption. An independent source/companion mismatch remains a refusal, not an
+implicit fallback to metadata. Preserve the prior draft and source provenance;
+downloads create a new exact source or pair, and changed source requires review.
+The 14:09 cloud certificate covered 1,371 web cases and 103 Linux core groups.
+
+### 2027-01-01: cancellable explicit regex searches
+The seven explicit search boxes in both web editors now route arbitrary regex
+patterns to a short-lived local Blob worker. A newer search cancels the old
+worker; a two-second host timer terminates it, including catastrophic
+backtracking. The worker receives bounded literal text streams and returns
+nonempty UTF-16 offset pairs, never executable commands or DOM references.
+Before adopting results, the editor rechecks current generation, epoch,
+document, input options, and exact ordered stream/node/offset identity. Zero
+width matches are skipped by native matchAll advancement. The host never
+reruns that arbitrary regex after worker completion. All work remains local.
+Simple ASCII identifiers and double-click word highlighting retain their
+existing synchronous bounded literal paths and dense paged results. A worker
+timeout, unavailable worker, invalid pattern, oversized snapshot or scan limit
+does not colour anything or replace prior results. This change is specifically
+for Enter in explicit search boxes; other regex entry points, including
+substitution, multi-regex commands, note search, and native Tcl/Tk regex,
+are not yet covered by this worker. Native Edge and VS Code webview smoke
+tests remain necessary.
+
+### 2027-01-01: cancellable interactive Highlight and Multi-Regex popups
+Both web editors now route the interactive single Highlight and Multi-Regex
+popups through the same bounded worker used by search boxes. Command flags
+are passed directly rather than temporarily toggling the case checkbox.
+The portable interactive popup now honours advertised explicit flags, retaining
+its historical global and multiline defaults. A shared parser accepts earlier
+colour prefix/suffix and /pattern/flags notation. Batches are limited to 32
+patterns and 16 KiB input, with a ten-second scheduling budget (an already
+running query can finish or time out). Each completed query is applied in
+order; before starting another, the operation checks its own exact post-adoption
+epoch, document and options. It yields between patterns so user edits or a
+new search cancel obsolete work. A timeout or stale action stops the batch,
+with completed and refused counts, preserving already applied colour; a
+malformed or too-dense pattern is separately reported. Deep or oversized
+worker snapshots refuse before evaluation. Portable counts describe native
+highlight results, which can split one match across source text nodes.
+Local programmatic legacy hl() and runMultiRegexHighlight() retain synchronous
+compatibility; the interactive popups use the safe route. Substitution, note
+search, native Tk regex, and other script commands are not yet isolated.
+
+### 2027-01-01: locate an exact selected source conflict in the merged layout
+The verified VS Code rich merge layout can now navigate a current source
+choice directly into the ancestor/merged output row, rather than only
+showing its conflicting branch marker. The host independently recomputes
+all source conflict groups and choices against the six original file
+snapshots, replays all accepted edits including independent changes, and
+requires byte-exact equality with the verified combined source. An output
+button is present only when one local selected edit has precisely the
+same raw before/after ranges and hashes as one displayed global hunk, and
+both rendered source cues are placed. Earlier independent shifts,
+insertions, deletions and Unicode scalar offsets are accounted for; repeated
+text, coalesced or multi-hunk changes and ambiguous boundaries cannot
+fabricate a location. An exact retained ancestor source choice can state
+that no changed output marker exists. This is display navigation only,
+never a merge choice, write, export or new authority. Existing anonymous
+note-slot location proof is unchanged. Stable-ID rich selected output
+location is separate subsequent work.
+
+### 2027-01-01: exact ordinary code rebasing beside escaped HTML entities
+Combined review previously refused an otherwise ordinary C++ identifier edit
+if the same serialized visible text node contained an unrelated escaped
+operator. The new fallback independently verifies the entire decoded node,
+then maps ordinary literal runs separated by unchanged entities, CR/LF,
+invisible characters and scalar barriers. It is used only for non-newline
+source hunks when the original whole-node map cannot locate the edit.
+Insertions must lie strictly inside a run; replacements must be wholly
+literal, and the actual source ranges must have exact contiguous origins.
+Both the forward and reverse transformations must preserve rich inventory,
+exact source authority and the original serialized companion. The default
+map and LF-splice rules remain unchanged. Unsupported entities, ambiguous
+cuts and over-budget maps refuse. No general HTML rewriting or source
+normalization is authorized. Private synthetic comparisons of the supplied
+large C++ source now combine successfully with both escaped per-line BR and
+one long literal text-node layouts; visual navigation is available for the
+verified per-line stop, but not claimed for the latter large-node layout.
+
+### 2027-01-01: exact selected rich annotation navigation in merged layout
+After resolving an ordinary competing stable-ID annotation, the visual merge
+review can now locate the exact selected annotation in the ancestor/merged
+row. A bounded, body-free navigation receipt is constructed from the complete
+mechanical annotation provenance (not its truncated display). It binds the
+selected explicit origin, all three original alternative hashes and ordinals,
+actual output ordinal, choice manifest and whole output evidence. The original
+provenance digest, source bytes, companion and export approval semantics are
+unchanged. The host verifies the original snapshots, rebasing/context and
+current choice evidence and requires unique typed visual records and a unique
+paired stop. An independent inserted annotation can shift the output ordinal
+without confusing it with the selected original ordinal. A retained ancestor
+without a changed marker is stated only with complete unambiguous visual
+evidence; if its anchor shifted, its exact changed stop can be located.
+Ordinary anonymous, absent/deleted, ordered, mixed or ambiguous selections do
+not gain this stable-ID location grant. Navigation only; no file is saved.
+
+### 2027-01-01: exact interior visual markers in legacy trimmed HTML
+A large saved plain literal editor fragment can lose surrounding whitespace
+under the existing legacy unframed extraction (for example one terminal LF
+from a CRLF source). Previously the exact read-only visual locator required
+the entire physical source after EOL normalization, while the older
+insertion-oriented fallback had a much smaller coordinate budget. This
+prevented visual source cues and linked scroll hints even when a combined
+preview had already verified exact source. The new read-only path requires
+the independently verified raw and typed text ranges to match the exact
+complete source interior after EOL normalization and surrounding-whitespace
+trim only. Raw offsets account for physical CRLF and the exact retained
+prefix; cuts touching hidden leading/trailing material, split scalars or
+CRLF, hidden nodes and internal normalized losses remain unplaceable.
+Existing exact raw mode is unchanged, and the SIP insertion limit and
+source authority are not widened. A source hunk in the user's large C++
+synthetic unframed literal companion now locates in both branch and merged
+views with exact scroll hints, without rewriting the companion.
+
+### 2027-01-01: cancellable interactive source-only regex cursors
+Both web editors now route Find/Replace's **Place cursors only** mode to
+the shared closed local worker, including zero-width patterns. Retains the
+established scalar-aware cursor advancement and same literal/regex/case
+semantics; source bound 2 MiB, pattern 4,096 units and 2,000 match positions,
+with a two-second timeout that destroys the worker. Search/highlight limits
+are unchanged. The result is validated, and exact current source text,
+ordinary text-node identities/ranges/full contents, eligibility, document
+epoch, generation, previous cursor positions and dialog options are checked
+again before placement. New searches, edits, input changes and closing the
+dialog cannot adopt delayed old results. Existing cursors remain on invalid,
+timeout, unavailable, stale or failed placement. No protected SVG, note,
+link or other rich control is an editable cursor target; source projection
+is independently checked after placement. Success alone closes the current
+dialog. The existing synchronous local script helper stays compatible;
+arbitrary user pattern execution in this interactive cursor route is no
+longer on the UI thread. Interactive replacement/substitution is separate
+and not claimed to be migrated in this pass.
+
+### 2027-01-01: guarded interactive Replace All in both web editors
+The ordinary Find/Replace dialog now prepares replacements in the fixed
+local worker rather than using the old text-node sweep (which could reach
+diagram labels and native rich controls). Only complete, independently
+verified editable source text-node spans are target streams; protected
+rich atoms, hyperlinks, noneditable nodes, and partially projected spans
+are not eligible. Retains per-text-node replacement semantics, literal
+or regex and case options, and standard JS replacement references.
+Worker input is bounded to 2 MiB source, 100,000 streams, 4,096 pattern
+and replacement units, 16,000 matches, 4 MiB cumulative expansion, and
+the existing two-second deadline. Invalid boundaries/Unicode, excess
+expansion or stale/cancelled requests refuse before mutation.
+The host verifies exact current source, text-node identity/ranges/values,
+eligible spans, full HTML, dialog and generation. It independently replays
+the returned bounded edits, proves the complete detached source and rich
+HTML and inert round-trip, then edits only the intended live text nodes.
+Exact before/after verification and rollback are required. One undo
+snapshot is recorded only on success; unchanged/no-hit requests do not
+dirty or save the document. The prior local scripting helpers and the
+separate Substitute popup remain unchanged; their migration is future
+work, not included in the interactive Find/Replace guarantee.
+
+### 2027-01-01: guarded interactive line-range Substitute
+Both web editors now use the guarded source-only replacement transaction
+for the actual Substitute popup. The range is inclusive 1-based structural
+source rows, with exact raw CR/LF separators and no leading/trailing trim.
+A blank first line means all source; a blank last line means the first
+selected row; invalid or reversed row numbers are refused. Per eligible
+source node, only the intersecting literal slice is sent to the worker and
+only that slice may change. Protected rich/control/link material and
+partially projected nodes remain excluded. Preserves Substitute's existing
+numeric-capture grammar ($$, $&, $0..$99, missing capture empty) and
+documented flags (g supplied; s is its legacy case-sensitive notation),
+not the separate standard JS Find/Replace string grammar. The fixed worker
+shares time/match/input/expansion/Unicode bounds with Replace All. Exact
+source replay, detached proof, current document and popup ownership,
+live proof/rollback and one undo are inherited. A newer popup or search,
+file switch or editor change retires a pending result. Legacy synchronous
+local scripting sub/fsub helpers are unchanged.

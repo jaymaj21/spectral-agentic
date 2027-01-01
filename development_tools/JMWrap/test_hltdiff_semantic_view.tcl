@@ -985,4 +985,105 @@ try {
     check {$::fixture::popup eq $prior} {stale embedded callback cannot show another payload}
     check {[hlt:segment_hlt .review 1.0 end-1c] eq $before && [getBytes $filepath] eq $noteBytes} {all unexpected popup outcomes leave original source evidence intact}
 } finally {file delete -force $popupDir}
+
+# The shipped native HLT AI/human showcase: real offline CLI generation,
+# actual diff projections/ancestor choices/guarded merge builder and output.
+# The only UI substituted here is the physical widget refresh.
+foreach n {hlt:validateArgv hlt:ownedCapture hlt:readCapture hlt:releaseCapture hlt:run-command-argv hlt:diffArgv hlt:diffLineCount hlt:normalDiffHeaders hlt:runNormalDiff hlt:recordAncestorHeaders extract merge-add-marks} {loadActual $n}
+set demo [file join [file dirname $app] hltdiff_demo_ai_human]
+set demoTmp [file normalize [file join [pwd] "hlt-ai-human-demo-[pid]-[clock clicks]"]]
+file mkdir $demoTmp
+try {
+    check {[string match {*Verified seven deterministic native AI/human fixture files.*} [exec [info nameofexecutable] [file join $demo build-demo.tcl] --check]]} {actual offline batch generator reproduces shipped fixture}
+    unset -nocomplain w(LeftText) w(RightText) w(mergeRenderedText)
+    set w(mergeText) .mergeRaw
+    set snapshots {}
+    set projections {}
+    set records {}
+    foreach role {base left right} {
+        foreach f {lesson.js lesson.js.hlt} {
+            set p [file join $demo $role $f]
+            set bytes [getBytes $p]
+            dict set snapshots $p $bytes
+            writeBytes [file join $demoTmp $role $f] $bytes
+        }
+        set input [file join $demoTmp $role lesson.js.hlt]
+        set stream [::spectral_tk_source_guard::logical [::spectral_tk_source_guard::decode [getBytes $input]]]
+        dict set records $role $stream
+        set src ""
+        foreach {key value} $stream {if {$key eq "T"} {append src $value}}
+        check {[encoding convertto utf-8 $src] eq [getBytes [file join $demoTmp $role lesson.js]]} {each shipped HLT projects exactly to its actual plain source file}
+        set projection [file join $demoTmp $role projection.txt]
+        writeBytes $projection [encoding convertto utf-8 [hlt:to_review_projection $stream $input]]
+        dict set projections $role $projection
+    }
+    check {[getBytes [file join $demoTmp base lesson.js]] eq [getBytes [file join $demoTmp right lesson.js]] && [getBytes [file join $demoTmp base lesson.js]] ne [getBytes [file join $demoTmp left lesson.js]]} {AI branch source unchanged, human branch intentionally changed}
+    set finfo(pth,1) [file join $demoTmp left lesson.js.hlt]
+    set finfo(pth,2) [file join $demoTmp right lesson.js.hlt]
+    set finfo(tmp,1) 0;set finfo(tmp,2) 0
+    set g(ancfileset) 1;set g(ancfile) [file join $demoTmp base lesson.js.hlt]
+    set g(mergefileset) 0;set g(mergefile) [file join $demoTmp merged.js.hlt]
+    unset -nocomplain g(mergeRenderedRaw) g(mergeRenderedMode) g(mergeRenderedSnapshot) g(mergeRawAutomatic)
+    array unset g diff3l*;array unset g diff3r*
+    set opts(tmpdir) $demoTmp;set opts(diffcmd) [list diff];set opts(ignoreblanks) 0
+    # On platforms where the optional command is not installed retain the
+    # static fixture headers; native HLTdiff itself also needs normal diff.
+    set headers {2c2 4,6c4,6};set leftHeaders {2c2};set rightHeaders {4,6c4,6}
+    if {[auto_execok diff] ne ""} {
+        check {[hlt:runNormalDiff [dict get $projections left] [dict get $projections right]] eq [list 1 $headers]} {actual semantic diff has two non-overlapping hunks}
+        check {[hlt:runNormalDiff [dict get $projections left] [dict get $projections base]] eq [list 1 $leftHeaders]} {actual human/ancestor diff}
+        check {[hlt:runNormalDiff [dict get $projections right] [dict get $projections base]] eq [list 1 $rightHeaders]} {actual AI/ancestor diff}
+    } else {puts {Native showcase actual normal diff skipped: local diff executable unavailable.}}
+    hlt:recordAncestorHeaders l $leftHeaders
+    hlt:recordAncestorHeaders r $rightHeaders
+    set g(count) 2
+    foreach i {1 2} h $headers {set g(pdiff,$i) [extract $h];set g(merge$i) 1}
+    rename merge-refresh-hlt-text nativeShowcaseRealRefresh
+    proc merge-refresh-hlt-text {} {return 1}
+    try {merge-add-marks} finally {rename merge-refresh-hlt-text {};rename nativeShowcaseRealRefresh merge-refresh-hlt-text}
+    check {$g(merge1)==1 && $g(merge2)==2} {actual ancestor choices keep the human change and AI walkthrough}
+    hlt:beginReview;hlt:sealReview;hlt:bindMergeTarget $g(mergefile)
+    set merged [merge-build-hlt-stream]
+    set source "";set atoms {}
+    foreach {key value} $merged {
+        if {$key eq "T"} {append source $value}
+        if {$key in {EN EI}} {lappend atoms $key $value}
+    }
+    check {[encoding convertto utf-8 $source] eq [getBytes [file join $demoTmp left lesson.js]]} {actual reviewed merged HLT exact human source}
+    set expectedAtoms {}
+    foreach {role keys} {left EN right {EN EI}} {
+        foreach {key value} [dict get $records $role] {
+            if {$key in $keys && [lsearch -exact $expectedAtoms $value]<0} {lappend expectedAtoms $key $value}
+        }
+    }
+    check {$atoms eq $expectedAtoms && [llength $atoms]==10} {original and human notes plus both AI notes and PNG retained once, in order}
+    check {[lindex [hlt:validate_span_structure $merged] 0] && [lindex [hlt:validate_style_consistency $merged] 0]} {merged material structurally valid}
+    # Verify the actual native material serialization and note callbacks
+    # in the existing headless Text/image/button model.
+    set ::fixture::cells {}
+    hlt:restore .review $merged loadingFromFile $g(mergefile)
+    set rendered [hlt:segment_hlt .review 1.0 end-1c]
+    set projected "";set renderedAtoms {};set keys {}
+    foreach {key value} $rendered {
+        if {$key eq "T"} {append projected $value}
+        if {$key in {EN EI}} {lappend renderedAtoms $key $value;lappend keys $key}
+    }
+    check {$projected eq $source && $renderedAtoms eq $atoms && $keys eq {EN EN EN EI EN}} {actual native modeled restore retains source, note order, and exact PNG carrier}
+    set popups {}
+    foreach cell $::fixture::cells {
+        if {[lindex $cell 0] eq "window"} {
+            set btn [lindex $cell 1]
+            $btn invoke
+            lappend popups [lindex $::fixture::popup 1]
+        }
+    }
+    check {[llength $popups]==4 && [string match {Human review:*} [lindex $popups 0]] && [string match {subtotal is*} [lindex $popups 1]] && [string match {The rate is*} [lindex $popups 2]] && [string match {Round the final*} [lindex $popups 3]]} {all four merged note popup callbacks read their own content}
+    set ::rawPane $merged
+    check {[hlt:commitMerge $merged] eq "saved" && [getBytes $g(mergefile)] eq [encoding convertto utf-8 $merged]} {actual guarded HLT merge publishes distinct exact output}
+    dict for {p before} $snapshots {
+        set rel [join [lrange [file split $p] end-1 end] /]
+        check {[getBytes $p] eq $before && [getBytes [file join $demoTmp $rel]] eq $before} {shipped and copied original source/rich inputs unchanged}
+    }
+} finally {file delete -force $demoTmp}
+
 puts "HLT diff review guard and semantic projection: $checks assertions."

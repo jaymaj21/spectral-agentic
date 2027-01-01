@@ -311,6 +311,11 @@
             'regex across a bold boundary');
         // Large native WebView smoke: persistent highlights and exact source,
         // no forced full DOM cleanup; all result pages remain navigable.
+        api.setEditorHtml('if alpha if');
+        const shortBefore=editor.innerHTML,shortNode=editor.firstChild;
+        getSelection().setBaseAndExtent(shortNode,0,shortNode,2);
+        editor.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));
+        check(editor.innerHTML===shortBefore,'short double-click does not mutate the rich document');
         api.setEditorHtml(Array(4200).fill('alpha beta').join('<br>'));
         const bulkBefore=api.getText();
         const firstBulk=editor.firstChild;
@@ -331,6 +336,28 @@
         check(pager.textContent.includes('201–400 of 4200'),'large result page navigation');
         document.querySelector('#searchResultsList .search-result-row').click();
         check(getSelection().toString()==='beta','large result lazy selection is exact');
+        document.querySelector('.search-results-header button').click();
+        // Dense short explicit search: no persistent material mutation and
+        // no more than 200 exact temporary navigation rows.
+        api.setEditorHtml('a '.repeat(16001));
+        const denseBefore=editor.innerHTML,denseNode=editor.firstChild;
+        api.hl('a',1);
+        const denseRows=document.querySelectorAll('#searchResultsList .search-result-row');
+        check(editor.innerHTML===denseBefore&&editor.firstChild===denseNode&&denseRows.length===200&&
+            document.querySelector('.search-results-header strong').textContent.includes('temporary preview'),
+            'dense explicit search previews without persistent colouring');
+        denseRows[0].click();check(getSelection().toString()==='a','dense preview selects exact native match');
+        const densePager=document.querySelector('#searchResultsList .search-result-pager');
+        [...densePager.querySelectorAll('button')].find(button=>button.textContent==='Last').click();
+        const finalDense=document.querySelectorAll('#searchResultsList .search-result-row');
+        check(finalDense.length===1&&document.querySelector('#searchResultsList .search-result-pager').textContent.includes('16001–16001 of 16001'),'dense literal index reaches final bounded page');
+        finalDense[0].click();
+        check(getSelection().toString()==='a'&&getSelection().anchorOffset===32000&&editor.innerHTML===denseBefore,'final temporary native selection exact and no colour');
+        const previousRange=getSelection().getRangeAt(0).cloneRange();
+        denseNode.data='b'+denseNode.data.slice(1);
+        denseRows[1].click();
+        check(getSelection().anchorNode===previousRange.startContainer&&getSelection().anchorOffset===previousRange.startOffset,
+            'stale dense preview refuses after code changes');
         document.querySelector('.search-results-header button').click();
         resultOption.checked=previousResults;
         api.setEditorHtml('<b><span class="highlight1">abcdef</span></b>');

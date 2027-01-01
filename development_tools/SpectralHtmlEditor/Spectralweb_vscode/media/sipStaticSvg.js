@@ -260,17 +260,20 @@ function validatePreparedTree(tree,id){
 // serialization can expand accepted entity spellings, hence the same
 // 2x output-bound as validatePreparedTree, not a larger input grammar.
 // Only the fixed root suffix is stripped, never arbitrary attributes.
-function recognizeCanonicalStaticSvg(markup,id){
+function parseCanonicalStaticSvg(markup,id){
     if(typeof markup!=='string'||markup.length>2*LIMITS.bytes||utf8Bytes(markup)>2*LIMITS.bytes||typeof id!=='string'||
-        !/^[A-Za-z][A-Za-z0-9_.:-]{0,127}$/.test(id)||/[\r\n]/.test(id))return false;
-    const end=markup.indexOf('>');if(end<0)return false;
+        !/^[A-Za-z][A-Za-z0-9_.:-]{0,127}$/.test(id)||/[\r\n]/.test(id))return null;
+    const end=markup.indexOf('>');if(end<0)return null;
     const root=markup.slice(0,end+1),m=/ id="([A-Za-z][A-Za-z0-9_.:-]{0,127})" role="img" aria-label="([^"<>]*)" contenteditable="false">$/.exec(root);
-    if(!m||m[1]!==id||m[2].length>16384)return false;
+    if(!m||m[1]!==id||m[2].length>16384)return null;
     try{
         const tree=parseStaticSvgWithin(root.slice(0,m.index)+'>'+markup.slice(end+1),2*LIMITS.bytes);
         tree.attrs.push(['id',id],['role','img'],['aria-label',decode(m[2])],['contenteditable','false']);
-        return validatePreparedTree(tree,id)===markup;
-    }catch{return false;}
+        return validatePreparedTree(tree,id)===markup?tree:null;
+    }catch{return null;}
+}
+function recognizeCanonicalStaticSvg(markup,id){
+    return parseCanonicalStaticSvg(markup,id)!==null;
 }
 function createStaticSvgNode(doc,tree,id){
     const markup=validatePreparedTree(tree,id);
@@ -288,6 +291,6 @@ function createStaticSvgNode(doc,tree,id){
     if(node.outerHTML!==markup)fail('Native SVG serialization cannot be verified.');
     return node;
 }
-return Object.freeze({parseStaticSvg,prepareStaticSvg,validatePreparedTree,recognizeCanonicalStaticSvg,createStaticSvgNode,LIMITS,NS});
+return Object.freeze({parseStaticSvg,prepareStaticSvg,validatePreparedTree,recognizeCanonicalStaticSvg,parseCanonicalStaticSvg,createStaticSvgNode,LIMITS,NS});
 })();
 if(typeof module==='object'&&module.exports)module.exports=SIPStaticSvg;

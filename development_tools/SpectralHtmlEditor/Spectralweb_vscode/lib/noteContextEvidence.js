@@ -4,7 +4,7 @@
 // identity, timestamp, proof of correctness or permission to save.
 const {createHash}=require('node:crypto');
 const {TextDecoder}=require('node:util');
-const ATTR='data-spectral-note-context',VERSION='sip-note-context-v1';
+const {NOTE_ATTR:ATTR,NOTE_VERSION:VERSION,parseNoteContext}=require('./noteDeclarationSyntax');
 const sha=s=>typeof s==='string'&&s.length===64&&/^[0-9a-f]{64}$/.test(s);
 const hash=s=>createHash('sha256').update(s,'utf8').digest('hex');
 const noteId=id=>typeof id==='string'&&/^[A-Za-z][A-Za-z0-9_.:-]{0,127}$/.test(id)&&!/[\r\n]/.test(id);
@@ -13,12 +13,6 @@ const binding=(sourceSha,id,text)=>hash(JSON.stringify([VERSION,sourceSha,id,tex
 function declareNoteContext(sourceSha,id,text){
     if(!sha(sourceSha)||!noteId(id)||!textValid(text))throw Error('Invalid note context declaration.');
     return VERSION+':'+sourceSha+':'+binding(sourceSha,id,text);
-}
-function parseNoteContext(value){
-    if(typeof value!=='string'||value.length!==VERSION.length+130)return null;
-    const [version,sourceTextSha256,bindingSha256]=value.split(':');
-    if(version!==VERSION||!sha(sourceTextSha256)||!sha(bindingSha256))return null;
-    return {format:VERSION,sourceTextSha256,bindingSha256};
 }
 function decodeNotePayload(encoded){
     if(typeof encoded!=='string'||!encoded.length||encoded.length>350000||encoded.length%4!==0||

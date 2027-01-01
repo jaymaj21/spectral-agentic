@@ -14760,6 +14760,202 @@ proc spectralNavigateSearch {dir pattern} {
     return 1;
 }
 
+# Native Tk search preflight: preserve the existing Text -count semantics,
+# left/right context rules and selection-start policy, but bound all result
+# rows before touching rich tags, Remove Previous, undo, history or windows.
+# A partial or failed scan is never presented as a completed search.
+proc spectralPlanHighlightSearch {pattern {limit 16000}} {
+    global use_regex case_sensitive sel_only;
+    set contexts [getLRContexts];
+    set restricted [expr {$sel_only || [hasSelection]}];
+    set multi [expr {$restricted && [hasMultiSelection]}];
+    # Extended passive navigation is deliberately limited to an ordinary
+    # unrestricted ASCII literal, with no potentially arbitrary context
+    # regex. The original exact/native regexp mode and case options apply.
+    set pageable [expr {!$restricted && [join $contexts ""] eq "" && [regexp {^[A-Za-z0-9_]{1,64}$} $pattern]}];
+    set dense 0;
+    set cur 1.0;
+    if {$restricted} {
+        set selection [.t tag ranges sel];
+        if {![llength $selection]} {error "No selected search range."}
+        set cur [lindex $selection 0];
+    }
+    set finalSel $cur;set gotSel 0;set lastCur "";set lastView "";
+    set rows {};set positions {};
+    set opts [list [expr {$use_regex ? "-regexp" : "-exact"}]];
+    if {!$case_sensitive} {lappend opts -nocase}
+    while 1 {
+        set cur [.t search {*}$opts -count length -- $pattern $cur end];
+        if {$cur eq "" || $cur eq $lastCur} {break}
+        set next [.t index "$cur + [expr {max(1,$length)}] char"];
+        set lastCur $cur;
+        if {$length <= 0 || ![satisfiesContext $cur $length $contexts]} {
+            if {[.t compare $next <= $cur]} {break}
+            set cur $next;continue;
+        }
+        # Nonempty count must advance. Refuse a malformed/clamped result
+        # rather than plan a nonprogressing or zero-width persistent tag.
+        if {[.t compare $next <= $cur]} {break}
+        set paint 1;
+        if {$restricted} {
+            set paint [expr {"sel" in [.t tag names $cur]}];
+            if {!$paint && $gotSel && !$multi} {
+                lappend positions $cur;set lastView $cur;break;
+            }
+            if {$paint} {set gotSel 1;set finalSel $cur}
+        }
+        if {!$dense && [llength $rows] >= $limit} {
+            if {!$pageable} {return [dict create limited 1 rows [lrange $rows 0 199] paged 0 complete 0]}
+            # Keep exact indices, not result text or native tag ranges.
+            # Once dense, ordinary highlight history is no longer needed.
+            set dense 1;set positions {};
+        }
+        if {$dense && [llength $rows]>=100000} {
+            return [dict create limited 1 rows $rows paged 1 complete 0];
+        }
+        lappend rows [list $cur $next $paint];
+        if {!$dense} {lappend positions $cur;set lastView $cur}
+        set cur $next;
+    }
+    if {$dense} {return [dict create limited 1 rows $rows paged 1 complete 1]}
+    return [dict create limited 0 rows $rows positions $positions restricted $restricted finalSel $finalSel lastView $lastView];
+}
+
+# A separate read-only list, not a result-producing formatting window:
+# no Insert-as-Notes, batch selection, persistent colours or rich edits.
+# Bind navigation to the same exact native text/embedded-index proof used
+# by ordinary search results. The original files never change.
+proc spectralForgetDensePreview {w destroyed} {
+    if {$w eq $destroyed} {unset -nocomplain ::spectral_dense_preview($w)}
+}
+proc spectralDensePreviewSelect {w row} {
+    if {![info exists ::spectral_dense_preview($w)] || ![string is integer -strict $row] || $row<0} {
+        addToStatus "Temporary search preview is no longer available.";return 0;
+    }
+    set record $::spectral_dense_preview($w);
+    set rows [dict get $record rows];
+    set ordinal [expr {[dict get $record page]*200+$row}];
+    if {$row>=200 || $ordinal >= [llength $rows] || [catch {spectralSearchResultSnapshot} now] || $now ne [dict get $record snapshot]} {
+        addToStatus "Temporary search preview belongs to a changed document. Rerun the search.";return 0;
+    }
+    lassign [lindex $rows $ordinal] start end;
+    if {[catch {
+        .t mark set insert $start;
+        .t tag remove sel 1.0 end;
+        .t tag add sel $start $end;
+        change_yview $start;
+    } message]} {
+        addToStatus "Temporary search navigation failed: $message";return 0;
+    }
+    addToStatus "Temporary match at $start; no persistent colour applied.";
+    return 1;
+}
+proc spectralDensePreviewActivate {w} {
+    set row [lindex [$w.rows curselection] 0];
+    if {$row ne ""} {spectralDensePreviewSelect $w $row}
+}
+# Render a bounded page of snippets only. The complete compact native
+# coordinate list stays in the owner record. A stale or failed page may
+# never pair its visible row number with a different set of coordinates.
+proc spectralDensePreviewRender {w page} {
+    if {![info exists ::spectral_dense_preview($w)]} {return 0}
+    set record $::spectral_dense_preview($w);
+    if {[catch {spectralSearchResultSnapshot} now] || $now ne [dict get $record snapshot]} {
+        catch {$w.rows delete 0 end};
+        catch {$w.info configure -text "Temporary search results changed. Rerun the search."};
+        unset -nocomplain ::spectral_dense_preview($w);
+        addToStatus "Temporary search preview belongs to a changed document. Rerun the search.";return 0;
+    }
+    set rows [dict get $record rows];set total [llength $rows];
+    set pages [expr {max(1,($total+199)/200)}];
+    set page [expr {min($pages-1,max(0,$page))}];
+    set startRow [expr {$page*200}];set endRow [expr {min($total,$startRow+200)}];
+    if {[catch {
+        $w.rows delete 0 end;
+        foreach item [lrange $rows $startRow [expr {$endRow-1}]] {
+            lassign $item start end;
+            set snippet [.t get $start "$start + 120 char"];
+            $w.rows insert end "$start: [string map [list "\n" " " "\r" " " "\t" " "] $snippet]";
+        }
+        if {[dict get $record paged]} {
+            set extent [expr {[dict get $record complete] ? "" : "first "}]
+            $w.info configure -text "[expr {$startRow+1}]-$endRow of ${extent}$total temporary matches. No persistent colour.";
+            if {$pages>1} {
+                foreach name {first prev} {$w.nav.$name configure -state [expr {$page==0?"disabled":"normal"}]}
+                foreach name {next last} {$w.nav.$name configure -state [expr {$page==$pages-1?"disabled":"normal"}]}
+            }
+        } else {
+            $w.info configure -text "First $total matches only; use Next/Previous search arrows or narrow the search.";
+        }
+        if {[spectralSearchResultSnapshot] ne [dict get $record snapshot]} {error "Editor changed during page setup."}
+        dict set ::spectral_dense_preview($w) page $page;
+    } message]} {
+        catch {$w.rows delete 0 end};
+        unset -nocomplain ::spectral_dense_preview($w);
+        addToStatus "Temporary search page not available. Rerun the search.";return 0;
+    }
+    return 1;
+}
+proc spectralDensePreviewPage {w direction} {
+    if {![info exists ::spectral_dense_preview($w)]} {return 0}
+    set record $::spectral_dense_preview($w);
+    if {![dict get $record paged]} {return 0}
+    set page [dict get $record page];
+    set pages [expr {max(1,([llength [dict get $record rows]]+199)/200)}];
+    switch -- $direction {
+        first {set page 0}
+        prev {incr page -1}
+        next {incr page}
+        last {set page [expr {$pages-1}]}
+        default {return 0}
+    }
+    return [spectralDensePreviewRender $w $page];
+}
+proc spectralShowDenseSearchPreview {pattern rows {paged 0} {complete 0}} {
+    global allResultWindows;
+    if {[catch {spectralSearchResultSnapshot} snapshot]} {
+        addToStatus "Dense search not coloured. Preview proof unavailable; use the current search arrows or narrow the pattern.";return 0;
+    }
+    if {$paged} {set rows [lrange $rows 0 99999]} else {set rows [lrange $rows 0 199]}
+    set total [llength $rows];set w "";
+    if {[catch {
+        set w [toplevel ".[randString]"];
+        wm title $w "Temporary search preview (no persistent colour)";
+        label $w.info -text "";
+        listbox $w.rows -width 88 -height 20 -exportselection 0 -yscrollcommand [list $w.scroll set];
+        scrollbar $w.scroll -orient vertical -command [list $w.rows yview];
+        button $w.jump -text "Select match" -command [list spectralDensePreviewActivate $w];
+        pack $w.info -side top -fill x;
+        if {$paged && $total>200} {
+            frame $w.nav;
+            foreach {name title} {first First prev Previous next Next last Last} {
+                button $w.nav.$name -text $title -command [list spectralDensePreviewPage $w $name];
+                pack $w.nav.$name -side left -expand 1 -fill x;
+            }
+            pack $w.nav -side top -fill x;
+        }
+        pack $w.jump -side bottom -fill x;
+        pack $w.scroll -side right -fill y;
+        pack $w.rows -side left -fill both -expand 1;
+        set ::spectral_dense_preview($w) [dict create snapshot $snapshot rows $rows paged $paged complete $complete page 0];
+        bind $w <Destroy> [list spectralForgetDensePreview $w %W];
+        bind $w.rows <Double-Button-1> [list spectralDensePreviewActivate $w];
+        bind $w.rows <Return> [list spectralDensePreviewActivate $w];
+        if {![spectralDensePreviewRender $w 0]} {error "Temporary preview page unavailable."}
+        lappend allResultWindows $w;
+    } message]} {
+        if {$w ne ""} {catch {destroy $w};unset -nocomplain ::spectral_dense_preview($w)}
+        addToStatus "Dense search not coloured; temporary preview unavailable. Use search arrows or narrow the pattern.";return 0;
+    }
+    if {$paged} {
+        set extent [expr {$complete?"":"first "}];
+        addToStatus "Nothing coloured. Temporary literal navigation: ${extent}$total matches, 200 per page. Narrow the pattern to colour.";
+    } else {
+        addToStatus "More than 16000 search ranges. Nothing coloured. Temporary preview of $total matches; use arrows or narrow the pattern.";
+    }
+    return 1;
+}
+
 proc searchString {dir id color args} {
     global fixed_boxes;
     global currentColor;
@@ -14785,6 +14981,17 @@ proc searchString {dir id color args} {
     }
 
     if {[llength $args] && ![spectralSearchResultActionAllowed [lindex $args 0]]} {return 0}
+
+    # Search before configuring or removing any tag, even Remove Previous.
+    if {$string ne ""} {
+        if {[catch {spectralPlanHighlightSearch $string} plan]} {
+            addToStatus "search error: $plan";return 0;
+        }
+        if {[dict get $plan limited]} {
+            spectralShowDenseSearchPreview $string [dict get $plan rows] [dict get $plan paged] [dict get $plan complete];
+            return 0;
+        }
+    }
 
     global loggedcommands;
     global new_loggedcommands;
@@ -14863,24 +15070,15 @@ proc searchString {dir id color args} {
         lappend new_loggedcommands $cmd;
     }
     if {$dir == 1} {
-       set contexts [getLRContexts];
        set last_search($id) $string
        set last_positions($id) {}
        if {$remove_previous} {
            .t tag remove $tagname 1.0 end;
        }
-       if {$string == ""} {
-         return
-       }
-       set cur 1.0;
-       set last_cur "";
-       set got_sel 0;
-       if {$sel_only || [hasSelection]} {
-         catch {
-          set cur [lindex [lindex [.t tag ranges sel] 0] 0];
-         }
-       }
-       set final_sel_pos $cur ;
+       if {$string == ""} {return}
+       set last_positions($id) [dict get $plan positions];
+       set final_sel_pos [dict get $plan finalSel];
+       set restricted [dict get $plan restricted];
        set did_change 0;
        set num_found 0;
        set resultsWindow "";
@@ -14898,69 +15096,21 @@ proc searchString {dir id color args} {
        # performs thousands of redundant native layout commands. Remember
        # the final viewport, and batch identical-tag result rows while
        # retaining each exact bound row/span separately.
-       set last_view "";
+       set last_view [dict get $plan lastView];
        set resultBatch "";
        set batchRows 0;
        try {
-       while 1 {
-           if {$use_regex} {
-               if {$case_sensitive} {
-                     set cur [.t search -regexp -count length -- $string $cur end]
-                } else {
-                     set cur [.t search -regexp -nocase -count length -- $string $cur end]
+       foreach range [dict get $plan rows] {
+            lassign $range cur next paint;
+            if {$paint} {
+                foreach tag $all_tags {
+                    if {![regexp {(^target_)|(^hyperref_)} $tag]} {
+                        .t tag remove $tag $cur $next;
+                    }
                 }
-               } else {
-               if {$case_sensitive} {
-                     set cur [.t search -exact -count length -- $string $cur end]
-                } else {
-                     set cur [.t search -exact -nocase -count length -- $string $cur end]
-                }
-           }
-           #puts "cur=$cur";
-           if {$cur == "" || $cur == $last_cur} {
-              break
-           }
-           # Tk has already computed the exact match span with the selected
-           # case, regexp and multiline semantics. A zero-width match cannot
-           # carry formatting; advance one index without touching any tags.
-           set match_len $length;
-           set next [.t index "$cur + [expr {max(1,$match_len)}] char"];
-           set last_cur $cur;
-           if {$match_len <= 0 || ![satisfiesContext $cur $match_len $contexts]} {
-               if {[.t compare $next <= $cur]} {break}
-               set cur $next;
-               continue;
-           }
-           lappend last_positions($id) $cur
-           set last_view $cur;
-            if {$sel_only || [hasSelection]} {
-                set curtag [.t tag names $cur];
-                if {[lsearch $curtag "sel"] != -1} {
-                    set got_sel 1;
-                    set final_sel_pos $cur;
-                    foreach tag $all_tags {
-                      if {![regexp {(^target_)|(^hyperref_)} $tag]} {
-                        .t tag remove $tag  $cur $next;
-                      }
-                    }  
-                    .t tag add $tagname $cur $next
-                    incr num_found;
-                    set did_change 1;
-                } else {
-                     if {$got_sel && ![hasMultiSelection]} {
-                         break;
-                     }
-                }
-            } else {
-                foreach tag $all_tags { 
-                   if {![regexp {(^target_)|(^hyperref_)} $tag]} {
-                      .t tag remove $tag  $cur $next;
-                     }
-                 }
-                   
-               .t tag add $tagname $cur $next
-               incr num_found;
-               set did_change 1;
+                .t tag add $tagname $cur $next;
+                incr num_found;
+                set did_change 1;
             }
             set curParts [split $cur "."];
             set theLine [lindex  $curParts 0];
@@ -14976,8 +15126,6 @@ proc searchString {dir id color args} {
                 set batchRows 0;
                 $resultsWindow.results insert end $readyRows resultHyperlink;
             }
-            if {[.t compare $next <= $cur]} {break}
-            set cur $next;
            } 
        } finally {
            if {$resultBatch ne ""} {
@@ -14992,7 +15140,7 @@ proc searchString {dir id color args} {
            append statusMessage $string;
            addToStatus $statusMessage;
           
-           if {$sel_only || [hasSelection]} {
+           if {$restricted} {
                 change_yview $final_sel_pos; 
                 .t tag remove highlight2 1.0 end;
                 .t tag add highlight2 $final_sel_pos "$final_sel_pos + 1 char";
@@ -16947,6 +17095,34 @@ proc highlightCurrentBarebones {textwidget pos {minimumChars 1}} {
             return
         }
 
+        set cur 1.0
+        set ranges {};
+        # Preflight the complete bounded plan before configuring the
+        # highlight tag, modifying history, or marking the document dirty.
+        while 1 {
+            set scanStart $cur;
+            if {$case_sensitive} {
+                set cur [$textwidget search -exact -count matchCount -- $current_word $cur end];
+            } else {
+                set cur [$textwidget search -nocase -exact -count matchCount -- $current_word $cur end];
+            }
+            if {$cur eq "" || [$textwidget compare $cur < $scanStart]} {break}
+            set next [$textwidget index "$cur + 1 char"];
+            if {[$textwidget compare $next <= $cur]} {break}
+            if {$matchCount>0} {
+                set matchEnd [$textwidget index "$cur + $matchCount char"];
+                if {[$textwidget compare $matchEnd > $cur] &&
+                        [_is_whole_word_at $textwidget $cur $matchCount]} {
+                    if {[llength $ranges]>=32000} {
+                        addToStatus "More than 16000 whole-word ranges; nothing coloured. Use a search box or narrower word.";
+                        return;
+                    }
+                    lappend ranges $cur $matchEnd;
+                }
+            }
+            set cur $next;
+        }
+        if {![llength $ranges]} {addToStatus "0 occurrences";return}
         if {$default_highlight eq ""} {
             set col [randomLightHighlightColor]
             set tagname "U[randString]"
@@ -16963,46 +17139,13 @@ proc highlightCurrentBarebones {textwidget pos {minimumChars 1}} {
             catch {$textwidget tag configure $tagname -foreground $foreground}
         }
 
-        set cur 1.0
-        set ranges {}
-        # Exact native search count describes the matched range, including
-        # where a rich control occupies an editor index. Keep the old
-        # overlapping literal search/ASCII boundary rule, but apply
-        # persistent tags in bounded paired-index calls rather than one
-        # widget command per hit. No nested event dispatch or text write.
-        try {
-            while 1 {
-                set scanStart $cur
-                if {$case_sensitive} {
-                    set cur [$textwidget search -exact -count matchCount -- $current_word $cur end]
-                } else {
-                    set cur [$textwidget search -nocase -exact -count matchCount -- $current_word $cur end]
-                }
-                if {$cur eq "" || [$textwidget compare $cur < $scanStart]} {break}
-                set next [$textwidget index "$cur + 1 char"]
-                if {[$textwidget compare $next <= $cur]} {break}
-                if {$matchCount>0} {
-                    set matchEnd [$textwidget index "$cur + $matchCount char"]
-                    if {[$textwidget compare $matchEnd > $cur] &&
-                            [_is_whole_word_at $textwidget $cur $matchCount]} {
-                        lappend ranges $cur $matchEnd
-                        if {[llength $ranges]>=256} {
-                            set ready $ranges
-                            set ranges {}
-                            set attempted 1
-                            $textwidget tag add $tagname {*}$ready
-                            incr occurrence_count [expr {[llength $ready]/2}]
-                        }
-                    }
-                }
-                set cur $next
-            }
-        } finally {
-            if {[llength $ranges]} {
-                set attempted 1
-                $textwidget tag add $tagname {*}$ranges
-                incr occurrence_count [expr {[llength $ranges]/2}]
-            }
+        # Only after successful whole-plan verification apply bounded
+        # native tag calls, never retry an uncertain failed batch.
+        for {set at 0} {$at<[llength $ranges]} {incr at 256} {
+            set ready [lrange $ranges $at [expr {$at+255}]];
+            set attempted 1;
+            $textwidget tag add $tagname {*}$ready;
+            incr occurrence_count [expr {[llength $ready]/2}];
         }
     } msg]
     # Even if a widget rejects a batch, some ranges may have been

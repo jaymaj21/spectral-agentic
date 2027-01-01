@@ -98,6 +98,7 @@ proc widget {name op args} {
             set old $::data($name)
             set ::data($name) "[string range $old 0 [expr {$at-1}]]$text[string range $old $at end]"
             set flag [expr {"hltdiff_padding" in $tags}]
+            if {$flag} {incr ::paddingInsertCalls}
             set ::tags($name) [concat [lrange $::tags($name) 0 [expr {$at-1}]] [lrepeat [string length $text] $flag] [lrange $::tags($name) $at end]]
         }
         delete {
@@ -136,7 +137,7 @@ proc widget {name op args} {
 foreach name [array names w] {interp alias {} $w($name) {} widget $w($name);resetWidget $w($name)}
 proc resetSides {} {
     foreach n {LeftText RightText LeftInfo RightInfo LeftCB RightCB combo} {resetWidget $::w($n)}
-    set ::g(delta,1) 0;set ::g(delta,2) 0
+    set ::g(delta,1) 0;set ::g(delta,2) 0;set ::paddingInsertCalls 0
 }
 proc captureReview {left right {headers {}}} {
     putText $::finfo(pth,1) $left
@@ -217,6 +218,14 @@ try {
     captureReview $l $r {1a2}
     putText $finfo(pth,1) "newer outside\r\nlast"
     check {![save-panel left] && [getText $finfo(pth,1)] eq "newer outside\r\nlast"} {actual stale source not overwritten}
+    # A large contiguous insert uses bounded padding batches while
+    # retaining the actual merge and original physical source exactly.
+    set wideL "first\r\nlast";set wideR "first\r\n[string repeat "added\n" 1200]last"
+    captureReview $wideL $wideR {1a2,1201}
+    check {$paddingInsertCalls==3 && [hlt:paddingCount .left]==1200 &&
+        [hlt:plainSideProjection .left] eq "first\nlast" && $g(delta,1)==1200} {1200 visual placeholders use just three bounded actual insert calls}
+    check {[save-panel left] && [getText $finfo(pth,1)] eq $wideL && [dict get $g(mergePlainAutomatic) raw] eq $wideL} {large padding never enters raw source or automatic merge}
+    check {[merge-select-version 1 1 2] && [dict get $g(mergePlainAutomatic) raw] eq $wideR} {large aligned right choice retains all physical records}
     # Fixed preselected target is captured before preview.
     set g(mergefileset) 1;set g(mergefile) $dest;putText $dest before
     captureReview "old" "new" {1c1}

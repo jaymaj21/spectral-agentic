@@ -74,7 +74,7 @@ function reviewCombined(baseHtml,leftHtml,rightHtml,options={},manifest,{include
     try{
         const final=inspectEditorHtml(p.companionHtml,{sourceText:source,sourceByteHash:sha});
         outputAnnotationProvenance=traceOutputAnnotations({reviewId,choicesSha256:hash(JSON.stringify(choicesTemplate)),sourceSha256:sha,
-            companionSha256:p.companionSha256,final,routes:p.annotationOrigins,includeAll:includeAllOutputAnnotations===true,
+            companionSha256:p.companionSha256,final,routes:p.annotationOrigins,richGroups:p.groups,richChoices:p.choicesTemplate,includeAll:includeAllOutputAnnotations===true,
             branches:Object.fromEntries(sides.map(s=>[s,{context:rebased[s].annotationContext,rebased:rebased[s].rebasedInventory}]))});
     }catch(e){return blocked('annotation-provenance-refused',e.message,{sourceReview,choicesTemplate,rebaseProof,annotationContext});}
     return {...common,status:'verified-combined-preview',sourceReview,richReview:{groups:p.groups,choicesTemplate:p.choicesTemplate,normalizedReviewId:p.reviewId,

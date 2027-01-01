@@ -58,11 +58,19 @@
                 <button type="button" id="downloadExactSource" disabled>Download verified source</button>
                 <button type="button" id="downloadExactCompanion" disabled>Download verified companion HTML</button>
                 <button type="button" id="downloadExactPair" disabled title="Download exact source and matching rich HTML together without overwriting either original">Download verified pair (ZIP)</button>
+                <button type="button" id="verifyDownloadedPair" title="Check a previously downloaded Spectral pair ZIP locally, without opening or replacing the editor">Verify downloaded pair (ZIP)</button>
+                <button type="button" id="openDownloadedPair" title="Open a verified pair containing literal source, supported notes, canonical static diagrams, bounded PNG and PCM audio, with explicit replacement confirmation">Open verified pair (ZIP)</button>
+                <button type="button" id="openConventionalPair" title="Select the source and matching portable HTML companion simultaneously; verify both before opening">Open source + HTML companion (2 files)</button>
+                <button type="button" id="openDeclaredCompanion" title="No independent source file: verify the HTML-declared source and closed rich material before opening">Open HTML only (declared source)</button>
                 <button type="button" id="downloadSourceRecovery">Download previous rich recovery</button>
                 <span id="exactSourceStatus" role="status">No exact source bound.</span>
             </div>
         </details>
         <input type="file" id="exactSourceLoader" hidden>
+        <input type="file" id="exactPairVerifier" accept=".zip,application/zip" hidden>
+        <input type="file" id="exactPairOpener" accept=".zip,application/zip" hidden>
+        <input type="file" id="exactConventionalPairOpener" multiple hidden>
+        <input type="file" id="exactDeclaredCompanionOpener" accept=".html,text/html" hidden>
         <dialog id="standalonePassiveReferenceDialog" aria-labelledby="passiveReferenceHeading">
             <h3 id="passiveReferenceHeading">Insert passive reference</h3>
             <p>The reference is rich annotation only, placed after the original selection. No URL opens.</p>
@@ -1384,7 +1392,15 @@ var Base64 = {
 
 }
 
+let sourceSubstitutePopupGeneration=0,activeSourceSubstituteSerial=null;
+function invalidateSourceSubstitutePopup(){
+    sourceSubstitutePopupGeneration++;
+    if(activeSourceSubstituteSerial!==null&&ownsStandaloneRegex(activeSourceSubstituteSerial)){
+        beginStandaloneRegexOperation();setStatus('Substitution cancelled; no changes adopted.');
+    }
+}
 function showTextPopup(callback, heading, initialText = '') {
+    invalidateSourceSubstitutePopup();
     const outputMode = typeof callback !== 'function';
     if (typeof callback !== 'function') {
         initialText = callback == null ? '' : String(callback);
@@ -3534,152 +3550,859 @@ function reconcileSourceEdit(raw,edited,preferredEol) {
 module.exports={projectSource,projectionOrigins,compactProjectionOrigins,minimalSourceReplacement,editHunks,reconcileSourceEdit};
 
 })(projection);
-const authority={exports:{}};
-(function(module,require){
-'use strict';
-// Pure proof for a future standalone native/browser source mode. No file IO,
-// DOM mutation, download, metadata or runtime capability here. The caller
-// must certify exact raw DOM projection and bind this to its current epoch.
-const {editHunks}=require('./sourceProjection');
-const MAX_BYTES=2*1024*1024;
-const normalizeEol=s=>s.replace(/\r\n|\r/g,'\n');
-const scalar=s=>typeof s==='string'&&Array.from(s).every(c=>!(c.codePointAt(0)>=0xd800&&c.codePointAt(0)<=0xdfff));
-const bytesEqual=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
-function sourceModel(bytes,observedRaw){
-    if(!ArrayBuffer.isView(bytes)||bytes.BYTES_PER_ELEMENT!==1||bytes.byteLength>MAX_BYTES)
-        throw Error('Source proof requires bounded exact UTF-8 bytes.');
-    const baseline=new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength).slice(),
-        encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
-    const raw=decoder.decode(baseline);
-    if(!bytesEqual(encoder.encode(raw),baseline))throw Error('Source UTF-8 bytes do not round-trip.');
-    if(raw.includes('\0'))throw Error('NUL cannot be round-tripped through an HTML companion.');
-    const logical=normalizeEol(raw);
-    if(observedRaw!==logical)throw Error('Standalone renderer does not preserve exact logical source.');
-    // Raw UTF-16 offsets for all normalized code units; CRLF remains one
-    // indivisible logical newline and Unicode hunk boundaries are scalar.
-    const offsets=[0],eols=new Set();
-    for(let i=0;i<raw.length;){
-        const c=raw[i++];
-        if(c==='\r'){
-            if(raw[i]==='\n'){i++;eols.add('\r\n');}
-            else eols.add('\r');
-        }else if(c==='\n')eols.add('\n');
-        offsets.push(i);
-    }
-    if(offsets.length!==logical.length+1)throw Error('Invalid logical source origin map.');
-    function preview(next,{allowCodeEdit=false}={}){
-        if(!scalar(next)||next.includes('\0')||next.includes('\r')||next.length>MAX_BYTES)throw Error('Invalid logical editor source.');
-        if(next===logical)return {status:'original-bytes',bytes:baseline.slice(),logical};
-        if(allowCodeEdit!==true)throw Error('Compiler-visible source changed; require explicit local source review.');
-        const hunks=editHunks(logical,next);
-        if(hunks===null)throw Error('Source edit exceeds safe mapping budget.');
-        let at=0,candidate='';
-        const insertEol=eols.size===1?[...eols][0]:'\n';
-        for(const h of hunks){
-            if(eols.size>1&&(/\n/.test(logical.slice(h.start,h.end))||/\n/.test(h.text)))
-                throw Error('Mixed line endings with line changes require explicit plain-source review.');
-            if(h.start<at||h.end<h.start||h.end>logical.length)throw Error('Invalid source hunk.');
-            candidate+=raw.slice(offsets[at],offsets[h.start])+h.text.replace(/\n/g,insertEol);
-            at=h.end;
+const denseSearch={exports:{}};
+(function(module){
+(function(root,factory){
+    'use strict';
+    const api=factory();
+    if(typeof module==='object'&&module.exports)module.exports=api;
+    else root.SpectralDenseSearchIndex=api;
+})(typeof globalThis==='object'?globalThis:this,function(){
+    'use strict';
+    // Literal ASCII identifiers only. The arbitrary regex path retains
+    // its 200-row preview. Each caller supplies its own exact text streams
+    // and part map, preserving its boundary and rich-atom semantics.
+    const bounds=Object.freeze({hits:100000,units:4*1024*1024,parts:150000});
+    function create(pattern,flags){
+        if(typeof pattern!=='string'||!/^[A-Za-z0-9_]{1,64}$/.test(pattern)||
+            typeof flags!=='string'||!/^([gim]){1,3}$/.test(flags)||!flags.includes('g')||
+            new Set(flags).size!==flags.length)return null;
+        let groups=[],count=0,omitted=0,units=0,partsSeen=0,complete=true,reason='',sealed=false;
+        const stop=why=>{complete=false;reason=why;return false;};
+        function addStream(text,parts){
+            if(sealed||!complete)return false;
+            if(typeof text!=='string'||!Array.isArray(parts))return stop('invalid stream map');
+            if(units+text.length>bounds.units||partsSeen+parts.length>bounds.parts)return stop('temporary index budget');
+            units+=text.length;partsSeen+=parts.length;
+            let last=0;
+            for(const p of parts){
+                if(!p||!p.node||!Number.isSafeInteger(p.start)||!Number.isSafeInteger(p.end)||
+                    p.start<last||p.end<=p.start||p.end>text.length)return stop('invalid stream map');
+                last=p.end;
+            }
+            let first=0,group=null,groupPart=null;
+            for(const hit of text.matchAll(new RegExp(pattern,flags))){
+                const start=hit.index,end=start+hit[0].length;
+                while(first<parts.length&&parts[first].end<=start)first++;
+                const p=parts[first];
+                // Only complete one-node hits qualify; a fragment of a
+                // match crossing an annotation is not a complete result.
+                if(!p||p.start>start||p.end<end){omitted++;continue;}
+                if(count>=bounds.hits)return stop('temporary hit budget');
+                if(groupPart!==p){
+                    const data=text.slice(p.start,p.end);
+                    if((p.node.data??p.node.textContent)!==data)return stop('source part changed');
+                    group={first:count,node:p.node,data,starts:[]};
+                    groups.push(group);groupPart=p;
+                }
+                const offset=start-p.start;
+                if(group.data.slice(offset,offset+hit[0].length)!==hit[0])return stop('source part changed');
+                group.starts.push(offset);count++;
+            }
+            return true;
         }
-        candidate+=raw.slice(offsets[at]);
-        if(normalizeEol(candidate)!==next)throw Error('Source mapping does not reproduce exact logical edit.');
-        const result=encoder.encode(candidate);
-        if(result.length>MAX_BYTES||decoder.decode(result)!==candidate)throw Error('Edited source does not round-trip as bounded UTF-8.');
-        return {status:'explicit-source-preview',bytes:result,logical:next};
+        function finish(){
+            sealed=true;
+            return Object.freeze({
+                get length(){return count;},get complete(){return complete;},get omitted(){return omitted;},get reason(){return reason;},
+                read(index){
+                    if(!Number.isSafeInteger(index)||index<0||index>=count)return null;
+                    let lo=0,hi=groups.length-1;
+                    while(lo<=hi){
+                        const mid=(lo+hi)>>>1,g=groups[mid];
+                        if(index<g.first)hi=mid-1;
+                        else if(index>=g.first+g.starts.length)lo=mid+1;
+                        else{
+                            const start=g.starts[index-g.first],end=start+pattern.length,data=g.data;
+                            return {node:g.node,data,start,end,text:data.slice(start,end),
+                                beforeText:data.slice(Math.max(0,start-48),start).split('\n').pop(),
+                                afterText:data.slice(end,end+48).split('\n')[0]};
+                        }
+                    }
+                    return null;
+                },
+                dispose(){groups=[];count=0;complete=false;reason='disposed';}
+            });
+        }
+        return Object.freeze({addStream,finish});
     }
-    return Object.freeze({logical,preview});
-}
-// Detached construction with explicit BRs and literal text nodes. No HTML
-// parse, active markup, implicit block wrapper or synthetic trailing LF.
-function makeSourceFragment(document,logical){
-    if(!scalar(logical)||logical.includes('\0')||logical.includes('\r')||logical.length>MAX_BYTES)
-        throw Error('Invalid exact logical source.');
-    const fragment=document.createDocumentFragment(),lines=logical.split('\n');
-    // Bound DOM allocation independently of text-byte size.
-    if(lines.length>50000)throw Error('Source exceeds standalone line budget.');
-    for(let i=0;i<lines.length;i++){
-        if(i)fragment.appendChild(document.createElement('br'));
-        if(lines[i])fragment.appendChild(document.createTextNode(lines[i]));
-    }
-    return fragment;
-}
-// Explicitly bound exact source, or explicitly reviewed changed bytes, can accompany the rich tree
-// in a VS Code-compatible read-only envelope. One framing LF before and
-// after the fragment is delimiter, not material source whitespace.
-// No path authority, scripts or hidden source edits are introduced.
-function buildBoundCompanion({opening,fragment,raw,logicalProjection,name,styles=[]}){
-    if(typeof name!=='string'||name.length<1||name.length>255||name==='.'||name==='..'||/[\\/\u0000-\u001f]/.test(name))throw Error('Invalid bound companion source name.');
-    if(!scalar(raw)||raw.includes('\0')||new TextEncoder().encode(raw).length>MAX_BYTES||normalizeEol(raw)!==logicalProjection)throw Error('Companion requires unchanged exact bound source.');
-    if(typeof opening!=='string'||!/^<div\b[^>]*>$/i.test(opening)||! /\sid="editor"/.test(opening)||! /\sdata-source-file="/.test(opening)||typeof fragment!=='string'||new TextEncoder().encode(fragment).length>8*1024*1024)
-        throw Error('Invalid exact editor boundary.');
-    const editorMarkup=opening+fragment;
-    if([...editorMarkup.matchAll(/\sid\s*=\s*["']editor["']/gi)].length!==1||/\sid\s*=\s*["']spectralweb-metadata["']/i.test(editorMarkup)||/<(?:script|iframe|object|embed|form|base)\b/i.test(fragment))
-        throw Error('Unsupported active or ambiguous editor markup; use ordinary rich HTML export.');
-    if(!Array.isArray(styles)||styles.length>8||styles.some(x=>typeof x!=='string'||/<\/style/i.test(x)||/\sid\s*=\s*["'](?:editor|spectralweb-metadata)["']/i.test(x))||styles.reduce((n,x)=>n+x.length,0)>262144)
-        throw Error('Companion styles exceed the isolated preview budget.');
-    const data=JSON.stringify({format:'spectralweb-vscode-html',version:1,sourceFileName:name,plainText:raw}).replace(/[<>&\u2028\u2029]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
-    const csp="default-src 'none'; script-src 'none'; connect-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src data:; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'";
-    return '<!DOCTYPE html>\n<html><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="'+csp+'">'+styles.map(x=>'<style>'+x+'</style>').join('\n')+'</head><body>\n'+opening+'\n'+fragment+'\n</div>\n<script id="spectralweb-metadata" type="application/json">'+data+'</'+'script>\n</body></html>\n';
-}
-// A single portable, uncompressed archive is useful in a browser: it
-// avoids two potentially blocked downloads and cannot overwrite either
-// original. No ZIP reader, arbitrary path, network or filesystem access.
-const MAX_PAIR_BYTES=24*1024*1024;
-function pairName(name){
-    if(!scalar(name)||name.length===0||new TextEncoder().encode(name).length>230||
-       /[\x00-\x1f\x7f<>:"/\\|?*]/.test(name)||/[. ]$/.test(name)||
-       /^(?:con|prn|aux|nul|conin\$|conout\$|clock\$|com[1-9¹²³]|lpt[1-9¹²³])$/i.test(name.split('.')[0].trimEnd()))
-        throw Error('Pair ZIP requires a portable safe source basename (no paths, device names, trailing dots/spaces or reserved characters).');
-    return name;
-}
-const crcTable=Uint32Array.from({length:256},(_,i)=>{
-    let c=i;for(let n=0;n<8;n++)c=c&1?(c>>>1)^0xedb88320:c>>>1;return c>>>0;
+    return Object.freeze({create,bounds});
 });
-function crc32(bytes){
-    let c=0xffffffff;for(const b of bytes)c=(c>>>8)^crcTable[(c^b)&255];return (c^0xffffffff)>>>0;
-}
-function buildBoundPairArchive({name,sourceBytes,opening,fragment,logicalProjection,styles=[]}){
-    pairName(name);
-    if(!ArrayBuffer.isView(sourceBytes)||sourceBytes.BYTES_PER_ELEMENT!==1||sourceBytes.byteLength>MAX_BYTES)
-        throw Error('Pair ZIP requires bounded exact UTF-8 source bytes.');
-    if(typeof opening!=='string'||opening.length>65536||typeof fragment!=='string'||fragment.length>8*1024*1024)
-        throw Error('Pair companion editor boundary exceeds bounded serialization budget.');
-    const escaped=name.replace(/&/g,'&amp;');
-    const declared=[...opening.matchAll(/\sdata-source-file="([^"]*)"/g)];
-    if(declared.length!==1||![escaped,escaped.replace(/\u00a0/g,'&nbsp;')].includes(declared[0][1]))
-        throw Error('Pair companion source name does not match the selected basename.');
-    const source=new Uint8Array(sourceBytes.buffer,sourceBytes.byteOffset,sourceBytes.byteLength).slice();
-    const enc=new TextEncoder(),raw=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(source);
-    if(!bytesEqual(enc.encode(raw),source))throw Error('Pair source bytes do not round-trip.');
-    // Build the companion from these exact bytes, not an independent
-    // caller-supplied HTML file or metadata declaration.
-    const companion=enc.encode(buildBoundCompanion({name,opening,fragment,raw,logicalProjection,styles}));
-    if(source.length+companion.length>MAX_PAIR_BYTES)throw Error('Verified pair exceeds standalone ZIP byte budget.');
-    const entries=[[enc.encode(name),source],[enc.encode(name+'.html'),companion]];
-    const locals=entries.reduce((n,[name,data])=>n+30+name.length+data.length,0);
-    const directory=entries.reduce((n,[name])=>n+46+name.length,0);
-    const out=new Uint8Array(locals+directory+22),v=new DataView(out.buffer);
-    const u16=(o,n)=>v.setUint16(o,n,true),u32=(o,n)=>v.setUint32(o,n,true);
-    const flags=0x800,dosDate=0x21; // UTF-8 names; deterministic 1980-01-01, stored method.
-    let l=0,c=locals;
-    for(const [filename,data] of entries){
-        const offset=l,crc=crc32(data),n=filename.length,len=data.length;
-        u32(l,0x04034b50);u16(l+4,20);u16(l+6,flags);u16(l+8,0);
-        u16(l+10,0);u16(l+12,dosDate);u32(l+14,crc);u32(l+18,len);u32(l+22,len);
-        u16(l+26,n);u16(l+28,0);out.set(filename,l+30);out.set(data,l+30+n);l+=30+n+len;
-        u32(c,0x02014b50);u16(c+4,20);u16(c+6,20);u16(c+8,flags);u16(c+10,0);
-        u16(c+12,0);u16(c+14,dosDate);u32(c+16,crc);u32(c+20,len);u32(c+24,len);
-        u16(c+28,n);u16(c+30,0);u16(c+32,0);u16(c+34,0);u16(c+36,0);u32(c+38,0);u32(c+42,offset);
-        out.set(filename,c+46);c+=46+n;
-    }
-    if(l!==locals||c!==locals+directory)throw Error('Pair ZIP offset proof failed.');
-    u32(c,0x06054b50);u16(c+4,0);u16(c+6,0);u16(c+8,2);u16(c+10,2);u32(c+12,directory);u32(c+16,locals);u16(c+20,0);
-    return out;
-}
-module.exports={sourceModel,normalizeEol,makeSourceFragment,buildBoundCompanion,buildBoundPairArchive};
 
-})(authority,function(name){if(name==='./sourceProjection')return projection.exports;throw Error('Unknown fixed source dependency');});
+})(denseSearch);
+const regexWorker={exports:{}};
+(function(module){
+(function(root,factory){
+    'use strict';
+    const api=factory();
+    if(typeof module==='object'&&module.exports)module.exports=api;
+    else root.SpectralRegexSearchWorker=api;
+})(typeof globalThis==='object'?globalThis:this,function(){
+    'use strict';
+    const bounds=Object.freeze({pattern:512,units:4*1024*1024,streams:4096,hits:16001,steps:250000,timeoutMs:2000,cursorPattern:4096,cursorUnits:2*1024*1024,cursorHits:2000,replacePattern:4096,replaceUnits:2*1024*1024,replaceText:4096,replaceStreams:100000,replaceHits:16000,replaceOutput:4*1024*1024});
+    // Only short literal ASCII words use the established synchronous
+    // highlighter. Arbitrary patterns execute only inside the worker.
+    const isFastLiteral=(pattern,flags)=>typeof pattern==='string'&&/^[A-Za-z0-9_]{1,64}$/.test(pattern)&&
+        typeof flags==='string'&&/^[gim]{1,3}$/.test(flags)&&flags.includes('g')&&new Set(flags).size===flags.length;
+    // This exact, closed function is used in the worker; no document,
+    // external imports, dynamic code execution or network. User pattern
+    // is a string passed only to RegExp. Never call this on the UI thread.
+    function scan(request,bounds){
+        function invalid(){return {status:'invalid'};}
+        if(request?.mode==='replace'||request?.mode==='substitute')return scanReplacement(request,bounds);
+        const cursor=request?.mode==='cursor';
+        if(!request||request.mode!==undefined&&!cursor||typeof request.pattern!=='string'||!request.pattern.length||request.pattern.length>(cursor?bounds.cursorPattern:bounds.pattern)||
+            typeof request.flags!=='string'||!request.flags.includes('g')||cursor&&!['g','gi'].includes(request.flags)||!Array.isArray(request.streams)||request.streams.length>bounds.streams||cursor&&request.streams.length!==1)
+            return invalid();
+        let units=0;
+        for(const s of request.streams){if(typeof s!=='string'||(units+=s.length)>(cursor?bounds.cursorUnits:bounds.units))return invalid();}
+        let regex;try{regex=new RegExp(request.pattern,request.flags);}catch{return {status:'invalid-regex'};}
+        const rows=[];let count=0,steps=0;
+        for(const stream of request.streams){
+            const hits=[];rows.push(hits);
+            if(cursor){
+                // Preserve the existing source cursor semantics, including
+                // zero-width matches and advancement by a whole scalar.
+                let m;
+                while((m=regex.exec(stream))!==null){
+                    if(++steps>bounds.steps||count>=bounds.cursorHits)return {status:'limit'};
+                    const at=m.index;
+                    hits.push([at,at+m[0].length]);count++;
+                    if(!m[0].length)regex.lastIndex=at+((stream.codePointAt(at)??0)>0xffff?2:1);
+                }
+                continue;
+            }
+            // matchAll advances zero-width matches according to JS's
+            // Unicode/UnicodeSets rules. Never manually increment code units.
+            for(const m of stream.matchAll(regex)){
+                if(++steps>bounds.steps)return {status:'limit'};
+                if(!m[0].length)continue;
+                if(count>=bounds.hits)return {status:'limit'};
+                hits.push([m.index,m.index+m[0].length]);count++;
+            }
+        }
+        return {status:'ok',rows,count};
+    }
+    function validReplacementScalar(s){
+        for(let i=0;i<s.length;i++){
+            const c=s.charCodeAt(i);
+            if(c>=0xd800&&c<=0xdbff){const d=s.charCodeAt(++i);if(!(d>=0xdc00&&d<=0xdfff))return false;}
+            else if(c>=0xdc00&&c<=0xdfff)return false;
+        }
+        return true;
+    }
+    function splitsReplacementScalar(s,i){return i>0&&i<s.length&&s.charCodeAt(i-1)>=0xd800&&s.charCodeAt(i-1)<=0xdbff&&s.charCodeAt(i)>=0xdc00&&s.charCodeAt(i)<=0xdfff;}
+    // Bounded JS string substitution, including standard replacement
+    // references, without constructing unbounded expanded strings.
+    function replacementFlagsAllowed(request){
+        return request.mode==='substitute'?typeof request.flags==='string'&&/^[dgimuvy]{1,7}$/.test(request.flags)&&
+            request.flags.includes('g')&&new Set(request.flags).size===request.flags.length:['g','gi'].includes(request.flags);
+    }
+    function scanReplacement(request,bounds){
+        const substitute=request.mode==='substitute';
+        if(typeof request.pattern!=='string'||!request.pattern.length||request.pattern.length>bounds.replacePattern||
+            !replacementFlagsAllowed(request)||typeof request.replacement!=='string'||request.replacement.length>bounds.replaceText||
+            !Array.isArray(request.streams)||request.streams.length>bounds.replaceStreams)return {status:'invalid'};
+        let input=0;
+        for(const text of request.streams)if(typeof text!=='string'||(input+=text.length)>bounds.replaceUnits)return {status:'invalid'};
+        let regex;try{regex=new RegExp(request.pattern,request.flags);}catch{return {status:'invalid-regex'};}
+        const rows=[];let count=0,inserted=0,output=input;
+        if(!validReplacementScalar(request.replacement))return {status:'invalid'};
+        for(let i=0;i<request.streams.length;i++){
+            const text=request.streams[i],edits=[];
+            if(!validReplacementScalar(text))return {status:'invalid'};
+            for(const m of text.matchAll(regex)){
+                if(++count>bounds.replaceHits)return {status:'limit'};
+                const start=m.index,end=start+m[0].length;
+                if(splitsReplacementScalar(text,start)||splitsReplacementScalar(text,end))return {status:'unsafe-boundary'};
+                let replacement='';
+                function append(value){
+                    value=String(value??'');
+                    if(inserted+replacement.length+value.length>bounds.replaceOutput)return false;
+                    replacement+=value;return true;
+                }
+                // ECMAScript GetSubstitution string tokens, with a
+                // bound checked on every captured or literal expansion.
+                const r=request.replacement;
+                for(let at=0;at<r.length;){
+                    const next=r.indexOf('$',at);
+                    if(next<0){if(!append(r.slice(at)))return {status:'limit'};break;}
+                    if(next>at&&!append(r.slice(at,next)))return {status:'limit'};
+                    at=next+1;const ch=r[at];let value=null,consumed=0;
+                    if(ch==='$'){value='$';consumed=1;}
+                    else if(ch==='&'){value=m[0];consumed=1;}
+                    else if(!substitute&&ch?.charCodeAt(0)===96){value=text.slice(0,start);consumed=1;}
+                    else if(!substitute&&ch==="'"){value=text.slice(end);consumed=1;}
+                    else if(!substitute&&ch==='<'&&m.groups!==undefined){
+                        const close=r.indexOf('>',at+1);
+                        if(close>=0){value=m.groups[r.slice(at+1,close)]??'';consumed=close-at+1;}
+                    }else if(ch!==undefined&&/[0-9]/.test(ch)){
+                        const n=Number(ch),nextDigit=r[at+1],two=nextDigit!==undefined&&/[0-9]/.test(nextDigit)?n*10+Number(nextDigit):0;
+                        if(substitute){
+                            consumed=nextDigit!==undefined&&/[0-9]/.test(nextDigit)?2:1;
+                            const index=consumed===2?two:n;
+                            value=index>0&&index<m.length?m[index]??'':'';
+                        }else if(two>0&&two<m.length){value=m[two]??'';consumed=2;}
+                        else if(n>0&&n<m.length){value=m[n]??'';consumed=1;}
+                    }
+                    if(!append(value===null?'$':value))return {status:'limit'};
+                    at+=consumed;
+                }
+                if(!validReplacementScalar(replacement))return {status:'unsafe-boundary'};
+                inserted+=replacement.length;output+=replacement.length-(end-start);
+                if(output>bounds.replaceOutput)return {status:'limit'};
+                edits.push([start,end,replacement]);
+            }
+            if(edits.length)rows.push({stream:i,edits});
+        }
+        return {status:'ok',count,rows};
+    }
+    const workerSource="'use strict';\nconst validReplacementScalar="+validReplacementScalar.toString()+";\nconst splitsReplacementScalar="+splitsReplacementScalar.toString()+";\nconst replacementFlagsAllowed="+replacementFlagsAllowed.toString()+";\nconst scanReplacement="+scanReplacement.toString()+";\nconst scan="+scan.toString()+";\nconst bounds="+JSON.stringify(bounds)+
+        ";\nself.onmessage=event=>{try{self.postMessage(scan(event.data,bounds));}catch{self.postMessage({status:'error'});}};";
+    function validRequest(request){
+        if(request?.mode==='replace'||request?.mode==='substitute'){
+            if(typeof request.pattern!=='string'||!request.pattern.length||request.pattern.length>bounds.replacePattern||
+                !replacementFlagsAllowed(request)||typeof request.replacement!=='string'||request.replacement.length>bounds.replaceText||
+                !Array.isArray(request.streams)||request.streams.length>bounds.replaceStreams)return false;
+            let units=0;return request.streams.every(s=>typeof s==='string'&&(units+=s.length)<=bounds.replaceUnits);
+        }
+        const cursor=request?.mode==='cursor';
+        if(!request||request.mode!==undefined&&!cursor||typeof request.pattern!=='string'||request.pattern.length<1||request.pattern.length>(cursor?bounds.cursorPattern:bounds.pattern)||
+            typeof request.flags!=='string'||!/^([dgimsuvy]){1,8}$/.test(request.flags)||!request.flags.includes('g')||
+            new Set(request.flags).size!==request.flags.length||cursor&&!['g','gi'].includes(request.flags)||!Array.isArray(request.streams)||request.streams.length>bounds.streams||cursor&&request.streams.length!==1)return false;
+        let units=0;return request.streams.every(s=>typeof s==='string'&&(units+=s.length)<=(cursor?bounds.cursorUnits:bounds.units));
+    }
+    function validateReplacement(reply,streams){
+        if(!reply||typeof reply!=='object')return null;
+        if(['invalid-regex','invalid','limit','error','unsafe-boundary'].includes(reply.status))return {status:reply.status};
+        if(reply.status!=='ok'||!Array.isArray(reply.rows)||reply.rows.length>streams.length||
+            !Number.isSafeInteger(reply.count)||reply.count<0||reply.count>bounds.replaceHits)return null;
+        const rows=[];let count=0,inserted=0,output=streams.reduce((n,s)=>n+s.length,0),previous=-1;
+        for(const row of reply.rows){
+            if(!row||!Number.isSafeInteger(row.stream)||row.stream<=previous||row.stream>=streams.length||!Array.isArray(row.edits)||!row.edits.length||row.edits.length>bounds.replaceHits-count)return null;
+            previous=row.stream;const text=streams[row.stream],edits=[];let last=0,start=-1;
+            for(const e of row.edits){
+                if(!Array.isArray(e)||e.length!==3||!Number.isSafeInteger(e[0])||!Number.isSafeInteger(e[1])||e[0]<last||e[0]<=start||e[1]<e[0]||e[1]>text.length||
+                    typeof e[2]!=='string'||splitsReplacementScalar(text,e[0])||splitsReplacementScalar(text,e[1])||!validReplacementScalar(e[2]))return null;
+                inserted+=e[2].length;output+=e[2].length-(e[1]-e[0]);if(inserted>bounds.replaceOutput||output>bounds.replaceOutput)return null;
+                last=e[1];start=e[0];edits.push(Object.freeze([e[0],e[1],e[2]]));count++;
+            }
+            rows.push(Object.freeze({stream:row.stream,edits:Object.freeze(edits)}));
+        }
+        if(count!==reply.count)return null;
+        return Object.freeze({status:'ok',count,rows:Object.freeze(rows)});
+    }
+    function validateReply(reply,streams,mode){
+        if(mode==='replace'||mode==='substitute')return validateReplacement(reply,streams);
+        const cursor=mode==='cursor',limit=cursor?bounds.cursorHits:bounds.hits;
+        if(mode!==undefined&&!cursor||cursor&&streams.length!==1)return null;
+        if(!reply||typeof reply!=='object')return null;
+        if(['invalid-regex','invalid','limit','error'].includes(reply.status))return {status:reply.status};
+        if(reply.status!=='ok'||!Array.isArray(reply.rows)||reply.rows.length!==streams.length||
+            !Number.isSafeInteger(reply.count)||reply.count<0||reply.count>limit)return null;
+        let count=0;const rows=[];
+        for(let i=0;i<streams.length;i++){
+            const input=reply.rows[i],row=[];let last=0,previousStart=-1;
+            if(!Array.isArray(input)||input.length>limit-count)return null;
+            for(const hit of input){
+                if(!Array.isArray(hit)||hit.length!==2||!Number.isSafeInteger(hit[0])||!Number.isSafeInteger(hit[1])||
+                    hit[0]<last||hit[1]<hit[0]||!cursor&&hit[1]===hit[0]||cursor&&hit[0]<=previousStart||hit[1]>streams[i].length)return null;
+                last=hit[1];previousStart=hit[0];row.push(Object.freeze([hit[0],hit[1]]));count++;
+            }
+            rows.push(Object.freeze(row));
+        }
+        if(count!==reply.count)return null;
+        return Object.freeze({status:'ok',count,rows:Object.freeze(rows)});
+    }
+    // One outstanding request per editor. A timeout or cancellation
+    // destroys the worker, not just the promise. No synchronous fallback.
+    function createSession(env=globalThis,{timeoutMs=bounds.timeoutMs}={}){
+        if(!Number.isSafeInteger(timeoutMs)||timeoutMs<1||timeoutMs>bounds.timeoutMs)throw Error('Invalid regex timeout.');
+        let active=null,disposed=false;
+        function cancel(){if(active)active.finish({status:'cancelled'});}
+        function dispose(){disposed=true;cancel();}
+        function run(request){
+            cancel();
+            if(disposed)return Promise.resolve({status:'cancelled'});
+            if(!validRequest(request))return Promise.resolve({status:'invalid'});
+            if(typeof env.Worker!=='function'||typeof env.Blob!=='function'||typeof env.URL?.createObjectURL!=='function'||
+                typeof env.URL?.revokeObjectURL!=='function')return Promise.resolve({status:'unavailable'});
+            const snapshot={pattern:request.pattern,flags:request.flags,streams:request.streams.slice(),...(request.mode==='cursor'?{mode:'cursor'}:['replace','substitute'].includes(request.mode)?{mode:request.mode,replacement:request.replacement}:{})};
+            return new Promise(resolve=>{
+                let worker=null,url=null,timer=null,done=false;
+                const job={finish};active=job;
+                function finish(reply){
+                    if(done)return;done=true;
+                    if(active===job)active=null;
+                    if(timer!==null)env.clearTimeout(timer);
+                    if(worker){worker.onmessage=worker.onerror=worker.onmessageerror=null;try{worker.terminate();}catch{}}
+                    if(url!==null){try{env.URL.revokeObjectURL(url);}catch{}}
+                    resolve(reply);
+                }
+                try{
+                    url=env.URL.createObjectURL(new env.Blob([workerSource],{type:'text/javascript'}));
+                    worker=new env.Worker(url);
+                    worker.onmessage=event=>finish(validateReply(event.data,snapshot.streams,snapshot.mode)||{status:'error'});
+                    worker.onerror=worker.onmessageerror=()=>finish({status:'error'});
+                    timer=env.setTimeout(()=>finish({status:'timeout'}),timeoutMs);
+                    worker.postMessage(snapshot);
+                }catch{finish({status:'unavailable'});}
+            });
+        }
+        return Object.freeze({run,cancel,dispose});
+    }
+    // A bounded sequential interactive batch. The caller supplies an
+    // ownership/epoch proof and advances it only after its own adoption.
+    // Yield before each next pattern so a newer action can cancel it.
+    const batchBounds=Object.freeze({patterns:32,inputUnits:16384,elapsedMs:10000});
+    function parseBatch(raw){
+        const text=String(raw??'');
+        if(text.length>batchBounds.inputUnits)return {status:'limit',reason:'Input exceeds batch budget'};
+        let assigned=1;const queries=[];
+        for(const line of text.split(/\r?\n/)){
+            let pattern=line.trim();
+            if(!pattern||pattern.startsWith('#'))continue;
+            let colid=null,flags='';
+            const prefix=pattern.match(/^([1-7])\s*:\s*(.*)$/);
+            if(prefix){colid=Number(prefix[1]);pattern=prefix[2].trim();}
+            const tail=pattern.match(/\s@([1-7])\s*$/);
+            if(tail){colid??=Number(tail[1]);pattern=pattern.slice(0,tail.index).trim();}
+            const jsStyle=pattern.match(/^\/(.+)\/([A-Za-z]*)$/);
+            if(jsStyle){pattern=jsStyle[1];flags=jsStyle[2];}
+            colid??=assigned<=7?assigned++:0;
+            queries.push(Object.freeze({pattern,flags,colid}));
+            if(queries.length>batchBounds.patterns)return {status:'limit',reason:'Maximum 32 patterns'};
+        }
+        return {status:'ok',queries:Object.freeze(queries)};
+    }
+    async function runBatch(queries,{current,execute,accept,clock=Date.now,yieldTask=()=>new Promise(resolve=>setTimeout(resolve,0))}){
+        const summary={status:'ok',total:Array.isArray(queries)?queries.length:0,completed:0,matches:0,refused:0,reason:''};
+        if(!Array.isArray(queries)||queries.length>batchBounds.patterns)
+            return {...summary,status:'limit',reason:'Too many patterns (maximum 32)'};
+        const deadline=clock()+batchBounds.elapsedMs;
+        const isCurrent=()=>{try{return current()===true;}catch{return false;}};
+        for(const query of queries){
+            if(!isCurrent()){summary.status='stale';summary.reason='Search or document changed';break;}
+            if(clock()>=deadline){summary.status='timeout';summary.reason='Batch time budget reached';break;}
+            let r;
+            try{r=await execute(query);}catch{summary.status='error';summary.refused++;summary.reason='Pattern may be incomplete; inspect editor';break;}
+            // Count only explicitly committed results. A newer action may
+            // have superseded this batch by the time its promise resumes.
+            if(r.status==='ok'){summary.completed++;summary.matches+=r.count;}
+            else if(r.status==='dense'||r.status==='invalid-regex'||r.status==='invalid'||r.status==='limit'||r.status==='empty'){
+                summary.refused++;summary.reason=r.reason||summary.reason;
+            }else{if(r.status!=='stale'&&r.status!=='cancelled')summary.refused++;summary.status=r.status;summary.reason=r.reason||'Search stopped';break;}
+            let accepted=false;try{accepted=accept(query,r)===true;}catch{summary.status='error';summary.reason='Could not verify batch continuation';break;}
+            if(!accepted){summary.status='stale';summary.reason='Search or document changed';break;}
+            await yieldTask();
+        }
+        if(summary.status==='ok'&&!isCurrent()){summary.status='stale';summary.reason='Search or document changed';}
+        return summary;
+    }
+    return Object.freeze({bounds,batchBounds,isFastLiteral,workerSource,validateReply,createSession,parseBatch,runBatch});
+});
+
+})(regexWorker);
+const svg={exports:{}};
+(function(module){
+'use strict';
+const SIPStaticSvg = (() => {
+// A deliberately restricted, dependency-free SVG data parser.
+// Never attaches or parses arbitrary markup through an HTML renderer.
+// The result is a small typed tree of allowlisted SVG elements,
+// attributes and literal text, not an executable source string.
+const NS='http://www.w3.org/2000/svg';
+function utf8Bytes(s){let n=0;for(const c of s){const cp=c.codePointAt(0);n+=cp<128?1:cp<2048?2:cp<65536?3:4;}return n;}
+const LIMITS=Object.freeze({bytes:262144,nodes:2048,depth:24,attributes:32,geometryNumbers:20000,text:32768});
+const TAGS=new Set('svg g rect circle ellipse line polyline polygon path text tspan title desc'.split(' '));
+const CONTAINERS=new Set(['svg','g']);
+const TEXT=new Set(['text','tspan','title','desc']);
+const COMMON=new Set('fill stroke stroke-width stroke-linecap stroke-linejoin stroke-miterlimit stroke-dasharray stroke-dashoffset fill-rule opacity fill-opacity stroke-opacity transform'.split(' '));
+const TEXT_ATTRS=new Set('x y dx dy font-size font-family font-weight font-style text-anchor dominant-baseline white-space text-decoration'.split(' '));
+const SPEC={
+    svg:new Set(['xmlns','viewBox','width','height','preserveAspectRatio']),
+    g:new Set(),rect:new Set(['x','y','width','height','rx','ry']),
+    circle:new Set(['cx','cy','r']),ellipse:new Set(['cx','cy','rx','ry']),
+    line:new Set(['x1','y1','x2','y2']),polyline:new Set(['points']),polygon:new Set(['points']),
+    path:new Set(['d']),text:TEXT_ATTRS,tspan:TEXT_ATTRS,title:new Set(),desc:new Set()
+};
+const NONNEG=new Set(['width','height','r','rx','ry','stroke-width','stroke-miterlimit','font-size']);
+const COLORS=new Set('none transparent currentColor black white gray grey silver red green blue yellow orange purple navy teal maroon lime aqua fuchsia olive brown pink cyan magenta'.split(' '));
+const NUM='[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?';
+const EXACT_NUMBER=new RegExp('^'+NUM+'$');
+const PATH_ARITY={M:2,L:2,H:1,V:1,C:6,S:4,Q:4,T:2,A:7,Z:0};
+const fail=message=>{throw Object.assign(new Error(message),{code:'UNSAFE_CONTENT'});};
+function scalarText(s){
+    if(typeof s!=='string')fail('SVG literal must be a string.');
+    for(const ch of s){const cp=ch.codePointAt(0);
+        if(cp===0||cp<32&&!['\t','\n','\r'].includes(ch)||cp>=0x7f&&cp<=0x9f||
+            cp>=0xd800&&cp<=0xdfff||cp===0xfffe||cp===0xffff)fail('Unsupported SVG character.');
+    }
+    return s;
+}
+function decode(s){
+    let out='',at=0;
+    while(at<s.length){
+        const next=s.indexOf('&',at);
+        if(next<0){out+=s.slice(at);break;}
+        out+=s.slice(at,next);
+        const m=/^&(?:amp|lt|gt|quot|apos|#[0-9]{1,7}|#x[0-9a-fA-F]{1,6});/.exec(s.slice(next));
+        if(!m)fail('Unknown or unterminated SVG entity.');
+        const name=m[0].slice(1,-1);
+        if(name[0]==='#'){
+            const cp=name[1]==='x'?parseInt(name.slice(2),16):Number(name.slice(1));
+            if(!Number.isInteger(cp)||cp<1||cp>0x10ffff)fail('Invalid SVG scalar reference.');
+            out+=String.fromCodePoint(cp);
+        }else out+=({amp:'&',lt:'<',gt:'>',quot:'"',apos:"'"})[name];
+        at=next+m[0].length;
+    }
+    return scalarText(out);
+}
+function number(s,low=-1000000,high=1000000){
+    if(!EXACT_NUMBER.test(s)||s.length>32)fail('Invalid SVG number.');
+    const n=Number(s);
+    if(!Number.isFinite(n)||n<low||n>high)fail('SVG number outside static diagram limits.');
+    return n;
+}
+// Strict number sequences with whitespace/comma separators. Compact SVG
+// sign separation (e.g. 10-5) is intentionally not accepted here; the
+// author can send an equivalent explicit-space sequence.
+function numberList(s,budget,low=-1000000,high=1000000){
+    if(!s.trim()||/^\s*,|,\s*$|,\s*,/.test(s))fail('Invalid SVG number sequence.');
+    const list=s.trim().split(/(?:\s*,\s*|\s+)/);
+    budget.numbers+=list.length;
+    if(budget.numbers>LIMITS.geometryNumbers)fail('SVG geometry budget exceeded.');
+    return list.map(x=>number(x,low,high));
+}
+function pathData(s,budget){
+    if(!s.length||s.length>65536||/^\s*,|,\s*$|,\s*,|[MmLlHhVvCcSsQqTtAaZz]\s*,|,\s*[MmLlHhVvCcSsQqTtAaZz]/.test(s))fail('Invalid SVG path.');
+    const re=new RegExp('(?:[MmLlHhVvCcSsQqTtAaZz]|'+NUM+')','y'),tokens=[];
+    let i=0;
+    while(i<s.length){
+        const sep=/^[ \t\n\r,]+/.exec(s.slice(i));
+        if(sep)i+=sep[0].length;
+        if(i===s.length)break;
+        re.lastIndex=i;const m=re.exec(s);
+        if(!m)fail('Unknown SVG path token.');
+        tokens.push(m[0]);i=re.lastIndex;
+        if(tokens.length>LIMITS.geometryNumbers*2)fail('SVG path budget exceeded.');
+    }
+    if(!/^M$/i.test(tokens[0]||''))fail('SVG path must begin with moveto.');
+    let t=0;
+    while(t<tokens.length){
+        const command=tokens[t++],arity=PATH_ARITY[command.toUpperCase()];
+        if(arity===undefined)fail('SVG path requires a command.');
+        const params=[];
+        while(t<tokens.length&&!/^[A-Za-z]$/.test(tokens[t]))params.push(tokens[t++]);
+        if(arity===0?params.length!==0:!params.length||params.length%arity!==0)fail('SVG path command arity mismatch.');
+        budget.numbers+=params.length;
+        if(budget.numbers>LIMITS.geometryNumbers)fail('SVG geometry budget exceeded.');
+        params.forEach((x,k)=>{
+            const v=number(x);
+            if(command.toUpperCase()==='A'){
+                if(k%7<2&&v<0)fail('Negative SVG arc radius.');
+                if([3,4].includes(k%7)&&x!=='0'&&x!=='1')fail('Invalid SVG arc flag.');
+            }
+        });
+    }
+    return tokens.join(' ');
+}
+function transform(s,budget){
+    const out=[];let rest=s.trim();
+    while(rest){
+        if(out.length>=8)fail('Too many SVG transforms.');
+        const m=/^(translate|scale|rotate|matrix|skewX|skewY)\s*\(([^()]*)\)/.exec(rest);
+        if(!m)fail('Unsupported SVG transform.');
+        const args=numberList(m[2],budget,-10000,10000),n=args.length;
+        if(!({translate:[1,2],scale:[1,2],rotate:[1,3],matrix:[6],skewX:[1],skewY:[1]})[m[1]].includes(n))fail('Invalid SVG transform arity.');
+        // Avoid pathological skew asymptotes and huge multiplicative scales.
+        if(m[1]==='scale'&&args.some(x=>Math.abs(x)>100)||m[1]==='matrix'&&args.slice(0,4).some(x=>Math.abs(x)>100)||
+            ['skewX','skewY'].includes(m[1])&&Math.abs(args[0])>80)fail('SVG transform exceeds static diagram limits.');
+        out.push(m[1]+'('+args.join(' ')+')');
+        rest=rest.slice(m[0].length).trim();
+        if(rest.startsWith(',')){rest=rest.slice(1).trim();if(!rest)fail('Trailing SVG transform separator.');}
+    }
+    if(!out.length)fail('Empty SVG transform.');
+    return out.join(' ');
+}
+function attribute(tag,name,value,budget){
+    if(!SPEC[tag].has(name)&&(!COMMON.has(name)||tag==='title'||tag==='desc'))fail('Unsupported SVG attribute: '+name);
+    if(value.length>65536)fail('SVG attribute too large.');
+    if(name==='xmlns'){if(value!==NS)fail('Invalid SVG namespace.');return value;}
+    if(name==='d')return pathData(value,budget);
+    if(name==='transform')return transform(value,budget);
+    if(name==='viewBox'){
+        const a=numberList(value,budget);
+        if(a.length!==4||a[2]<0.001||a[3]<0.001)fail('Invalid SVG viewBox.');
+        return a.join(' ');
+    }
+    if(name==='points'){
+        const a=numberList(value,budget);
+        if(a.length%2||a.length<(tag==='polygon'?6:4))fail('Invalid SVG points.');
+        return a.join(' ');
+    }
+    if(name==='stroke-dasharray'){
+        if(value==='none')return value;
+        const a=numberList(value,budget,0,10000);
+        if(a.length>64||!a.some(x=>x>0))fail('Invalid SVG dash array.');
+        return a.join(' ');
+    }
+    if(name==='fill'||name==='stroke'){
+        if(!COLORS.has(value)&&!/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(value))fail('Only literal SVG colors supported.');
+        return value;
+    }
+    if(['opacity','fill-opacity','stroke-opacity'].includes(name))return String(number(value,0,1));
+    const choices={'stroke-linecap':['butt','round','square'],'stroke-linejoin':['miter','round','bevel'],
+        'fill-rule':['nonzero','evenodd'],'font-family':['sans-serif','serif','monospace'],
+        'font-weight':['normal','bold','400','700'],'font-style':['normal','italic'],
+        'white-space':['pre'],'text-decoration':['none','underline'],'text-anchor':['start','middle','end'],'dominant-baseline':['auto','middle','central','hanging','alphabetic'],
+        preserveAspectRatio:['none','xMinYMin','xMidYMid','xMaxYMax','xMinYMin meet','xMidYMid meet','xMaxYMax meet','xMidYMid slice']};
+    if(Object.hasOwn(choices,name)){if(!choices[name].includes(value))fail('Unsupported SVG presentation value.');return value;}
+    // All remaining allowlisted attributes are literal scalar geometry.
+    if(++budget.numbers>LIMITS.geometryNumbers)fail('SVG geometry budget exceeded.');
+    const high=tag==='svg'&&['width','height'].includes(name)?4096:name==='font-size'?256:name==='stroke-width'?256:1000000;
+    return String(number(value,NONNEG.has(name)?0:-1000000,high));
+}
+function parseStaticSvg(markup){return parseStaticSvgWithin(markup,LIMITS.bytes);}
+function parseStaticSvgWithin(markup,byteLimit){
+    if(typeof markup!=='string'||!markup.length||markup.length>byteLimit||utf8Bytes(markup)>byteLimit)fail('SVG exceeds byte limit.');
+    scalarText(markup);markup=markup.replace(/\r\n|\r/g,'\n');
+    const budget={nodes:0,numbers:0,text:0};let root=null,stack=[],i=0;
+    while(i<markup.length){
+        if(markup[i]!=='<'){
+            let end=markup.indexOf('<',i);if(end<0)end=markup.length;
+            const raw=markup.slice(i,end),parent=stack.at(-1);
+            const literal=parent&&TEXT.has(parent.tag)?decode(raw).replace(/\r\n|\r/g,'\n'):raw;
+            if(parent&&TEXT.has(parent.tag)){
+                budget.text+=literal.length;if(budget.text>LIMITS.text)fail('SVG text budget exceeded.');
+                if(literal)parent.children.push(literal);
+            }else if(!/^\s*$/.test(literal))fail('SVG text outside supported text element.');
+            i=end;continue;
+        }
+        const close=/^<\/([A-Za-z][A-Za-z0-9]*)\s*>/.exec(markup.slice(i));
+        if(close){
+            if(stack.at(-1)?.tag!==close[1])fail('Unbalanced SVG close tag.');
+            stack.pop();i+=close[0].length;continue;
+        }
+        const start=/^<([A-Za-z][A-Za-z0-9]*)(?=[\s/>])/.exec(markup.slice(i));
+        if(!start||!TAGS.has(start[1]))fail('Unsupported SVG element or declaration.');
+        const tag=start[1],parent=stack.at(-1);
+        if(!parent?(root!==null||tag!=='svg'):tag==='svg'||!(CONTAINERS.has(parent.tag)||(parent.tag==='text'||parent.tag==='tspan')&&tag==='tspan'))
+            fail('Unsupported SVG element nesting.');
+        if(++budget.nodes>LIMITS.nodes||stack.length>=LIMITS.depth)fail('SVG structural budget exceeded.');
+        const node={tag,attrs:[],children:[]};let p=i+start[0].length,seen=new Set(),self=false;
+        for(;;){
+            const end=/^\s*(\/?)>/.exec(markup.slice(p));
+            if(end){self=end[1]==='/';p+=end[0].length;break;}
+            const a=/^\s+([A-Za-z][A-Za-z0-9-]*)\s*=\s*(?:"([^"<]*)"|'([^'<]*)')/.exec(markup.slice(p));
+            if(!a||seen.has(a[1])||seen.size>=LIMITS.attributes)fail('Malformed, duplicate or excessive SVG attributes.');
+            seen.add(a[1]);node.attrs.push([a[1],attribute(tag,a[1],decode(a[2]??a[3]),budget)]);p+=a[0].length;
+        }
+        if(!parent){
+            // A finite canvas is required. Root namespace is always fixed.
+            if(!seen.has('viewBox')&&!(seen.has('width')&&seen.has('height')))fail('SVG requires viewBox or bounded dimensions.');
+            node.attrs=node.attrs.filter(([k])=>k!=='xmlns');node.attrs.unshift(['xmlns',NS]);root=node;
+        }else parent.children.push(node);
+        if(!self)stack.push(node);
+        i=p;
+    }
+    if(!root||stack.length)fail('SVG must contain exactly one closed root.');
+    return root;
+}
+const escapeText=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const escapeAttr=s=>escapeText(s).replace(/"/g,'&quot;');
+const serialize=n=>'<'+n.tag+n.attrs.map(([k,v])=>' '+k+'="'+escapeAttr(v)+'"').join('')+'>'+n.children.map(c=>typeof c==='string'?escapeText(c):serialize(c)).join('')+'</'+n.tag+'>';
+function prepareStaticSvg(payload,id){
+    if(payload?.kind!=='svg'||typeof id!=='string'||!/^[A-Za-z][A-Za-z0-9_.:-]{0,127}$/.test(id)||
+        /[\r\n]/.test(id)||payload.id!==undefined&&payload.id!==id)fail('Invalid SVG identity.');
+    if(typeof payload.alt!=='string'||payload.alt.length>2048)fail('Invalid SVG alternative text.');
+    const alt=scalarText(payload.alt);
+    if(Array.from(alt).length>1024||/[\r\n\t]/.test(alt))fail('SVG alternative text must be one bounded literal line.');
+    const tree=parseStaticSvg(payload.svg);
+    tree.attrs.push(['id',id],['role','img'],['aria-label',alt],['contenteditable','false']);
+    return {tree,markup:serialize(tree),id};
+}
+// Defense in depth on the LOCAL typed tree, not an SVG/HTML parser in
+// the browser. Validate the entire tree before allocating any DOM node.
+function validatePreparedTree(tree,id){
+    if(typeof id!=='string'||!/^[A-Za-z][A-Za-z0-9_.:-]{0,127}$/.test(id)||/[\r\n]/.test(id))fail('Invalid SVG identity.');
+    const budget={nodes:0,numbers:0,text:0};
+    function visit(n,parent,depth){
+        if(!n||typeof n!=='object'||Object.keys(n).sort().join(',')!=='attrs,children,tag'||
+            !TAGS.has(n.tag)||!Array.isArray(n.attrs)||!Array.isArray(n.children)||n.children.length>LIMITS.nodes+LIMITS.text||
+            ++budget.nodes>LIMITS.nodes||depth>=LIMITS.depth||n.attrs.length>LIMITS.attributes+5)
+            fail('Invalid static SVG tree.');
+        if(!parent?n.tag!=='svg':n.tag==='svg'||!(CONTAINERS.has(parent)||(parent==='text'||parent==='tspan')&&n.tag==='tspan'))
+            fail('Invalid static SVG nesting.');
+        const seen=new Set();
+        const suffix=!parent?[['id',id],['role','img'],['aria-label',null],['contenteditable','false']]:[];
+        const regular=n.attrs.length-suffix.length;
+        if(regular<0||regular>LIMITS.attributes+1)fail('Invalid static SVG attributes.');
+        for(let i=0;i<n.attrs.length;i++){
+            const a=n.attrs[i];
+            if(!Array.isArray(a)||a.length!==2||typeof a[0]!=='string'||typeof a[1]!=='string'||seen.has(a[0]))fail('Invalid static SVG attribute.');
+            const [k,v]=a;seen.add(k);
+            if(i>=regular){
+                const fixed=suffix[i-regular];
+                if(!fixed||k!==fixed[0]||fixed[1]!==null&&v!==fixed[1])fail('Invalid SVG root metadata.');
+                if(k==='aria-label'&&(v.length>2048||Array.from(scalarText(v)).length>1024||/[\r\n\t]/.test(v)))fail('Invalid SVG label.');
+            }else if(attribute(n.tag,k,scalarText(v),budget)!==v)fail('Noncanonical SVG attribute.');
+        }
+        if(!parent&&(n.attrs[0]?.[0]!=='xmlns'||n.attrs[0][1]!==NS||
+            !seen.has('viewBox')&&!(seen.has('width')&&seen.has('height'))))fail('Invalid SVG canvas.');
+        for(const c of n.children){
+            if(typeof c==='string'){
+                if(!c.length||!TEXT.has(n.tag)||c.includes('\r')||(budget.text+=c.length)>LIMITS.text)fail('Invalid static SVG text.');
+                scalarText(c);
+            }else visit(c,n.tag,depth+1);
+        }
+    }
+    visit(tree,null,0);
+    const markup=serialize(tree);
+    // canonical serialization may expand small entity spellings.
+    if(utf8Bytes(markup)>2*LIMITS.bytes)fail('Static SVG serialized size limit.');
+    return markup;
+}
+// Review-only exact canonical payload recognition. The generated
+// serialization can expand accepted entity spellings, hence the same
+// 2x output-bound as validatePreparedTree, not a larger input grammar.
+// Only the fixed root suffix is stripped, never arbitrary attributes.
+function parseCanonicalStaticSvg(markup,id){
+    if(typeof markup!=='string'||markup.length>2*LIMITS.bytes||utf8Bytes(markup)>2*LIMITS.bytes||typeof id!=='string'||
+        !/^[A-Za-z][A-Za-z0-9_.:-]{0,127}$/.test(id)||/[\r\n]/.test(id))return null;
+    const end=markup.indexOf('>');if(end<0)return null;
+    const root=markup.slice(0,end+1),m=/ id="([A-Za-z][A-Za-z0-9_.:-]{0,127})" role="img" aria-label="([^"<>]*)" contenteditable="false">$/.exec(root);
+    if(!m||m[1]!==id||m[2].length>16384)return null;
+    try{
+        const tree=parseStaticSvgWithin(root.slice(0,m.index)+'>'+markup.slice(end+1),2*LIMITS.bytes);
+        tree.attrs.push(['id',id],['role','img'],['aria-label',decode(m[2])],['contenteditable','false']);
+        return validatePreparedTree(tree,id)===markup?tree:null;
+    }catch{return null;}
+}
+function recognizeCanonicalStaticSvg(markup,id){
+    return parseCanonicalStaticSvg(markup,id)!==null;
+}
+function createStaticSvgNode(doc,tree,id){
+    const markup=validatePreparedTree(tree,id);
+    function build(n){
+        const e=doc.createElementNS(NS,n.tag);
+        for(const [k,v] of n.attrs){
+            if(k==='xmlns')e.setAttributeNS('http://www.w3.org/2000/xmlns/','xmlns',v);
+            else e.setAttribute(k,v);
+        }
+        for(const c of n.children)e.appendChild(typeof c==='string'?doc.createTextNode(c):build(c));
+        return e;
+    }
+    const node=build(tree);
+    // Refuse serializer disagreement before the node touches the editor.
+    if(node.outerHTML!==markup)fail('Native SVG serialization cannot be verified.');
+    return node;
+}
+return Object.freeze({parseStaticSvg,prepareStaticSvg,validatePreparedTree,recognizeCanonicalStaticSvg,parseCanonicalStaticSvg,createStaticSvgNode,LIMITS,NS});
+})();
+if(typeof module==='object'&&module.exports)module.exports=SIPStaticSvg;
+
+})(svg);
+const noteSyntax={exports:{}};
+(function(module){
+'use strict';
+// Data-only grammar shared by host evidence checking and the portable
+// editor. Parsing a literal declaration does not authenticate it or
+// certify its relationship to current source, note, or author.
+const NOTE_ATTR='data-spectral-note-context',NOTE_VERSION='sip-note-context-v1';
+const ANCHOR_ATTR='data-spectral-note-anchor-context',ANCHOR_VERSION='sip-note-anchor-context-v1',MAX_OFFSET=2000000;
+const sha=s=>typeof s==='string'&&s.length===64&&/^[0-9a-f]{64}$/.test(s);
+function parseNoteContext(value){
+    if(typeof value!=='string'||value.length!==NOTE_VERSION.length+130)return null;
+    const [version,sourceTextSha256,bindingSha256]=value.split(':');
+    if(version!==NOTE_VERSION||!sha(sourceTextSha256)||!sha(bindingSha256))return null;
+    return {format:NOTE_VERSION,sourceTextSha256,bindingSha256};
+}
+function parseNoteAnchorContext(value){
+    if(typeof value!=='string'||value.length>180)return null;
+    const [version,offset,contextSha256,bindingSha256,...extra]=value.split(':');
+    if(extra.length||version!==ANCHOR_VERSION||typeof offset!=='string'||!/^(?:0|[1-9][0-9]{0,6})$/.test(offset)||/[\r\n]/.test(offset)||
+        Number(offset)>MAX_OFFSET||!sha(contextSha256)||!sha(bindingSha256))return null;
+    return {format:ANCHOR_VERSION,capturedUtf16Offset:Number(offset),contextSha256,bindingSha256};
+}
+module.exports={NOTE_ATTR,NOTE_VERSION,ANCHOR_ATTR,ANCHOR_VERSION,MAX_OFFSET,parseNoteContext,parseNoteAnchorContext};
+
+})(noteSyntax);
+const png={exports:{}};
+(function(module){
+'use strict';
+// Closed host-to-webview descriptor for a locally validated, re-encoded
+// static PNG. Never accept URLs, raw HTML, arbitrary attributes or media
+// paths here. The host separately checks all PNG chunks and decompression.
+(function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.SIPInlinePng=api;})(globalThis,()=>{
+    const MAX_BYTES=393216,MAX_BASE64=524288,MAX_SIDE=2048,MAX_PIXELS=1500000,MAX_BATCH_PIXELS=3000000;
+    const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+    const fail=()=>{throw Error('Invalid closed inline PNG descriptor.');};
+    function validAlt(t){
+        // Restrict HTML attribute serialization to characters with stable
+        // browser representation; preserve accepted text literally.
+        return typeof t==='string'&&Array.from(t).length<=1024&&!/[\x00-\x1f\x7f-\x9f\u00a0<>]/.test(t)&&
+            Array.from(t).every(x=>{const n=x.codePointAt(0);return n<0xd800||n>0xdfff;});
+    }
+    function validBase64(s){
+        if(typeof s!=='string'||s.length<48||s.length>MAX_BASE64||s.length%4!==0||!/^[A-Za-z0-9+/]+={0,2}$/.test(s)||/[\r\n]/.test(s))return false;
+        if(s.endsWith('=='))return (alphabet.indexOf(s[s.length-3])&15)===0;
+        if(s.endsWith('='))return (alphabet.indexOf(s[s.length-2])&3)===0;
+        return true;
+    }
+    const CRC=Uint32Array.from({length:256},(_,i)=>{for(let j=0;j<8;j++)i=(i&1)?(0xedb88320^(i>>>1)):(i>>>1);return i>>>0;});
+    const lookup=new Int16Array(128).fill(-1);for(let i=0;i<alphabet.length;i++)lookup[alphabet.charCodeAt(i)]=i;
+    function inspectCanonical(s){
+        const length=s.length/4*3-(s.endsWith('==')?2:s.endsWith('=')?1:0),b=new Uint8Array(length);
+        let at=0;
+        for(let i=0;i<s.length;i+=4){
+            const a=lookup[s.charCodeAt(i)],c=lookup[s.charCodeAt(i+1)],d=lookup[s.charCodeAt(i+2)],e=lookup[s.charCodeAt(i+3)];
+            b[at++]=(a<<2)|(c>>4);if(at<length)b[at++]=((c&15)<<4)|(d>>2);if(at<length)b[at++]=((d&3)<<6)|e;
+        }
+        const read=i=>((b[i]*256+b[i+1])*256+b[i+2])*256+b[i+3];
+        if(![137,80,78,71,13,10,26,10].every((v,i)=>b[i]===v))fail();
+        let i=8,result;
+        for(const type of ['IHDR','IDAT','IEND']){
+            if(i+12>b.length)fail();
+            const n=read(i),end=i+12+n;
+            if(end>b.length||String.fromCharCode(...b.subarray(i+4,i+8))!==type)fail();
+            let crc=0xffffffff;for(let k=i+4;k<end-4;k++)crc=CRC[(crc^b[k])&255]^(crc>>>8);
+            if(((crc^0xffffffff)>>>0)!==read(end-4))fail();
+            if(type==='IHDR'){
+                if(n!==13||b[i+16]!==8||![2,6].includes(b[i+17])||b[i+18]!==0||b[i+19]!==0||b[i+20]!==0)fail();
+                result={width:read(i+8),height:read(i+12),channels:b[i+17]===2?3:4};
+            }else if(type==='IDAT'){
+                if(n===0)fail();
+                result.compressed=b.subarray(i+8,end-4);
+            }else if(n!==0||end!==b.length)fail();
+            i=end;
+        }
+        if(i!==b.length)fail();return result;
+    }
+    function validate(p){
+        const keys=['kind','id','base64','width','height','alt'];
+        if(!p||Object.keys(p).length!==keys.length||!keys.every(k=>Object.prototype.hasOwnProperty.call(p,k))||
+            p.kind!=='png'||typeof p.id!=='string'||!/^[A-Za-z][A-Za-z0-9_.:-]{0,127}$/.test(p.id)||/[\r\n]/.test(p.id)||
+            !validBase64(p.base64)||!validAlt(p.alt)||!Number.isSafeInteger(p.width)||!Number.isSafeInteger(p.height)||
+            p.width<1||p.height<1||p.width>MAX_SIDE||p.height>MAX_SIDE||p.width*p.height>MAX_PIXELS)fail();
+        const h=inspectCanonical(p.base64);if(h.width!==p.width||h.height!==p.height)fail();
+        return p;
+    }
+    function attributes(p){validate(p);return [['id',p.id],['src','data:image/png;base64,'+p.base64],['alt',p.alt],['width',String(p.width)],['height',String(p.height)],['contenteditable','false']];}
+    const escape=t=>t.replace(/&/g,'&amp;').replace(/"/g,'&quot;');
+    function markup(p){return '<img'+attributes(p).map(([k,v])=>' '+k+'="'+escape(v)+'"').join('')+'>';}
+    function createNode(document,p){const attrs=attributes(p),node=document.createElement('img');for(const [k,v] of attrs)node.setAttribute(k,v);return node;}
+    // Narrow inverse of the fixed typed static carrier, not general HTML.
+    function parseCanonicalMarkup(html,id){
+        if(typeof html!=='string'||html.length>MAX_BASE64+4096)return null;
+        const m=/^<img id="([A-Za-z][A-Za-z0-9_.:-]{0,127})" src="data:image\/png;base64,([A-Za-z0-9+/]+={0,2})" alt="([^"<>]*)" width="([1-9][0-9]{0,3})" height="([1-9][0-9]{0,3})" contenteditable="false">$/.exec(html);
+        if(!m||m[1]!==id)return null;
+        const alt=m[3].replace(/&(?:amp|quot);/g,x=>x==='&amp;'?'&':'"'),p={kind:'png',id,base64:m[2],width:Number(m[4]),height:Number(m[5]),alt};
+        try{return markup(p)===html?p:null;}catch{return null;}
+    }
+    // The host preflight decodes and reencodes; a standalone file has no
+    // trusted host, so verify its compressed scanlines before creating any
+    // img. Feed small chunks with stream backpressure; cancel immediately
+    // on output beyond the exact RGB/RGBA stride × height budget. The
+    // native deflate stream also rejects truncation and trailing junk.
+    async function verifyScanlines(p){
+        validate(p);
+        if(typeof DecompressionStream!=='function'||typeof ReadableStream!=='function')
+            throw Error('PNG scanline verification needs native deflate streaming; no raster opened.');
+        const h=inspectCanonical(p.base64),stride=h.width*h.channels+1,expected=stride*h.height;
+        let inputAt=0,total=0,nextRow=0,rows=0,complete=false;
+        const source=new ReadableStream({pull(controller){
+            if(inputAt===h.compressed.length){controller.close();return;}
+            const end=Math.min(inputAt+1024,h.compressed.length);
+            controller.enqueue(h.compressed.subarray(inputAt,end));inputAt=end;
+        }});
+        const reader=source.pipeThrough(new DecompressionStream('deflate')).getReader();
+        try{
+            for(;;){
+                const {value,done}=await reader.read();
+                if(done)break;
+                if(!ArrayBuffer.isView(value)||value.BYTES_PER_ELEMENT!==1||total+value.byteLength>expected)
+                    throw Error('PNG decoded scanlines exceed expected bounded dimensions.');
+                const end=total+value.byteLength;
+                while(nextRow<end){
+                    if(nextRow<total||value[nextRow-total]>4)throw Error('PNG scanline filter not supported.');
+                    nextRow+=stride;rows++;
+                }
+                total=end;
+            }
+            if(total!==expected||rows!==h.height)throw Error('PNG decoded scanline count differs from declared dimensions.');
+            complete=true;return Object.freeze({width:h.width,height:h.height,channels:h.channels,decodedBytes:total,rows});
+        }finally{
+            if(!complete)try{await reader.cancel();}catch{/* preserve the original proof error */}
+            reader.releaseLock();
+        }
+    }
+    return {MAX_BYTES,MAX_BASE64,MAX_SIDE,MAX_PIXELS,MAX_BATCH_PIXELS,validAlt,validBase64,validate,markup,createNode,parseCanonicalMarkup,verifyScanlines};
+});
+
+})(png);
+const wav={exports:{}};
+(function(module){
+'use strict';
+// Independent bounded webview decoder. No media URL/attributes beyond
+// fixed native controls; no autoplay, loop, pathname or arbitrary HTML.
+(function(root,factory){const api=factory();if(typeof module==='object'&&module.exports)module.exports=api;else root.SIPInlineWav=api;})(globalThis,()=>{
+    const MAX_BYTES=393216,MAX_BASE64=524288,MAX_STAGED_BYTES=1048576,MAX_STAGED_BASE64=1398104,MAX_SECONDS=30,MAX_BATCH_SECONDS=60;
+    const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+    const fail=()=>{throw Error('Invalid closed inline WAV descriptor.');};
+    function validAlt(t){return typeof t==='string'&&Array.from(t).length<=1024&&!/[\x00-\x1f\x7f-\x9f\u00a0<>]/.test(t)&&
+        Array.from(t).every(x=>{const n=x.codePointAt(0);return n<0xd800||n>0xdfff;});}
+    function inspect(s,staged){
+        const maxBytes=staged?MAX_STAGED_BYTES:MAX_BYTES,maxBase64=staged?MAX_STAGED_BASE64:MAX_BASE64;
+        if(typeof s!=='string'||s.length<64||s.length>maxBase64||s.length%4!==0||!/^[A-Za-z0-9+/]+={0,2}$/.test(s)||/[\r\n]/.test(s))fail();
+        if(s.endsWith('==')&&(alphabet.indexOf(s[s.length-3])&15)!==0||s.endsWith('=')&&!s.endsWith('==')&&(alphabet.indexOf(s[s.length-2])&3)!==0)fail();
+        const length=s.length/4*3-(s.endsWith('==')?2:s.endsWith('=')?1:0);
+        if(length<46||length>maxBytes)fail();
+        // Only header bytes are needed to validate fixed-layout PCM;
+        // the base64 grammar above validates the entire data segment.
+        const b=new Uint8Array(45);let at=0;
+        for(let i=0;i<60;i+=4){
+            const a=alphabet.indexOf(s[i]),c=alphabet.indexOf(s[i+1]),d=alphabet.indexOf(s[i+2]),e=alphabet.indexOf(s[i+3]);
+            b[at++]=(a<<2)|(c>>4);b[at++]=((c&15)<<4)|(d>>2);b[at++]=((d&3)<<6)|e;
+        }
+        const tag=(i,t)=>Array.from(t).every((v,j)=>b[i+j]===v.charCodeAt(0));
+        const u16=i=>b[i]+256*b[i+1],u32=i=>u16(i)+65536*u16(i+2);
+        if(!tag(0,'RIFF')||u32(4)!==length-8||!tag(8,'WAVEfmt ')||u32(16)!==16||u16(20)!==1||
+            !tag(36,'data')||u32(40)!==length-44)fail();
+        const channels=u16(22),sampleRate=u32(24),align=channels*2;
+        if(![1,2].includes(channels)||sampleRate<8000||sampleRate>48000||u32(28)!==sampleRate*align||
+            u16(32)!==align||u16(34)!==16||(length-44)%align!==0)fail();
+        const frames=(length-44)/align;if(frames/sampleRate>MAX_SECONDS)fail();
+        return {channels,sampleRate,frames};
+    }
+    function validate(p){
+        const keys=['kind','id','base64','channels','sampleRate','frames','alt'];
+        if(!p||Object.keys(p).length!==keys.length||!keys.every(k=>Object.prototype.hasOwnProperty.call(p,k))||
+            !['wav','staged-wav'].includes(p.kind)||typeof p.id!=='string'||!/^[A-Za-z][A-Za-z0-9_.:-]{0,127}$/.test(p.id)||/[\r\n]/.test(p.id)||!validAlt(p.alt))fail();
+        const h=inspect(p.base64,p.kind==='staged-wav');
+        if(h.channels!==p.channels||h.sampleRate!==p.sampleRate||h.frames!==p.frames)fail();
+        return p;
+    }
+    function attributes(p){validate(p);return [['id',p.id],['src','data:audio/wav;base64,'+p.base64],['aria-label',p.alt],['controls',''],['preload','metadata'],['contenteditable','false']];}
+    const escape=t=>t.replace(/&/g,'&amp;').replace(/"/g,'&quot;');
+    function markup(p){return '<audio'+attributes(p).map(([k,v])=>' '+k+'="'+escape(v)+'"').join('')+'></audio>';}
+    function createNode(document,p){const attrs=attributes(p),n=document.createElement('audio');for(const [k,v] of attrs)n.setAttribute(k,v);return n;}
+    // Only the canonical fixed PCM data carrier is recognized. No src
+    // URL, child source tag, autoplay, loop or author event attribute.
+    function parseCanonicalMarkup(html,id){
+        if(typeof html!=='string'||html.length>MAX_STAGED_BASE64+4096)return null;
+        const m=/^<audio id="([A-Za-z][A-Za-z0-9_.:-]{0,127})" src="data:audio\/wav;base64,([A-Za-z0-9+/]+={0,2})" aria-label="([^"<>]*)" controls="" preload="metadata" contenteditable="false"><\/audio>$/.exec(html);
+        if(!m||m[1]!==id)return null;
+        const alt=m[3].replace(/&(?:amp|quot);/g,x=>x==='&amp;'?'&':'"'),staged=m[2].length>MAX_BASE64;
+        try{
+            const h=inspect(m[2],staged),p={kind:staged?'staged-wav':'wav',id,base64:m[2],channels:h.channels,sampleRate:h.sampleRate,frames:h.frames,alt};
+            return markup(p)===html?p:null;
+        }catch{return null;}
+    }
+    return {MAX_BYTES,MAX_BASE64,MAX_STAGED_BYTES,MAX_STAGED_BASE64,MAX_SECONDS,MAX_BATCH_SECONDS,validate,markup,createNode,parseCanonicalMarkup};
+});
+
+})(wav);
 const link={exports:{}};
 (function(module){
 'use strict';
@@ -3794,8 +4517,614 @@ return Object.freeze({canonicalLink,recognizeTypedLink,createTypedLinkNode,inspe
 if(typeof module==='object'&&module.exports)module.exports=SIPTypedLink;
 
 })(link);
+const authority={exports:{}};
+(function(module,require){
+'use strict';
+// Pure proof for a future standalone native/browser source mode. No file IO,
+// DOM mutation, download, metadata or runtime capability here. The caller
+// must certify exact raw DOM projection and bind this to its current epoch.
+const {editHunks}=require('./sourceProjection');
+const StaticSvg=require('../media/sipStaticSvg');
+const InlinePng=require('../media/sipInlinePng'),InlineWav=require('../media/sipInlineWav'),TypedLink=require('../media/sipTypedLink');
+const {NOTE_ATTR,ANCHOR_ATTR,parseNoteContext,parseNoteAnchorContext}=require('./noteDeclarationSyntax');
+const MAX_BYTES=2*1024*1024;
+const normalizeEol=s=>s.replace(/\r\n|\r/g,'\n');
+const scalar=s=>typeof s==='string'&&Array.from(s).every(c=>!(c.codePointAt(0)>=0xd800&&c.codePointAt(0)<=0xdfff));
+const bytesEqual=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
+function sourceModel(bytes,observedRaw){
+    if(!ArrayBuffer.isView(bytes)||bytes.BYTES_PER_ELEMENT!==1||bytes.byteLength>MAX_BYTES)
+        throw Error('Source proof requires bounded exact UTF-8 bytes.');
+    const baseline=new Uint8Array(bytes.buffer,bytes.byteOffset,bytes.byteLength).slice(),
+        encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
+    const raw=decoder.decode(baseline);
+    if(!bytesEqual(encoder.encode(raw),baseline))throw Error('Source UTF-8 bytes do not round-trip.');
+    if(raw.includes('\0'))throw Error('NUL cannot be round-tripped through an HTML companion.');
+    const logical=normalizeEol(raw);
+    if(observedRaw!==logical)throw Error('Standalone renderer does not preserve exact logical source.');
+    // Raw UTF-16 offsets for all normalized code units; CRLF remains one
+    // indivisible logical newline and Unicode hunk boundaries are scalar.
+    const offsets=[0],eols=new Set();
+    for(let i=0;i<raw.length;){
+        const c=raw[i++];
+        if(c==='\r'){
+            if(raw[i]==='\n'){i++;eols.add('\r\n');}
+            else eols.add('\r');
+        }else if(c==='\n')eols.add('\n');
+        offsets.push(i);
+    }
+    if(offsets.length!==logical.length+1)throw Error('Invalid logical source origin map.');
+    function preview(next,{allowCodeEdit=false}={}){
+        if(!scalar(next)||next.includes('\0')||next.includes('\r')||next.length>MAX_BYTES)throw Error('Invalid logical editor source.');
+        if(next===logical)return {status:'original-bytes',bytes:baseline.slice(),logical};
+        if(allowCodeEdit!==true)throw Error('Compiler-visible source changed; require explicit local source review.');
+        const hunks=editHunks(logical,next);
+        if(hunks===null)throw Error('Source edit exceeds safe mapping budget.');
+        let at=0,candidate='';
+        const insertEol=eols.size===1?[...eols][0]:'\n';
+        for(const h of hunks){
+            if(eols.size>1&&(/\n/.test(logical.slice(h.start,h.end))||/\n/.test(h.text)))
+                throw Error('Mixed line endings with line changes require explicit plain-source review.');
+            if(h.start<at||h.end<h.start||h.end>logical.length)throw Error('Invalid source hunk.');
+            candidate+=raw.slice(offsets[at],offsets[h.start])+h.text.replace(/\n/g,insertEol);
+            at=h.end;
+        }
+        candidate+=raw.slice(offsets[at]);
+        if(normalizeEol(candidate)!==next)throw Error('Source mapping does not reproduce exact logical edit.');
+        const result=encoder.encode(candidate);
+        if(result.length>MAX_BYTES||decoder.decode(result)!==candidate)throw Error('Edited source does not round-trip as bounded UTF-8.');
+        return {status:'explicit-source-preview',bytes:result,logical:next};
+    }
+    return Object.freeze({logical,preview});
+}
+// Detached construction with explicit BRs and literal text nodes. No HTML
+// parse, active markup, implicit block wrapper or synthetic trailing LF.
+function makeSourceFragment(document,logical){
+    if(!scalar(logical)||logical.includes('\0')||logical.includes('\r')||logical.length>MAX_BYTES)
+        throw Error('Invalid exact logical source.');
+    const fragment=document.createDocumentFragment(),lines=logical.split('\n');
+    // Bound DOM allocation independently of text-byte size.
+    if(lines.length>50000)throw Error('Source exceeds standalone line budget.');
+    for(let i=0;i<lines.length;i++){
+        if(i)fragment.appendChild(document.createElement('br'));
+        if(lines[i])fragment.appendChild(document.createTextNode(lines[i]));
+    }
+    return fragment;
+}
+// Explicitly bound exact source, or explicitly reviewed changed bytes, can accompany the rich tree
+// in a VS Code-compatible read-only envelope. One framing LF before and
+// after the fragment is delimiter, not material source whitespace.
+// No path authority, scripts or hidden source edits are introduced.
+// Reuse the exact writer framing in the narrow inverse reader. This is
+// not a general HTML parser or ZIP importer and never authorizes DOM activation.
+const boundCsp="default-src 'none'; script-src 'none'; connect-src 'none'; style-src 'unsafe-inline'; img-src data:; media-src data:; object-src 'none'; frame-src 'none'; form-action 'none'; base-uri 'none'";
+const boundCompanionPrefix='<!DOCTYPE html>\n<html><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="'+boundCsp+'">';
+const boundBodyPrefix='</head><body>\n';
+const boundMetadataPrefix='\n</div>\n<script id="spectralweb-metadata" type="application/json">';
+const boundMetadataEnd='</'+'script>\n</body></html>\n';
+function buildBoundCompanion({opening,fragment,raw,logicalProjection,name,styles=[]}){
+    if(typeof name!=='string'||name.length<1||name.length>255||name==='.'||name==='..'||/[\\/\u0000-\u001f]/.test(name))throw Error('Invalid bound companion source name.');
+    if(!scalar(raw)||raw.includes('\0')||new TextEncoder().encode(raw).length>MAX_BYTES||normalizeEol(raw)!==logicalProjection)throw Error('Companion requires unchanged exact bound source.');
+    if(typeof opening!=='string'||!/^<div\b[^>]*>$/i.test(opening)||! /\sid="editor"/.test(opening)||! /\sdata-source-file="/.test(opening)||typeof fragment!=='string'||new TextEncoder().encode(fragment).length>8*1024*1024)
+        throw Error('Invalid exact editor boundary.');
+    const editorMarkup=opening+fragment;
+    if([...editorMarkup.matchAll(/\sid\s*=\s*["']editor["']/gi)].length!==1||/\sid\s*=\s*["']spectralweb-metadata["']/i.test(editorMarkup)||/<(?:script|iframe|object|embed|form|base)\b/i.test(fragment))
+        throw Error('Unsupported active or ambiguous editor markup; use ordinary rich HTML export.');
+    if(!Array.isArray(styles)||styles.length>8||styles.some(x=>typeof x!=='string'||/<\/style/i.test(x)||/\sid\s*=\s*["'](?:editor|spectralweb-metadata)["']/i.test(x))||styles.reduce((n,x)=>n+x.length,0)>262144)
+        throw Error('Companion styles exceed the isolated preview budget.');
+    const data=JSON.stringify({format:'spectralweb-vscode-html',version:1,sourceFileName:name,plainText:raw}).replace(/[<>&\u2028\u2029]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
+    return boundCompanionPrefix+styles.map(x=>'<style>'+x+'</style>').join('\n')+boundBodyPrefix+opening+'\n'+fragment+boundMetadataPrefix+data+boundMetadataEnd;
+}
+// A single portable, uncompressed archive is useful in a browser: it
+// avoids two potentially blocked downloads and cannot overwrite either
+// original. No ZIP reader, arbitrary path, network or filesystem access.
+const MAX_PAIR_BYTES=24*1024*1024;
+function pairName(name){
+    if(!scalar(name)||name.length===0||new TextEncoder().encode(name).length>230||
+       /[\x00-\x1f\x7f<>:"/\\|?*]/.test(name)||/[. ]$/.test(name)||
+       /^(?:con|prn|aux|nul|conin\$|conout\$|clock\$|com[1-9¹²³]|lpt[1-9¹²³])$/i.test(name.split('.')[0].trimEnd()))
+        throw Error('Pair ZIP requires a portable safe source basename (no paths, device names, trailing dots/spaces or reserved characters).');
+    return name;
+}
+const crcTable=Uint32Array.from({length:256},(_,i)=>{
+    let c=i;for(let n=0;n<8;n++)c=c&1?(c>>>1)^0xedb88320:c>>>1;return c>>>0;
+});
+function crc32(bytes){
+    let c=0xffffffff;for(const b of bytes)c=(c>>>8)^crcTable[(c^b)&255];return (c^0xffffffff)>>>0;
+}
+function buildBoundPairArchive({name,sourceBytes,opening,fragment,logicalProjection,styles=[]}){
+    pairName(name);
+    if(!ArrayBuffer.isView(sourceBytes)||sourceBytes.BYTES_PER_ELEMENT!==1||sourceBytes.byteLength>MAX_BYTES)
+        throw Error('Pair ZIP requires bounded exact UTF-8 source bytes.');
+    if(typeof opening!=='string'||opening.length>65536||typeof fragment!=='string'||fragment.length>8*1024*1024)
+        throw Error('Pair companion editor boundary exceeds bounded serialization budget.');
+    const escaped=name.replace(/&/g,'&amp;');
+    const declared=[...opening.matchAll(/\sdata-source-file="([^"]*)"/g)];
+    if(declared.length!==1||![escaped,escaped.replace(/\u00a0/g,'&nbsp;')].includes(declared[0][1]))
+        throw Error('Pair companion source name does not match the selected basename.');
+    const source=new Uint8Array(sourceBytes.buffer,sourceBytes.byteOffset,sourceBytes.byteLength).slice();
+    const enc=new TextEncoder(),raw=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(source);
+    if(!bytesEqual(enc.encode(raw),source))throw Error('Pair source bytes do not round-trip.');
+    // Build the companion from these exact bytes, not an independent
+    // caller-supplied HTML file or metadata declaration.
+    const companion=enc.encode(buildBoundCompanion({name,opening,fragment,raw,logicalProjection,styles}));
+    if(source.length+companion.length>MAX_PAIR_BYTES)throw Error('Verified pair exceeds standalone ZIP byte budget.');
+    const entries=[[enc.encode(name),source],[enc.encode(name+'.html'),companion]];
+    const locals=entries.reduce((n,[name,data])=>n+30+name.length+data.length,0);
+    const directory=entries.reduce((n,[name])=>n+46+name.length,0);
+    const out=new Uint8Array(locals+directory+22),v=new DataView(out.buffer);
+    const u16=(o,n)=>v.setUint16(o,n,true),u32=(o,n)=>v.setUint32(o,n,true);
+    const flags=0x800,dosDate=0x21; // UTF-8 names; deterministic 1980-01-01, stored method.
+    let l=0,c=locals;
+    for(const [filename,data] of entries){
+        const offset=l,crc=crc32(data),n=filename.length,len=data.length;
+        u32(l,0x04034b50);u16(l+4,20);u16(l+6,flags);u16(l+8,0);
+        u16(l+10,0);u16(l+12,dosDate);u32(l+14,crc);u32(l+18,len);u32(l+22,len);
+        u16(l+26,n);u16(l+28,0);out.set(filename,l+30);out.set(data,l+30+n);l+=30+n+len;
+        u32(c,0x02014b50);u16(c+4,20);u16(c+6,20);u16(c+8,flags);u16(c+10,0);
+        u16(c+12,0);u16(c+14,dosDate);u32(c+16,crc);u32(c+20,len);u32(c+24,len);
+        u16(c+28,n);u16(c+30,0);u16(c+32,0);u16(c+34,0);u16(c+36,0);u32(c+38,0);u32(c+42,offset);
+        out.set(filename,c+46);c+=46+n;
+    }
+    if(l!==locals||c!==locals+directory)throw Error('Pair ZIP offset proof failed.');
+    u32(c,0x06054b50);u16(c+4,0);u16(c+6,0);u16(c+8,2);u16(c+10,2);u32(c+12,directory);u32(c+16,locals);u16(c+20,0);
+    return out;
+}
+// A narrow inverse for our own deterministic stored archive. Parse only
+// two bounded local entries, then independently rebuild and compare every
+// byte (CRC, headers, central directory, names, offsets, metadata, framing).
+// No decompressors, path extraction, filesystem, network or live DOM.
+function readBoundPairArchive(input){
+    if(!ArrayBuffer.isView(input)||input.BYTES_PER_ELEMENT!==1||input.byteLength<100||input.byteLength>MAX_PAIR_BYTES+2048)
+        throw Error('Select a bounded Spectral verified-pair ZIP.');
+    const bytes=new Uint8Array(input.buffer,input.byteOffset,input.byteLength).slice(),v=new DataView(bytes.buffer),dec=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}),enc=new TextEncoder();
+    function readEntry(at,limit){
+        if(!Number.isSafeInteger(at)||at<0||at+30>bytes.length||v.getUint32(at,true)!==0x04034b50)
+            throw Error('Expected exactly two stored Spectral ZIP entries.');
+        const n=v.getUint16(at+26,true),extra=v.getUint16(at+28,true),size=v.getUint32(at+22,true);
+        if(v.getUint16(at+6,true)!==0x800||v.getUint16(at+8,true)!==0||extra!==0||
+            n<1||n>235||size>limit||v.getUint32(at+18,true)!==size||
+            at+30+n+size>bytes.length)throw Error('Unsupported or oversized Spectral ZIP entry.');
+        const nameBytes=bytes.subarray(at+30,at+30+n),name=dec.decode(nameBytes);
+        if(!bytesEqual(enc.encode(name),nameBytes))throw Error('ZIP name does not round-trip.');
+        const next=at+30+n+size,data=bytes.subarray(at+30+n,next);
+        if(crc32(data)!==v.getUint32(at+14,true))throw Error('Spectral ZIP entry CRC mismatch.');
+        return {name,data,next};
+    }
+    const source=readEntry(0,MAX_BYTES),companion=readEntry(source.next,MAX_PAIR_BYTES);
+    const pair=readBoundPairDocuments(source.name,source.data,companion.name,companion.data);
+    // Validate every ZIP byte too, including the exact central directory,
+    // CRC, offsets, metadata, names and lack of hidden extra members.
+    const rebuilt=buildBoundPairArchive({...pair,logicalProjection:pair.logical});
+    if(!bytesEqual(rebuilt,bytes))throw Error('Spectral pair is not the exact canonical archive for these source and companion bytes.');
+    return Object.freeze({...pair,archiveVerified:true});
+}
+// Conventional files can be verified directly (e.g. an offline AI edits
+// the HTML companion in an isolated folder). This does not claim ZIP
+// integrity and does not parse or activate arbitrary document shells.
+function readBoundPairDocuments(sourceName,sourceInput,companionName,companionInput){
+    const name=pairName(sourceName);
+    if(companionName!==name+'.html')throw Error('Expected the matching conventional source and HTML names.');
+    if(!ArrayBuffer.isView(sourceInput)||sourceInput.BYTES_PER_ELEMENT!==1||sourceInput.byteLength>MAX_BYTES||
+       !ArrayBuffer.isView(companionInput)||companionInput.BYTES_PER_ELEMENT!==1||
+       sourceInput.byteLength+companionInput.byteLength>MAX_PAIR_BYTES)
+        throw Error('Selected conventional pair exceeds exact source or companion byte bounds.');
+    const source=new Uint8Array(sourceInput.buffer,sourceInput.byteOffset,sourceInput.byteLength).slice(),
+          companion=new Uint8Array(companionInput.buffer,companionInput.byteOffset,companionInput.byteLength).slice(),
+          dec=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}),enc=new TextEncoder(),
+          raw=dec.decode(source),text=dec.decode(companion);
+    if(!bytesEqual(enc.encode(raw),source)||!bytesEqual(enc.encode(text),companion))
+        throw Error('Selected UTF-8 bytes do not round-trip.');
+    if(!text.startsWith(boundCompanionPrefix)||!text.endsWith(boundMetadataEnd))
+        throw Error('Not the canonical verified-pair companion envelope.');
+    const styles=[];let at=boundCompanionPrefix.length;
+    while(text.startsWith('<style>',at)){
+        if(styles.length>=8)throw Error('Companion styles exceed the isolated budget.');
+        const end=text.indexOf('</style>',at+7);
+        if(end<0)throw Error('Malformed canonical companion style boundary.');
+        styles.push(text.slice(at+7,end));at=end+8;
+        if(text.startsWith('\n<style>',at))at++;
+    }
+    if(!text.startsWith(boundBodyPrefix,at))throw Error('Malformed canonical companion body boundary.');
+    at+=boundBodyPrefix.length;
+    const openingEnd=text.indexOf('>',at)+1,fragmentEnd=text.lastIndexOf(boundMetadataPrefix);
+    if(openingEnd<=at||openingEnd-at>65536||text[openingEnd]!=='\n'||fragmentEnd<openingEnd+1)
+        throw Error('Malformed canonical editor framing.');
+    const opening=text.slice(at,openingEnd),fragment=text.slice(openingEnd+1,fragmentEnd),logical=normalizeEol(raw);
+    // Exact raw source bytes, not the authored metadata, determine
+    // the expected metadata. Compare the whole canonical companion.
+    const rebuilt=enc.encode(buildBoundCompanion({name,opening,fragment,raw,logicalProjection:logical,styles}));
+    if(!bytesEqual(rebuilt,companion))throw Error('Spectral pair is not the exact canonical companion for these source bytes.');
+    return Object.freeze({name,sourceBytes:source,fragment,logical,opening,styles:Object.freeze(styles),
+        sourceByteCount:source.length,companionByteCount:companion.length,
+        envelopeVerified:true,projectionVerified:false,archiveVerified:false});
+}
+// Explicit conventional file import only: recognize the exact native VS
+// Code writer's fixed shell (baseline and current writer identical). The
+// digest covers the entire prefix after masking precisely the two filename
+// fields, and allowing LF/CRLF shell transport. Never parse its scripts or
+// styles as HTML, import them, or dereference sourceUri. Only the checked
+// editor fragment enters the detached closed-material pipeline.
+const nativePrefixDigest='3bdc3d4bafdb4089ea81e44c83b2d55e940fd50253a66dd290018b57432aab49';
+const nativeHead='<!doctype html>\n<html lang="en">\n<head>\n  <meta charset="utf-8">\n  <meta name="generator" content="Spectral Web Rich Editor for VS Code">\n  <title>';
+const nativeEditor='<div id="editor" class="editor" contenteditable="true" data-source-file="';
+const nativeEscape=s=>s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function readNativePairDocuments(sourceName,sourceInput,companionName,companionInput){
+    const name=pairName(sourceName);
+    if(companionName!==name+'.html'||!ArrayBuffer.isView(sourceInput)||sourceInput.BYTES_PER_ELEMENT!==1||
+       sourceInput.byteLength>MAX_BYTES||!ArrayBuffer.isView(companionInput)||companionInput.BYTES_PER_ELEMENT!==1||
+       sourceInput.byteLength+companionInput.byteLength>MAX_PAIR_BYTES)throw Error('Invalid native conventional pair bounds or names.');
+    const source=new Uint8Array(sourceInput.buffer,sourceInput.byteOffset,sourceInput.byteLength).slice(),
+        companion=new Uint8Array(companionInput.buffer,companionInput.byteOffset,companionInput.byteLength).slice(),
+        enc=new TextEncoder(),dec=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}),raw=dec.decode(source),text=dec.decode(companion);
+    if(!bytesEqual(enc.encode(raw),source)||!bytesEqual(enc.encode(text),companion)||raw.includes('\0'))throw Error('Invalid native pair UTF-8.');
+    const escaped=nativeEscape(name),opening=nativeEditor+escaped+'">',start=text.indexOf(opening);
+    if(start<0||start>65536||text.lastIndexOf(opening)!==start)throw Error('Unrecognized native editor boundary.');
+    const after=start+opening.length,frame=/^\r?\n/.exec(text.slice(after,after+2));
+    if(!frame)throw Error('Missing native editor framing.');
+    const prefix=normalizeEol(text.slice(0,after+frame[0].length)),title=nativeHead+escaped+' Spectral Web layer</title>';
+    if(!prefix.startsWith(title)||!prefix.endsWith(opening+'\n'))throw Error('Unrecognized native title or editor identity.');
+    const masked=nativeHead+prefix.slice(nativeHead.length+escaped.length,-(opening.length+1))+nativeEditor+'">\n';
+    if(!globalThis.crypto?.subtle)throw Error('Native shell verification requires local Web Crypto support.');
+    const digest=Array.from(new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256',enc.encode(masked))),b=>b.toString(16).padStart(2,'0')).join('');
+    if(digest!==nativePrefixDigest)throw Error('Unrecognized native VS Code shell; no scripts, styles or partial editor imported.');
+    const metaOpening='<script id="spectralweb-metadata" type="application/json">',metaAt=text.indexOf(metaOpening);
+    if(metaAt<after||text.lastIndexOf(metaOpening)!==metaAt)throw Error('Ambiguous native metadata boundary.');
+    const before=text.slice(Math.max(after,metaAt-12),metaAt),endFrame=/\r?\n<\/div>\r?\n$/.exec(before);
+    if(!endFrame)throw Error('Missing native closing editor framing.');
+    const fragment=text.slice(after+frame[0].length,metaAt-endFrame[0].length);
+    if(metaAt-endFrame[0].length<after+frame[0].length||fragment.length>8*1024*1024||enc.encode(fragment).length>8*1024*1024||
+       /\sid\s*=\s*["'](?:editor|spectralweb-metadata)["']/i.test(fragment)||/<(?:script|iframe|object|embed|form|base)\b/i.test(fragment))
+        throw Error('Unsupported or ambiguous native rich fragment.');
+    const trailer=/<\/script>\r?\n<\/body>\r?\n<\/html>\r?\n$/.exec(text);
+    if(!trailer||trailer.index<metaAt+metaOpening.length)throw Error('Unrecognized native metadata trailer.');
+    const json=normalizeEol(text.slice(metaAt+metaOpening.length,trailer.index));
+    if(json.length>8*1024*1024)throw Error('Native metadata exceeds byte budget.');
+    let data;try{data=JSON.parse(json);}catch{throw Error('Invalid native metadata.');}
+    if(!data||Array.isArray(data)||typeof data!=='object'||data.format!=='spectralweb-vscode-html'||data.version!==1||
+       data.sourceFileName!==name||typeof data.sourceUri!=='string'||data.sourceUri.length>8192||
+       typeof data.savedAt!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(data.savedAt)||
+       !Number.isFinite(Date.parse(data.savedAt))||new Date(data.savedAt).toISOString()!==data.savedAt||
+       data.plainText!==raw)throw Error('Native metadata does not exactly match the supplied source bytes and identity.');
+    const rebuilt=JSON.stringify({format:data.format,version:data.version,sourceFileName:name,sourceUri:data.sourceUri,savedAt:data.savedAt,plainText:raw},null,2)
+        .replace(/[<>&]/g,c=>({'<':'\\u003c','>':'\\u003e','&':'\\u0026'}[c]));
+    if(json!==rebuilt)throw Error('Noncanonical or duplicate native metadata.');
+    // Replace the known outer shell by the local portable wrapper ONLY.
+    // All material still needs exact detached projection, closed grammar,
+    // media proof, independent reconstruction and guarded user confirmation.
+    const portableOpening='<div id="editor" class="editor" contenteditable="true" data-source-file="'+name.replace(/&/g,'&amp;')+'" data-spectral-standalone="true">';
+    return Object.freeze({name,sourceBytes:source,fragment,logical:normalizeEol(raw),opening:portableOpening,styles:Object.freeze([]),
+        sourceByteCount:source.length,companionByteCount:companion.length,
+        envelopeVerified:true,nativeShellVerified:true,projectionVerified:false,archiveVerified:false});
+}
+// Explicit HTML-only mode: derive bytes from the declaration, never from
+// an external file or URI. Reuse the full canonical envelope readers;
+// this is not a fallback for a failed independently selected pair.
+async function readDeclaredSourceCompanion(companionName,input){
+    if(typeof companionName!=='string'||!companionName.endsWith('.html'))
+        throw Error('Select a conventional source.html companion.');
+    const name=pairName(companionName.slice(0,-5));
+    if(!ArrayBuffer.isView(input)||input.BYTES_PER_ELEMENT!==1||input.byteLength>MAX_PAIR_BYTES)
+        throw Error('Declared HTML exceeds the bounded companion byte budget.');
+    const bytes=new Uint8Array(input.buffer,input.byteOffset,input.byteLength).slice(),
+        enc=new TextEncoder(),dec=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}),text=dec.decode(bytes);
+    if(!bytesEqual(enc.encode(text),bytes))throw Error('Declared HTML UTF-8 does not round-trip.');
+    const native=text.startsWith('<!doctype html>'),marker='<script id="spectralweb-metadata" type="application/json">',
+        at=text.indexOf(marker);
+    if(at<0||text.lastIndexOf(marker)!==at)throw Error('Missing or ambiguous source declaration.');
+    const trailer=native?/<\/script>\r?\n<\/body>\r?\n<\/html>\r?\n$/.exec(text):
+        text.endsWith(boundMetadataEnd)?{index:text.length-boundMetadataEnd.length}:null;
+    if(!trailer||trailer.index<at+marker.length||trailer.index-at-marker.length>8*1024*1024)
+        throw Error('Missing or oversized source declaration trailer.');
+    const json=text.slice(at+marker.length,trailer.index);
+    let data;try{data=JSON.parse(json);}catch{throw Error('Invalid source declaration.');}
+    if(!data||Array.isArray(data)||typeof data!=='object'||data.sourceFileName!==name||
+       !scalar(data.plainText)||data.plainText.includes('\0'))
+        throw Error('Invalid declared source identity or text.');
+    const source=enc.encode(data.plainText);
+    if(source.length>MAX_BYTES||source.length+bytes.length>MAX_PAIR_BYTES)
+        throw Error('Declared source exceeds exact source or pair byte budget.');
+    const pair=native?await readNativePairDocuments(name,source,companionName,bytes):
+        readBoundPairDocuments(name,source,companionName,bytes);
+    return Object.freeze({...pair,sourceProvenance:'declared-html'});
+}
+// A closed, read-only open plan for text/BR, canonical static SVG and the native note
+// carrier. This is NOT a general sanitizer or permission to modify the
+// active editor. Unknown material is refused, never silently discarded.
+const NOTE_ALPHABET='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+function exactNotePayload(value){
+    if(typeof value!=='string'||value.length>87384||value.length%4!==0||
+       !/^(?:[A-Za-z0-9+/]*)(?:={1,2})?$/.test(value))throw Error('Unsupported note payload.');
+    const padding=value.endsWith('==')?2:value.endsWith('=')?1:0;
+    if(padding===2&&(NOTE_ALPHABET.indexOf(value[value.length-3])&15)!==0||
+       padding===1&&(NOTE_ALPHABET.indexOf(value[value.length-2])&3)!==0)throw Error('Noncanonical note base64.');
+    const bytes=new Uint8Array(value.length/4*3-padding);let at=0;
+    for(let i=0;i<value.length;i+=4){
+        const a=NOTE_ALPHABET.indexOf(value[i]),b=NOTE_ALPHABET.indexOf(value[i+1]),
+              c=NOTE_ALPHABET.indexOf(value[i+2]),d=NOTE_ALPHABET.indexOf(value[i+3]);
+        if(a<0||b<0||c<0&&value[i+2]!=='='||d<0&&value[i+3]!=='=')throw Error('Unsupported note base64.');
+        if(at<bytes.length)bytes[at++]=(a<<2)|(b>>4);
+        if(at<bytes.length)bytes[at++]=(b<<4)|(c>>2);
+        if(at<bytes.length)bytes[at++]=(c<<6)|d;
+    }
+    const raw=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
+    if(!bytesEqual(new TextEncoder().encode(raw),bytes)||raw.includes('\0'))throw Error('Unsupported note literal UTF-8.');
+    return bytes.length;
+}
+// Literal, bounded presentation declarations only. No CSS parser with
+// URL access, custom properties, functions other than numeric rgb/rgba,
+// positioning, hidden text, animation, imports, escapes or executable CSS.
+const closedColors=new Set('aqua black blue brown coral crimson cyan darkblue darkgray darkgreen darkgrey darkorange darkred deeppink fuchsia gold gray green grey hotpink indigo ivory khaki lavender lightblue lightgray lightgreen lightgrey lime magenta maroon navy olive orange orchid pink plum purple red salmon silver skyblue teal tomato transparent violet white yellow yellowgreen currentcolor inherit'.split(' '));
+const plainNumber=/^(?:0|[1-9][0-9]{0,2})(?:\.[0-9]{1,3})?$/;
+function closedColor(v){
+    if(closedColors.has(v.toLowerCase())||/^#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(v)||v==='var(--spectral-background)')return true;
+    const m=/^(rgb|rgba)\(\s*([0-9]{1,3})\s*,\s*([0-9]{1,3})\s*,\s*([0-9]{1,3})\s*(?:,\s*([01](?:\.[0-9]{1,3})?|\.[0-9]{1,3})\s*)?\)$/.exec(v);
+    return !!m&&[m[2],m[3],m[4]].every(c=>Number(c)<=255)&&(m[1]==='rgba'?m[5]!==undefined&&Number(m[5])<=1:m[5]===undefined);
+}
+function closedFont(v){
+    if(v==='var(--spectral-editor-font)')return true;
+    const families=v.split(',').map(x=>x.trim());
+    return families.length<=5&&families.every(x=>/^(?:"[A-Za-z0-9 -]{1,48}"|'[A-Za-z0-9 -]{1,48}'|[A-Za-z][A-Za-z0-9 -]{0,47})$/.test(x));
+}
+function closedFontSize(v){
+    if(['xx-small','x-small','small','medium','large','x-large','xx-large'].includes(v))return true;
+    const m=/^([0-9]+(?:\.[0-9]{1,3})?)(px|pt)$/.exec(v);
+    if(!m||!plainNumber.test(m[1]))return false;
+    const n=Number(m[1]);return m[2]==='px'?n>=1&&n<=96:n>=1&&n<=72;
+}
+function closedDecoration(v){
+    const keys=v.split(/ +/);if(keys.length>4||new Set(keys).size!==keys.length)return false;
+    if(keys.includes('none'))return keys.length===1;
+    const lines=['underline','overline','line-through'],patterns=['solid','double','dotted','dashed','wavy'];
+    return keys.some(x=>lines.includes(x))&&keys.every(x=>lines.includes(x)||patterns.includes(x))&&keys.filter(x=>patterns.includes(x)).length<=1;
+}
+function validateClosedStyle(style){
+    if(typeof style!=='string'||style.length>1024||/[\x00-\x1f\x7f\\{}<>]/.test(style))throw Error('Unsupported inline appearance; no partial opening.');
+    const entries=style.split(';');if(entries.length>20)throw Error('Unsupported inline appearance; no partial opening.');
+    const seen=new Set();
+    for(let i=0;i<entries.length;i++){
+        const line=entries[i].trim();if(!line){if(i===entries.length-1)continue;throw Error('Unsupported empty style declaration.');}
+        const m=/^([a-z-]+)\s*:\s*(.+)$/.exec(line);if(!m||seen.has(m[1]))throw Error('Invalid or repeated inline style.');
+        const [,key,value]=m;seen.add(key);let safe=false;
+        switch(key){
+            case 'color':case 'background-color':safe=closedColor(value);break;
+            case 'font-family':safe=closedFont(value);break;
+            case 'font-size':safe=closedFontSize(value);break;
+            case 'font-weight':safe=/^(?:normal|bold|bolder|lighter|[1-9]00)$/.test(value);break;
+            case 'font-style':safe=['normal','italic','oblique'].includes(value);break;
+            case 'text-decoration':case 'text-decoration-line':safe=closedDecoration(value);break;
+            case 'white-space':safe=['normal','pre','pre-wrap','nowrap','break-spaces'].includes(value);break;
+            case 'vertical-align':safe=['baseline','sub','super'].includes(value);break;
+        }
+        if(!safe)throw Error('Unsupported inline appearance; no partial opening.');
+    }
+    return style;
+}
+const closedInlineTags=new Set('span b strong i em u s strike small sub sup code mark div p'.split(' '));
+const closedBlockTags=new Set(['div','p']);
+const validRichId=id=>typeof id==='string'&&/^[A-Za-z][A-Za-z0-9_.:-]{0,127}$/.test(id)&&!/[\r\n]/.test(id);
+const closedPlans=new WeakSet(),rasterVerifiedPlans=new WeakSet();
+function planClosedNoteFragment(root,expectedLogical){
+    if(!root||root.nodeType!==11||!root.childNodes||root.childNodes.length>100000||
+       typeof expectedLogical!=='string'||expectedLogical.length>MAX_BYTES)
+        throw Error('Closed opening requires a bounded inert fragment.');
+    const material=[],parts=[],ids=new Set();let notes=0,noteBytes=0,diagrams=0,svgBytes=0,images=0,pixels=0,imageBytes=0,audios=0,audioSeconds=0,audioBytes=0,links=0,visited=0,styleBytes=0;
+    function uniqueId(id){if(id===null)return;if(ids.has(id))throw Error('Unverified or duplicate native rich identity.');ids.add(id);}
+    function accountStyle(v){styleBytes+=v.length;if(styleBytes>1048576)throw Error('Closed appearance aggregate exceeds opening budget.');return validateClosedStyle(v);}
+    function visit(nodes,depth){
+      if(depth>32)throw Error('Closed inline formatting depth exceeds opening budget.');
+      for(const n of nodes){
+        if(++visited>100000)throw Error('Closed rich node count exceeds opening budget.');
+        if(n.nodeType===3){
+            const text=n.data;
+            if(!scalar(text)||text.includes('\0')||text.includes('\r'))throw Error('Unsupported literal source node.');
+            material.push(Object.freeze({kind:'text',text}));parts.push(text);continue;
+        }
+        if(n.nodeType===1&&n.namespaceURI===StaticSvg.NS&&n.localName==='svg'){
+            const id=n.getAttribute('id'),markup=n.outerHTML;
+            if(!StaticSvg.recognizeCanonicalStaticSvg(markup,id))throw Error('Unsupported or active static SVG; no partial opening.');
+            uniqueId(id);svgBytes+=new TextEncoder().encode(markup).length;
+            if(++diagrams>16||svgBytes>1048576)throw Error('Closed static diagram aggregate exceeds opening budget.');
+            material.push(Object.freeze({kind:'svg',id,markup}));continue;
+        }
+        if(n.nodeType!==1||n.namespaceURI!=='http://www.w3.org/1999/xhtml')throw Error('Unsupported rich node; no partial opening.');
+        const tag=n.localName,attrs=Array.from(n.attributes??[]);
+        if(tag==='br'&&!attrs.length&&!n.childNodes.length){
+            material.push(Object.freeze({kind:'br'}));parts.push('\n');continue;
+        }
+        if(closedInlineTags.has(tag)){
+            const pairs=[],seen=new Set();let id=null;
+            for(const attr of attrs){
+                if(attr.namespaceURI!==null||seen.has(attr.name)||!['style','class','id'].includes(attr.name))
+                    throw Error('Unsupported or active inline attribute; no partial opening.');
+                seen.add(attr.name);
+                if(attr.name==='style')accountStyle(attr.value);
+                if(attr.name==='class'){
+                    const classes=attr.value.split(/ +/);
+                    if(!classes.length||classes.some(x=>!/^highlight(?:[1-7])?$/.test(x))||new Set(classes).size!==classes.length)
+                        throw Error('Unsupported inline class; no partial opening.');
+                }
+                if(attr.name==='id'){if(!validRichId(attr.value))throw Error('Unsupported inline identity.');id=attr.value;uniqueId(id);}
+                pairs.push(Object.freeze([attr.name,attr.value]));
+            }
+            material.push(Object.freeze({kind:'style-open',tag,id,attrs:Object.freeze(pairs)}));
+            visit(n.childNodes,depth+1);
+            material.push(Object.freeze({kind:'style-close',tag}));
+            if(closedBlockTags.has(tag))parts.push('\n');
+            continue;
+        }
+        if(tag==='button'&&typeof n.getAttribute==='function'&&n.getAttribute('class')==='spectral-typed-link'){
+            const id=n.getAttribute('id'),markup=n.outerHTML;
+            if(!TypedLink.recognizeTypedLink(markup,id))throw Error('Unsupported passive reference; no partial opening.');
+            uniqueId(id);if(++links>2048)throw Error('Closed passive reference count exceeds opening budget.');
+            material.push(Object.freeze({kind:'link',id,markup}));continue;
+        }
+        if(tag==='img'||tag==='audio'){
+            const id=typeof n.getAttribute==='function'?n.getAttribute('id'):null,markup=n.outerHTML,kind=tag==='img'?'png':'wav',
+                codec=kind==='png'?InlinePng:InlineWav,p=codec.parseCanonicalMarkup(markup,id);
+            if(!p)throw Error('Unsupported or active '+kind.toUpperCase()+' carrier; no partial opening.');
+            uniqueId(id);
+            const decoded=p.base64.length/4*3-(p.base64.endsWith('==')?2:p.base64.endsWith('=')?1:0);
+            if(kind==='png'){
+                pixels+=p.width*p.height;imageBytes+=decoded;
+                if(++images>8||pixels>InlinePng.MAX_BATCH_PIXELS||imageBytes>2097152)
+                    throw Error('Closed raster aggregate exceeds opening budget.');
+            }else{
+                audioSeconds+=p.frames/p.sampleRate;audioBytes+=decoded;
+                if(++audios>8||audioSeconds>InlineWav.MAX_BATCH_SECONDS||audioBytes>2097152)
+                    throw Error('Closed PCM audio aggregate exceeds opening budget.');
+            }
+            material.push(Object.freeze({kind,id,markup}));continue;
+        }
+        if(tag!=='button'||attrs.length>8||n.childNodes.length!==1||n.childNodes[0].nodeType!==3||n.childNodes[0].data!=='N')
+            throw Error('Unsupported rich node; no partial opening.');
+        const values=new Map();
+        for(const a of attrs){
+            if(a.namespaceURI!==null||values.has(a.name)||!['class','data-message','id','type','onclick',NOTE_ATTR,ANCHOR_ATTR,'style'].includes(a.name))
+                throw Error('Unsupported or active note attribute; no partial opening.');
+            values.set(a.name,a.value);
+        }
+        if(values.get('class')!=='note-button'||!values.has('data-message')||
+           values.has('type')&&values.get('type')!=='button'||
+           values.has('onclick')&&values.get('onclick')!=='noteButtonClickHandler(event)')
+            throw Error('Unsupported note descriptor; no partial opening.');
+        const id=values.get('id')??null,base64=values.get('data-message'),
+            noteContext=values.get(NOTE_ATTR)??null,anchorContext=values.get(ANCHOR_ATTR)??null,noteStyle=values.get('style')??null;
+        if(noteStyle!==null)accountStyle(noteStyle);
+        const typedId=id!==null&&/^[A-Za-z][A-Za-z0-9_.:-]{0,127}$/.test(id)&&!/[\r\n]/.test(id)&&values.get('type')==='button';
+        if(id!==null&&!/^spectral-note-[0-9a-f]{32}$/.test(id)&&!typedId)throw Error('Unverified native note identity.');
+        // Preserve advisory declarations literally, not as authority. An
+        // unsupported syntax or missing companion declaration refuses.
+        if(noteContext!==null&&(!typedId||!parseNoteContext(noteContext))||
+            anchorContext!==null&&(noteContext===null||!parseNoteAnchorContext(anchorContext)))
+            throw Error('Unsupported note context declaration.');
+        uniqueId(id);noteBytes+=exactNotePayload(base64);
+        if(++notes>2048||noteBytes>1048576)throw Error('Closed note aggregate exceeds opening budget.');
+        // Attribute ordering is retained as closed enum data. The original
+        // string handler is never carried: the builder uses its own literal.
+        material.push(Object.freeze({kind:'note',id,base64,noteContext,anchorContext,noteStyle,attributes:Object.freeze([...values.keys()])}));
+      }
+    }
+    visit(root.childNodes,0);
+    const logical=parts.join('');
+    if(logical!==expectedLogical)throw Error('Closed material does not preserve the exact verified source.');
+    const plan=Object.freeze({format:'spectral-closed-note-fragment-v1',material:Object.freeze(material),logical,noteCount:notes,diagramCount:diagrams,imageCount:images,audioCount:audios,linkCount:links});
+    closedPlans.add(plan);return plan;
+}
+// Exact ordered comparison without serializing the entire source and
+// potentially megabytes of base64 media for every placement proof.
+function sameClosedMaterial(left,right){
+    if(!closedPlans.has(left)||!closedPlans.has(right)||left.logical!==right.logical||left.material.length!==right.material.length)return false;
+    const exactAttributes=(a,b)=>{
+        let i=0,j=0;
+        for(;;){
+            while(i<a.length&&a[i]==='onclick')i++;
+            while(j<b.length&&b[j]==='onclick')j++;
+            if(i===a.length||j===b.length)return i===a.length&&j===b.length;
+            if(a[i++]!==b[j++])return false;
+        }
+    };
+    for(let i=0;i<left.material.length;i++){
+        const a=left.material[i],b=right.material[i];if(a.kind!==b.kind)return false;
+        switch(a.kind){
+            case 'br':break;
+            case 'text':if(a.text!==b.text)return false;break;
+            case 'style-open':
+                if(a.tag!==b.tag||a.id!==b.id||a.attrs.length!==b.attrs.length)return false;
+                for(let j=0;j<a.attrs.length;j++)if(a.attrs[j][0]!==b.attrs[j][0]||a.attrs[j][1]!==b.attrs[j][1])return false;
+                break;
+            case 'style-close':if(a.tag!==b.tag)return false;break;
+            case 'svg':case 'png':case 'wav':case 'link':
+                if(a.id!==b.id||a.markup!==b.markup)return false;break;
+            case 'note':
+                if(a.id!==b.id||a.base64!==b.base64||a.noteContext!==b.noteContext||a.anchorContext!==b.anchorContext||
+                   a.noteStyle!==b.noteStyle||!exactAttributes(a.attributes,b.attributes))return false;
+                break;
+            default:return false;
+        }
+    }
+    return true;
+}
+// A file cannot grant itself a trusted decoded raster descriptor.
+// Verify each admitted image before the plan may create any live node.
+async function verifyClosedRasterAssets(plan){
+    if(!closedPlans.has(plan))throw Error('Closed opening plan not verified.');
+    for(const atom of plan.material)if(atom.kind==='png'){
+        const descriptor=InlinePng.parseCanonicalMarkup(atom.markup,atom.id);
+        if(!descriptor)throw Error('PNG carrier proof no longer matches.');
+        await InlinePng.verifyScanlines(descriptor);
+    }
+    rasterVerifiedPlans.add(plan);return true;
+}
+function buildClosedNoteFragment(document,plan){
+    if(!closedPlans.has(plan))throw Error('Closed opening plan not verified.');
+    if(plan.imageCount>0&&!rasterVerifiedPlans.has(plan))throw Error('Raster scanline proof required before reconstruction.');
+    const fragment=document.createDocumentFragment(),parents=[fragment];
+    for(const atom of plan.material){
+        const parent=parents.at(-1);
+        if(atom.kind==='text')parent.appendChild(document.createTextNode(atom.text));
+        else if(atom.kind==='br')parent.appendChild(document.createElement('br'));
+        else if(atom.kind==='style-open'){const node=document.createElement(atom.tag);for(const [k,v] of atom.attrs)node.setAttribute(k,v);parent.appendChild(node);parents.push(node);}
+        else if(atom.kind==='style-close'){if(parents.length<2||parent.localName!==atom.tag)throw Error('Closed inline reconstruction stack differs.');parents.pop();}
+        else if(atom.kind==='link'){const v=TypedLink.recognizeTypedLink(atom.markup,atom.id);if(!v)throw Error('Passive reference proof no longer matches.');parent.appendChild(TypedLink.createTypedLinkNode(document,{kind:'link',label:v.label,target:v.target},atom.id));}
+        else if(atom.kind==='svg'){
+            const tree=StaticSvg.parseCanonicalStaticSvg(atom.markup,atom.id);
+            if(!tree)throw Error('Static SVG proof no longer matches.');
+            parent.appendChild(StaticSvg.createStaticSvgNode(document,tree,atom.id));
+        }else if(atom.kind==='png'||atom.kind==='wav'){
+            const codec=atom.kind==='png'?InlinePng:InlineWav,descriptor=codec.parseCanonicalMarkup(atom.markup,atom.id);
+            if(!descriptor)throw Error('Typed media proof no longer matches.');
+            const node=codec.createNode(document,descriptor);
+            if(node.outerHTML!==atom.markup)throw Error('Native media serialization does not match verified carrier.');
+            parent.appendChild(node);
+        }else{
+            const note=document.createElement('button');note.appendChild(document.createTextNode('N'));
+            for(const key of atom.attributes){
+                // No untrusted handler is assigned or evaluated. Use a
+                // fixed descriptor, leaving actual native event hydration
+                // to the separate guarded live-opening transaction.
+                if(key==='onclick')continue;
+                note.setAttribute(key,key==='id'?atom.id:key==='data-message'?atom.base64:key==='type'?'button':key===NOTE_ATTR?atom.noteContext:key===ANCHOR_ATTR?atom.anchorContext:key==='style'?atom.noteStyle:'note-button');
+            }
+            parent.appendChild(note);
+        }
+    }
+    if(parents.length!==1)throw Error('Closed inline reconstruction did not balance.');
+    return fragment;
+}
+// Only the local trusted base stylesheet is used; a closed root style
+// is literal bounded presentation data, not arbitrary archived CSS.
+function verifyClosedPairAppearance(pair,localBaseStyle){
+    if(!pair||pair.envelopeVerified!==true||typeof localBaseStyle!=='string'||!Array.isArray(pair.styles))
+        throw Error('Expected verified pair and local editor appearance.');
+    const name=pairName(pair.name).replace(/&/g,'&amp;'),prefix='<div id="editor" class="editor" contenteditable="true"',
+        suffix=n=>' data-source-file="'+n+'" data-spectral-standalone="true">';
+    let found=false,rootStyle=null;
+    for(const escaped of [name,name.replace(/\u00a0/g,'&nbsp;')]){
+        const end=suffix(escaped);
+        if(pair.opening===prefix+end){found=true;break;}
+        const stylePrefix=prefix+' style="',styleEnd='"'+end;
+        if(pair.opening.startsWith(stylePrefix)&&pair.opening.endsWith(styleEnd)){
+            const encoded=pair.opening.slice(stylePrefix.length,-styleEnd.length),
+                style=encoded.replace(/&(?:amp|quot);/g,x=>x==='&amp;'?'&':'"');
+            if(style.replace(/&/g,'&amp;').replace(/"/g,'&quot;')!==encoded)throw Error('Noncanonical root style attribute.');
+            rootStyle=validateClosedStyle(style);found=true;break;
+        }
+    }
+    if(!found)throw Error('Unsupported editor wrapper appearance; no partial opening.');
+    if(pair.styles.length>1||pair.styles.length===1&&pair.styles[0]!==localBaseStyle)
+        throw Error('Unsupported archived CSS; no partial opening.');
+    return Object.freeze({rootStyle});
+}
+module.exports={sourceModel,normalizeEol,makeSourceFragment,buildBoundCompanion,buildBoundPairArchive,readBoundPairArchive,readBoundPairDocuments,readNativePairDocuments,readDeclaredSourceCompanion,planClosedNoteFragment,sameClosedMaterial,verifyClosedRasterAssets,buildClosedNoteFragment,verifyClosedPairAppearance};
+
+})(authority,function(name){if(name==='./sourceProjection')return projection.exports;if(name==='../media/sipStaticSvg')return svg.exports;if(name==='./noteDeclarationSyntax')return noteSyntax.exports;if(name==='../media/sipInlinePng')return png.exports;if(name==='../media/sipInlineWav')return wav.exports;if(name==='../media/sipTypedLink')return link.exports;throw Error('Unknown fixed source dependency');});
 global.SpectralStandaloneSourceAuthority=Object.freeze(authority.exports);
+global.SpectralDenseSearchIndex=Object.freeze(denseSearch.exports);
+global.SpectralRegexSearchWorker=Object.freeze(regexWorker.exports);
 global.SpectralStandaloneTypedLink=Object.freeze(link.exports);
+global.SpectralStandaloneStaticSvg=Object.freeze(svg.exports);
+global.SpectralStandaloneInlinePng=Object.freeze(png.exports);
+global.SpectralStandaloneInlineWav=Object.freeze(wav.exports);
 })(globalThis);
 // END GENERATED STANDALONE SOURCE CORE
         const isMac = /Mac/i.test(navigator.platform);
@@ -4578,7 +5907,9 @@ function getEditorHTML() {
                var showingSearchResults = document.getElementById("showSearchResults").checked;
                
             if (event.key === 'Enter') {
-                highlightRegexRobust( event.target.value ,id, showingSearchResults);
+                event.preventDefault();
+                const value=event.target.value;
+                void runStandaloneSearchBox(value,id,showingSearchResults,()=>event.target.value===value);
             }});
             
             
@@ -4815,10 +6146,11 @@ function getEditorHTML() {
   // Monotone intersection of ordered text records with nonempty regex
   // matches. Unlike a per-match full scan, each earlier record is skipped
   // once. matchAll advances zero-width matches without adding empty spans.
-  function collectStandaloneHighlightPieces(text, records, regex, limit=Infinity) {
+  function collectStandaloneHighlightPieces(text, records, regex, limit=Infinity, onLimit=null, workerRows=null) {
     let first=0,matchOrdinal=0;
     const pieces=[];
-    for(const match of text.matchAll(regex)){
+    function* preparedHits(){for(const [start,end] of workerRows)yield {0:text.slice(start,end),index:start};}
+    for(const match of workerRows===null?text.matchAll(regex):preparedHits()){
         if(!match[0].length)continue;
         matchOrdinal++;
         const start=match.index,end=start+match[0].length;
@@ -4826,7 +6158,7 @@ function getEditorHTML() {
         for(let i=first;i<records.length&&records[i].start<end;i++){
             const r=records[i],a=Math.max(start,r.start),b=Math.min(end,r.end);
             if(a<b){
-                if(pieces.length>=limit)return null;
+                if(pieces.length>=limit){if(onLimit)onLimit(pieces);return null;}
                 pieces.push({node:r.node,spanStart:a-r.start,spanEnd:b-r.start,absoluteStart:a,absoluteEnd:b,matchOrdinal,matchText:match[0]});
             }
         }
@@ -4857,13 +6189,32 @@ function getEditorHTML() {
     if(previous){
         standaloneHighlightResultSessions.delete(listing);
         if(previous.nav?.parentNode)previous.nav.remove();
-        previous.records.length=0;
+        if(previous.records.indexed)previous.records.dispose();else previous.records.length=0;
     }
     if(listing?.id)stopPopupSpeech(listing.id);
   }
   const standaloneResultRef=node=>typeof WeakRef==='function'?new WeakRef(node):{deref:()=>node};
   function selectStandaloneHighlightResult(session,record){
-    const editor=document.getElementById('editor'),anchor=record.anchor.deref();
+    const editor=document.getElementById('editor');
+    if(record.temporary){
+        const p=record.temporary,n=p.node.deref(),stamp=standaloneDeferredState();
+        if(standaloneHighlightResultSessions.get(session.listing)!==session||editor!==session.editor.deref()||
+           stamp.generation!==p.stamp.generation||stamp.epoch!==p.stamp.epoch||!n||!editor.contains(n)||
+           n.textContent!==p.data||!n.parentElement||n.textContent.slice(p.start,p.end)!==record.text){
+            setStatus('Temporary search result changed or is no longer in this document; run the search again.');return false;
+        }
+        const range=document.createRange();range.setStart(n,p.start);range.setEnd(n,p.end);
+        const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
+        savedEditorRange=range.cloneRange();
+        const rect=range.getBoundingClientRect?.(),box=editor.getBoundingClientRect?.();
+        if(rect&&box){
+            if(editor.scrollHeight>editor.clientHeight)editor.scrollTop+=rect.top-box.top-editor.clientHeight/2;
+            const after=range.getBoundingClientRect();
+            if(after.top<0||after.bottom>window.innerHeight)window.scrollBy(0,after.top-window.innerHeight/2);
+        }else n.parentElement.scrollIntoView({block:'center',inline:'nearest'});
+        return true;
+    }
+    const anchor=record.anchor.deref();
     if(standaloneHighlightResultSessions.get(session.listing)!==session||
         !anchor||editor!==session.editor.deref()||!editor.contains(anchor)||anchor.id!==record.id||
         anchor.textContent!==record.anchorText){
@@ -4878,13 +6229,21 @@ function getEditorHTML() {
     anchor.scrollIntoView({block:'center',inline:'nearest'});
     return true;
   }
-  function displayStandaloneHighlightResults(listing,editor,records){
+  function displayStandaloneHighlightResults(listing,editor,records,temporary=false){
     clearStandaloneHighlightResults(listing);
     const session={listing,editor:standaloneResultRef(editor),records,page:0,all:false,nav:null};
     standaloneHighlightResultSessions.set(listing,session);
     const pages=Math.max(1,Math.ceil(records.length/standaloneHighlightPageSize));
     const render=()=>{
         if(standaloneHighlightResultSessions.get(listing)!==session)return;
+        if(records.indexed){
+            const stamp=standaloneDeferredState();
+            if(editor!==document.getElementById('editor')||records.stamp.generation!==stamp.generation||records.stamp.epoch!==stamp.epoch){
+                listing.textContent='Temporary search results changed; rerun the search.';
+                if(session.nav?.parentNode)session.nav.remove();session.nav=null;
+                setStatus('Temporary search results changed; run the search again.');return;
+            }
+        }
         stopPopupSpeech(listing.id);
         const start=session.all?0:session.page*standaloneHighlightPageSize;
         const end=session.all?records.length:Math.min(records.length,start+standaloneHighlightPageSize);
@@ -4903,21 +6262,36 @@ function getEditorHTML() {
             nav.appendChild(button('Previous',session.all||session.page===0,()=>session.page--));
             nav.appendChild(count);
             nav.appendChild(button('Next',session.all||session.page===pages-1,()=>session.page++));
-            const toggle=button(session.all?'Page view':'Show all',false,()=>{session.all=!session.all;});
-            toggle.title='Show all for whole-list Find, copy or read-aloud. Paged view uses the visible results.';
-            nav.appendChild(toggle);listing.parentNode.insertBefore(nav,listing);session.nav=nav;
+            // Temporary dense pages never materialize the entire list.
+            if(records.indexed){
+                nav.appendChild(button('First',session.page===0,()=>{session.page=0;}));
+                nav.appendChild(button('Last',session.page===pages-1,()=>{session.page=pages-1;}));
+            }else{
+                const toggle=button(session.all?'Page view':'Show all',false,()=>{session.all=!session.all;});
+                toggle.title='Show all for whole-list Find, copy or read-aloud. Paged view uses the visible results.';
+                nav.appendChild(toggle);
+            }
+            listing.parentNode.insertBefore(nav,listing);session.nav=nav;
         }
         const rows=document.createDocumentFragment();
+        if(temporary){
+            const notice=document.createElement('b');notice.textContent=records.indexed?
+                'Temporary preview: '+(records.complete?'':'first ')+records.length+' complete single-node matches (200 per page); no colour applied.'+
+                    (records.omitted?' '+records.omitted+' cross-node hits omitted.':''):
+                'Temporary preview: '+records.length+' complete single-node matches (up to 200); no colour applied.';
+            rows.appendChild(notice);rows.appendChild(document.createElement('br'));
+        }
         for(let i=start;i<end;i++){
-            const record=records[i];
+            const record=records.indexed?records.get(i):records[i];
+            if(!record)continue;
             rows.appendChild(document.createTextNode("#"+(i+1)+"\t"+escapeTextWithLineBreaks(record.beforeText)));
-            const link=document.createElement('a');link.href='#'+record.id;link.textContent=record.text;link.style.display='inline';
+            const link=document.createElement('a');link.href=record.temporary?'#':'#'+record.id;link.textContent=record.text;link.style.display='inline';
             link.addEventListener('click',event=>{event.preventDefault();selectStandaloneHighlightResult(session,record);});
             rows.appendChild(link);
             rows.appendChild(document.createTextNode(escapeTextWithLineBreaks(record.afterText)));
             rows.appendChild(document.createElement('br'));
         }
-        if(!records.length)rows.appendChild(document.createTextNode('No matches.'));
+        if(!records.length)rows.appendChild(document.createTextNode(temporary?'No complete single-node preview matches; narrow the regex.':'No matches.'));
         listing.appendChild(rows);listing.scrollTop=0;
         // Existing popup Find operates on visible results; Show all restores
         // its former full-list behavior. Rehighlight the active popup query.
@@ -4933,6 +6307,7 @@ function getEditorHTML() {
     return '(?<![A-Za-z0-9_$])'+escapeRegex(word)+'(?![A-Za-z0-9_$])';
   }
   const standaloneDoubleClickPieceLimit=16000;
+  let standaloneHighlightLimitRefused=false;
   const standaloneGeneratedSearchHighlights=new WeakSet();
   function reusableStandaloneSearchHighlight(node,start,end,overlapSelector) {
     const span=node.parentElement;
@@ -4996,38 +6371,20 @@ function getEditorHTML() {
     return {pieces,visited};
   }
 
-  function highlightRegexRobust(pattern, colid , showResultsListing=false, literalWord=null) {
-    const editor = document.getElementById('editor');
-    const isCaseInsensitive = document.getElementById('caseInsensitive')?.checked;
-    const regexFlags = isCaseInsensitive ? 'gim' : 'gm';
-    let regex;
-    try{regex=new RegExp(pattern,regexFlags);}catch(error){setStatus("Invalid regex: "+error.message);return 0;}
-
-    const hlColor = randomHilightColor();
-
-    const textNodes = [];
-    const svgGroups = new Map(); // container -> { nodes: [{node,start,end}], text: string }
-    let textWithNewlines = '';
-    let offset = 0;
-    
-    var resultListing = null;
-    var resultDiv = null;
-    const listedRecords=[];
-    if(showResultsListing && colid >= 1 && colid <= 7){
-        resultListing = document.getElementById("searchResults"+colid + "listing");
-        resultDiv = document.getElementById("searchResults"+colid );
-        clearStandaloneHighlightResults(resultListing);
-        resultListing.innerHTML="";
-        resultDiv.style.display="block";
-        makeDraggable("searchResults" + colid, "searchResults"+colid+"Header");
-        resultListing.addEventListener('copy', copyHandler);
-        hideTools();
+  function captureStandaloneHighlightStreams(editor,budget=false){
+    const textNodes=[],svgGroups=new Map();
+    let textWithNewlines='',offset=0,visited=0,units=0,partCount=0,over=false;
+    function reserve(n,part=false){
+        if(over)return false;
+        if(budget&&((units+=n)>4*1024*1024||(part&&++partCount>150000))){over=true;return false;}
+        return true;
     }
-
-    let visited=0;
+    function append(text){if(reserve(text.length)){textWithNewlines+=text;offset+=text.length;}}
     // Traverse and build newline-aware text + offset map
-    function traverse(node) {
+    function traverse(node,depth=0) {
+        if(over)return;
         visited++;
+        if(budget&&(visited>500000||depth>256)){over=true;return;}
         if (node.nodeType === Node.TEXT_NODE) {
             const text = node.textContent;
             const isSvg = node.parentNode && node.parentNode.namespaceURI === 'http://www.w3.org/2000/svg';
@@ -5039,17 +6396,19 @@ function getEditorHTML() {
                     if (!grp) {
                         grp = { nodes: [], text: '' };
                         svgGroups.set(container, grp);
+                        if(budget&&svgGroups.size>=4096){over=true;return;}
                     }
                     const start = grp.text.length;
+                    if(!reserve(text.length,true))return;
                     grp.nodes.push({ node, start, end: start + text.length });
                     grp.text += text;
                 } else {
+                    if(!reserve(0,true))return;
                     textNodes.push({ node, start: offset, end: offset + text.length });
                 }
             }
             if (!isSvg) {
-                textWithNewlines += text;
-                offset += text.length;
+                append(text);
             }
         } else if (node.nodeType === Node.ELEMENT_NODE || node.nodeType === Node.DOCUMENT_FRAGMENT_NODE) {
             const tag = node.tagName?.toLowerCase();
@@ -5058,31 +6417,213 @@ function getEditorHTML() {
                 node.matches?.('button,textarea,input,style,script,img,picture,audio,video,canvas,object,embed,iframe,.note-button,.image-button-reveal,.spectral-attachment,.cursor,.cursor-marker,.line-number'))return;
 
             if (['div', 'p', 'li', 'tr', 'br'].includes(tag)) {
-                textWithNewlines += '\n';
-                offset++;
+                append('\n');
             }
 
             for (const child of node.childNodes) {
-                traverse(child);
+                traverse(child,depth+1);
             }
 
             if (['div', 'p', 'li', 'tr'].includes(tag)) {
-                textWithNewlines += '\n';
-                offset++;
+                append('\n');
             }
         }
     }
 
+    traverse(editor);
+    if(over)throw Error('Search exceeds bounded regex snapshot size.');
+    return {textNodes,svgGroups,textWithNewlines,visited};
+  }
+  function standaloneRegexStreams(snapshot){
+    return [{text:snapshot.textWithNewlines,nodes:snapshot.textNodes},...snapshot.svgGroups.values()];
+  }
+  function sameStandaloneRegexStreams(a,b){
+    const x=standaloneRegexStreams(a),y=standaloneRegexStreams(b);
+    return x.length===y.length&&x.every((p,i)=>p.text===y[i].text&&p.nodes.length===y[i].nodes.length&&
+        p.nodes.every((n,j)=>{const q=y[i].nodes[j];return n.node===q.node&&n.start===q.start&&n.end===q.end;}));
+  }
+  let standaloneRegexSearchSession=null,standaloneRegexSearchSerial=0;
+  function beginStandaloneRegexOperation(){
+    const serial=++standaloneRegexSearchSerial;standaloneRegexSearchSession?.cancel();return serial;
+  }
+  function standaloneRegexFlags(explicit='',insensitive=false){
+    // Preserve portable gm as the base; interactive popup flags now
+    // honour advertised JS flags rather than dropping them.
+    const flags=new Set(String(explicit||'').replace(/[gm]/g,'').split('').filter(Boolean));
+    if(insensitive||flags.has('i'))flags.add('i');
+    const prefix=flags.has('i')?'gim':'gm';flags.delete('i');return prefix+Array.from(flags).join('');
+  }
+  function standaloneRegexStamp(){
+    const stamp=standaloneDeferredState();return {...stamp,editor:document.getElementById('editor'),filename:currentFileName};
+  }
+  function ownsStandaloneRegex(serial){return serial===standaloneRegexSearchSerial;}
+  function sameStandaloneRegexStamp(a,b){
+    return a.generation===b.generation&&a.epoch===b.epoch&&a.editor===b.editor&&a.filename===b.filename;
+  }
+  async function runStandaloneInteractiveRegex(pattern,colid,{serial,flags,listing,inputCurrent=()=>true,label=null}){
+    const source=String(pattern??''),api=globalThis.SpectralRegexSearchWorker,stamp=standaloneRegexStamp(),editor=stamp.editor;
+    const current=()=>ownsStandaloneRegex(serial)&&sameStandaloneRegexStamp(stamp,standaloneRegexStamp())&&inputCurrent();
+    function finish(status,count=0,reason=''){return {status,count,reason,stamp:standaloneRegexStamp()};}
+    function stale(){
+        if(ownsStandaloneRegex(serial))setStatus('Search input or document changed; rerun the search. Nothing coloured.');
+        return finish('stale',0,'Search or document changed');
+    }
+    function refuse(status,reason){
+        if(ownsStandaloneRegex(serial))setStatus(reason+'; no colour or results changed.');
+        return finish(status,0,reason);
+    }
+    function report(count){
+        if(standaloneHighlightLimitRefused)return finish('dense',0,'Too many persistent highlight pieces');
+        if(label)setStatus(`${label}: ${count} highlight result${count===1?'':'s'}.`);
+        return finish('ok',count);
+    }
+    let adopting=false;
+    const options={flags};
+    try{
+        if(!current())return stale();
+        if(!source){setStatus('Enter a search pattern.');return finish('empty',0,'No pattern');}
+        if(api?.isFastLiteral(source,flags)??(/^[A-Za-z0-9_]{1,64}$/.test(source)&&/^[gim]{1,3}$/.test(flags)&&flags.includes('g'))){
+            adopting=true;return report(highlightRegexRobust(source,colid,listing,null,null,options));
+        }
+        if(!api)return refuse('unavailable','Regex worker unavailable');
+        if(source.length>api.bounds.pattern)return refuse('invalid','Regex exceeds the pattern budget');
+        const captured=captureStandaloneHighlightStreams(editor,true);
+        if(!current())return stale();
+        standaloneRegexSearchSession??=api.createSession();
+        setStatus('Searching in a cancellable worker…');
+        const reply=await standaloneRegexSearchSession.run({pattern:source,flags,streams:standaloneRegexStreams(captured).map(s=>s.text)});
+        if(!current())return stale();
+        if(reply.status!=='ok'){
+            const reason={timeout:'Regex exceeded its time limit',limit:'Regex exceeded its match budget',
+                invalid:'Regex or source exceeds the worker budget','invalid-regex':'Invalid regex',unavailable:'Regex worker unavailable',
+                error:'Regex worker failed',cancelled:'Search cancelled'}[reply.status]||'Regex worker refused';
+            return refuse(reply.status,reason);
+        }
+        const verified=captureStandaloneHighlightStreams(editor,true);
+        if(!current()||!sameStandaloneRegexStreams(captured,verified))return stale();
+        adopting=true;return report(highlightRegexRobust(source,colid,listing,null,{snapshot:verified,rows:reply.rows,flags},options));
+    }catch{
+        const reason=adopting?'Search highlighting may be incomplete; inspect current editor and undo if needed.':'Regex search could not complete safely; no search result adopted.';
+        if(ownsStandaloneRegex(serial))setStatus(reason);return finish('error',0,reason);
+    }
+  }
+  async function runStandaloneSearchBox(pattern,colid,listing,inputCurrent=()=>true){
+    const serial=beginStandaloneRegexOperation(),insensitive=document.getElementById('caseInsensitive')?.checked;
+    const r=await runStandaloneInteractiveRegex(pattern,colid,{serial,flags:standaloneRegexFlags('',insensitive),listing,
+        inputCurrent:()=>inputCurrent()&&insensitive===document.getElementById('caseInsensitive')?.checked&&listing===document.getElementById('showSearchResults').checked});
+    return r.count;
+  }
+  async function runStandalonePopupHighlight(pattern,colid,explicitFlags=''){
+    const serial=beginStandaloneRegexOperation(),r=await runStandaloneInteractiveRegex(pattern,Number.parseInt(colid,10)||1,
+        {serial,flags:standaloneRegexFlags(explicitFlags,false),listing:false,label:'hl'});
+    return r.count;
+  }
+  async function runStandaloneRegexBatch(raw){
+    const serial=beginStandaloneRegexOperation(),api=globalThis.SpectralRegexSearchWorker;
+    if(!api){setStatus('Regex worker unavailable; batch not started.');return null;}
+    const parsed=api.parseBatch(raw);
+    if(parsed.status!=='ok'){setStatus('Multi-Regex: '+parsed.reason+'. Nothing coloured.');return null;}
+    const insensitive=document.getElementById('caseInsensitive')?.checked,listing=document.getElementById('showSearchResults')?.checked;
+    let stamp=standaloneRegexStamp();
+    const optionCurrent=()=>insensitive===document.getElementById('caseInsensitive')?.checked&&listing===document.getElementById('showSearchResults')?.checked;
+    const current=()=>ownsStandaloneRegex(serial)&&sameStandaloneRegexStamp(stamp,standaloneRegexStamp())&&optionCurrent();
+    const summary=await api.runBatch(parsed.queries,{current,execute:q=>runStandaloneInteractiveRegex(q.pattern,q.colid,
+        {serial,flags:standaloneRegexFlags(q.flags,insensitive),listing,inputCurrent:current}),
+        accept(q,r){
+            if(!ownsStandaloneRegex(serial)||!optionCurrent()||!sameStandaloneRegexStamp(r.stamp,standaloneRegexStamp()))return false;
+            stamp=r.stamp;
+            if((r.status==='ok'||r.status==='dense')&&q.colid>=1&&q.colid<=7){
+                const box=document.getElementById('searchBox'+q.colid);if(box)box.value=q.pattern;
+            }
+            return true;
+        }});
+    if(ownsStandaloneRegex(serial))setStatus(`Multi-Regex: ${summary.matches} highlight results from ${summary.completed}/${summary.total} patterns.${summary.refused?' '+summary.refused+' refused.':''}${summary.status!=='ok'||summary.reason?' '+summary.reason+'.':''}`);
+    return summary;
+  }
+  function highlightRegexRobust(pattern, colid , showResultsListing=false, literalWord=null,prepared=null,options=null) {
+    standaloneHighlightLimitRefused=false;
+    const editor = document.getElementById('editor');
+    const isCaseInsensitive = document.getElementById('caseInsensitive')?.checked;
+    const regexFlags=options?.flags??(isCaseInsensitive?'gim':'gm');
+    let regex;
+    try{if(prepared){if(prepared.flags!==regexFlags)throw Error("Stale regex flags.");}else regex=new RegExp(pattern,regexFlags);}catch(error){setStatus("Invalid regex: "+error.message);return 0;}
+
+    const hlColor = randomHilightColor();
+
+    let textNodes=[],svgGroups=new Map(),textWithNewlines='';
+
+    var resultListing = null;
+    var resultDiv = null;
+    const listedRecords=[];
+    if(showResultsListing && colid >= 1 && colid <= 7){
+        resultListing = document.getElementById("searchResults"+colid + "listing");
+        resultDiv = document.getElementById("searchResults"+colid );
+
+    }
+
+    let visited=0;
     const doubleClick=!showResultsListing&&colid===0&&typeof literalWord==='string'&&literalWord.length>0&&
         !/[\r\n]/.test(literalWord)&&pattern===standaloneDoubleClickPattern(literalWord);
-    const limit=doubleClick?standaloneDoubleClickPieceLimit:Infinity;
-    function tooDense(){setStatus('Too many persistent word-highlight pieces; use a more specific token. Nothing changed.');return 0;}
+    const limit=standaloneDoubleClickPieceLimit;
+    // Preserve first complete hits only for a deliberately bounded
+    // navigation preview. A text piece of a multi-node match is not
+    // advertised as if it were the whole matching term.
+    const previewGroups=[];
+    function addPreviewGroup(pieces){if(resultListing)previewGroups.push(pieces);}
+    function tooDense(){
+        standaloneHighlightLimitRefused=true;
+        if(resultListing){
+            let records=[];
+            const stamp=standaloneDeferredState();
+            for(const pieces of previewGroups){
+                for(const piece of pieces){
+                    if(records.length>=200)break;
+                    const data=piece.node.textContent,start=piece.spanStart,end=piece.spanEnd;
+                    if(data.slice(start,end)!==piece.matchText)continue;
+                    records.push({text:piece.matchText,beforeText:data.slice(Math.max(0,start-40),start),afterText:data.slice(end,end+40),
+                        temporary:{node:standaloneResultRef(piece.node),start,end,data,stamp}});
+                }
+                if(records.length>=200)break;
+            }
+            const builder=globalThis.SpectralDenseSearchIndex?.create(pattern,regexFlags);
+            if(builder){
+                // Original ordered source stream and independent diagram
+                // label streams; a second regex semantics is not invented.
+                let ok=builder.addStream(textWithNewlines,textNodes);
+                if(ok)for(const grp of svgGroups.values())if(!builder.addStream(grp.text,grp.nodes)){ok=false;break;}
+                const index=builder.finish();
+                if(index.complete||(index.length&&index.reason.startsWith('temporary '))){
+                    records={indexed:true,stamp,
+                        get length(){return index.length;},get complete(){return index.complete;},get omitted(){return index.omitted;},
+                        dispose:()=>index.dispose(),
+                        get(i){
+                            const p=index.read(i);if(!p)return null;
+                            return {text:p.text,beforeText:p.beforeText,afterText:p.afterText,
+                                temporary:{node:standaloneResultRef(p.node),start:p.start,end:p.end,data:p.data,stamp}};
+                        }
+                    };
+                }else index.dispose();
+            }
+            resultDiv.style.display='block';makeDraggable("searchResults"+colid,"searchResults"+colid+"Header");
+            resultListing.addEventListener('copy',copyHandler);hideTools();
+            displayStandaloneHighlightResults(resultListing,editor,records,true);
+            setStatus(records.indexed?
+                'Nothing coloured. Temporary literal navigation: '+(records.complete?'':'first ')+records.length+' complete one-node matches; 200 per page. Narrow the regex to apply colour.':
+                'Too many persistent highlight pieces. Nothing coloured. Temporary preview: up to 200 complete single-node matches; narrow the regex to apply colour.');
+        }else{
+            setStatus('More than '+limit+' persistent highlight pieces; narrow the word or regex. Nothing changed.'+(doubleClick?'':' Enable Show search results for a temporary preview.'));
+        }
+        return 0;
+    }
     const flat=doubleClick?planStandaloneFlatLiteralHighlights(editor,regex,literalWord,limit):null;
     if(flat?.limited)return tooDense();
-    if(!flat)traverse(editor);
-    else visited=flat.visited;
-    const highlights=flat?flat.pieces:collectStandaloneHighlightPieces(textWithNewlines,textNodes,regex,limit);
+    if(!flat){
+        const snapshot=prepared?prepared.snapshot:captureStandaloneHighlightStreams(editor);
+        ({textNodes,svgGroups,textWithNewlines,visited}=snapshot);
+    }else visited=flat.visited;
+    const highlights=flat?flat.pieces:collectStandaloneHighlightPieces(textWithNewlines,textNodes,regex,limit,addPreviewGroup,prepared?prepared.rows[0]:null);
     if(!highlights)return tooDense();
+    addPreviewGroup(highlights);
     const bulk=visited>=4096||highlights.length>=256;
 
     if(resultListing){
@@ -5149,19 +6690,31 @@ function getEditorHTML() {
     // Plan SVG matches and capture clean-label fills before changing any
     // live DOM. Existing overlapping highlights use the established clear
     // and fresh-style path because their parent may change.
-    const svgRegex=new RegExp(regex.source,regex.flags),svgPlans=[],svgFills=new Map();
-    let remaining=limit-highlights.length;
+    const svgRegex=prepared?null:new RegExp(regex.source,regex.flags),svgPlans=[],svgFills=new Map();
+    let remaining=limit-highlights.length,streamIndex=1;
     for(const grp of svgGroups.values()){
+        const rows=prepared?prepared.rows[streamIndex++]:null;
         if(!grp.text)continue;
-        const pieces=collectStandaloneHighlightPieces(grp.text,grp.nodes,svgRegex,remaining);
+        const pieces=collectStandaloneHighlightPieces(grp.text,grp.nodes,svgRegex,remaining,addPreviewGroup,rows);
         if(!pieces)return tooDense();
+        addPreviewGroup(pieces);
         remaining-=pieces.length;
-        for(const {node} of pieces){
-            const parent=node.parentNode;
-            if(parent&&!node.parentElement?.closest(overlapSelector)&&!svgFills.has(parent))
-                svgFills.set(parent,parent instanceof Element?getComputedStyle(parent).fill:null);
-        }
         if(pieces.length)svgPlans.push(pieces);
+    }
+    // No result UI, layout reads or persistent DOM changes until the
+    // entire source + all independent SVG streams fit the same budget.
+    if(resultListing){
+        clearStandaloneHighlightResults(resultListing);
+        resultListing.innerHTML="";
+        resultDiv.style.display="block";
+        makeDraggable("searchResults" + colid, "searchResults"+colid+"Header");
+        resultListing.addEventListener('copy', copyHandler);
+        hideTools();
+    }
+    for(const pieces of svgPlans)for(const {node} of pieces){
+        const parent=node.parentNode;
+        if(parent&&!node.parentElement?.closest(overlapSelector)&&!svgFills.has(parent))
+            svgFills.set(parent,parent instanceof Element?getComputedStyle(parent).fill:null);
     }
     let totalMatches=0,skipped=0;
     const colorSel=document.getElementById("colorChooser").value;
@@ -5494,7 +7047,7 @@ function needsStandaloneOpeningHydration(root){
 let standaloneSourceBinding=null,standaloneSourceLoadBusy=false;
 function exactSourceStatus(message){
     const label=document.getElementById('exactSourceStatus');
-    if(label)label.textContent=message;
+    if(label)label.textContent=(standaloneSourceBinding?.sourceProvenance==='declared-html'?'HTML-declared source (no independent source file checked). ':'')+message;
     const button=document.getElementById('downloadExactSource');
     if(button)button.disabled=!standaloneSourceBinding;
     const companion=document.getElementById('downloadExactCompanion');
@@ -5550,7 +7103,7 @@ async function selectStandaloneExactSource(file,mode){
             let priorSource=null;
             if(standaloneSourceBinding?.editor===editor&&standaloneSourceBinding.documentName===currentFileName){
                 const old=standaloneSourceBinding,decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
-                priorSource={name:old.name,originalUtf8:decoder.decode(old.model.preview(old.model.logical).bytes),candidateVerified:false};
+                priorSource={name:old.name,...(old.sourceProvenance?{sourceProvenance:old.sourceProvenance}:{}),originalUtf8:decoder.decode(old.model.preview(old.model.logical).bytes),candidateVerified:false};
                 try{
                     const candidate=old.model.preview(standaloneExactProjection(editor),{allowCodeEdit:true});
                     priorSource.candidateUtf8=decoder.decode(candidate.bytes);priorSource.candidateVerified=true;
@@ -5611,6 +7164,7 @@ function reviewStandaloneSourceDownload(binding,candidate,emit,pair){
     if(typeof d.showModal!=='function')throw Error('Changed source needs a browser with local source review dialog.');
     const text=(tag,value)=>{const n=document.createElement(tag);n.textContent=value;return n;};
     d.append(text('h2',pair?'Review changed source before pair download':'Review changed source before download'),text('p','Exact computed UTF-8 bytes: '+candidate.bytes.length+'. The browser may normalise line endings in this displayed text; the downloaded bytes are independently verified.'));
+    if(binding.sourceProvenance==='declared-html')d.append(text('p','Original bytes here are derived from the HTML declaration; no independent source file was checked.'));
     if(pair)d.append(text('p','This ZIP contains the proposed source and matching current rich companion. It does not save, overwrite or rebind your original files. Extract into a separate folder to review.'));
     const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
     const original=binding.model.preview(binding.model.logical);
@@ -5680,6 +7234,222 @@ function verifiedStandalonePairDownload(){
     if(candidate.status==='original-bytes'){emit();return;}
     reviewStandaloneSourceDownload(binding,candidate,emit,true);
 }
+// Only our own deterministic pair format is accepted. The template's
+// inert content is inspected, never imported or adopted into the editor.
+async function readStandaloneVerifiedPair(file){
+    if(!file||typeof file.name!=='string'||!file.name.toLowerCase().endsWith('.zip')||
+        !Number.isSafeInteger(file.size)||file.size<100||file.size>24*1024*1024+2048)
+        throw Error('Select a bounded Spectral verified-pair ZIP.');
+    const bytes=new Uint8Array(await file.arrayBuffer());
+    if(bytes.length!==file.size)throw Error('Selected ZIP byte count changed.');
+    return projectStandaloneVerifiedPair(SpectralStandaloneSourceAuthority.readBoundPairArchive(bytes));
+}
+async function readStandaloneConventionalPair(files){
+    const selected=Array.from(files??[]);
+    if(selected.length!==2||selected.some(f=>!f||!exactSourceFileName(f.name)||
+       !Number.isSafeInteger(f.size)||f.size<0))
+        throw Error('Select exactly two local files: source and matching source.html companion.');
+    const source=selected.find(f=>selected.some(g=>g!==f&&g.name===f.name+'.html'));
+    const companion=selected.find(f=>f!==source);
+    if(!source||!companion||source.size>2*1024*1024||source.size+companion.size>24*1024*1024)
+        throw Error('Select the matching conventional source and HTML companion within byte bounds.');
+    const [sourceBytes,companionBytes]=await Promise.all([source.arrayBuffer(),companion.arrayBuffer()]);
+    if(sourceBytes.byteLength!==source.size||companionBytes.byteLength!==companion.size)
+        throw Error('Selected source or companion byte count changed.');
+    const input=[source.name,new Uint8Array(sourceBytes),companion.name,new Uint8Array(companionBytes)];
+    // A native shell has a distinct exact generator signature. Never fall
+    // back from a failed portable verification into permissive HTML import.
+    const nativePrefix=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(input[3].subarray(0,15),{stream:true});
+    const pair=nativePrefix.startsWith('<!doctype html>')?
+        await SpectralStandaloneSourceAuthority.readNativePairDocuments(...input):
+        SpectralStandaloneSourceAuthority.readBoundPairDocuments(...input);
+    return projectStandaloneVerifiedPair(pair);
+}
+async function readStandaloneDeclaredCompanion(file){
+    if(!file||!exactSourceFileName(file.name)||!file.name.endsWith('.html')||
+        !Number.isSafeInteger(file.size)||file.size<0||file.size>24*1024*1024)
+        throw Error('Select one bounded Spectral source.html companion.');
+    const bytes=new Uint8Array(await file.arrayBuffer());
+    if(bytes.length!==file.size)throw Error('Selected HTML byte count changed.');
+    return projectStandaloneVerifiedPair(await SpectralStandaloneSourceAuthority.readDeclaredSourceCompanion(file.name,bytes));
+}
+function projectStandaloneVerifiedPair(pair){
+    let at=-1,tags=0;
+    while((at=pair.fragment.indexOf('<',at+1))!==-1)
+        if(++tags>150000)throw Error('Pair rich fragment exceeds detached verification budget.');
+    const template=document.createElement('template');
+    if(!template.content||template.isConnected)throw Error('Detached inert template unavailable; pair not projection-verified.');
+    template.innerHTML=pair.fragment;
+    // Native writer saves browser-serialized editor HTML. Refuse any
+    // repair or discarded material at the detached parse boundary.
+    if((pair.nativeShellVerified||pair.sourceProvenance==='declared-html')&&template.innerHTML!==pair.fragment)
+        throw Error('Editor markup did not round-trip without HTML parser repair.');
+    const projected=standaloneExactProjection(template.content);
+    const model=SpectralStandaloneSourceAuthority.sourceModel(pair.sourceBytes,projected);
+    if(model.preview(projected).status!=='original-bytes')throw Error('Pair projection did not preserve exact original source.');
+    return {pair,model,content:template.content};
+}
+async function verifyStandalonePairFile(file){
+    if(standaloneSourceLoadBusy||fileLoadInProgress){setStatus('Another local file read is in progress; retry.');return false;}
+    standaloneSourceLoadBusy=true;
+    try{
+        const {pair}=await readStandaloneVerifiedPair(file);
+        exactSourceStatus('Verified pair: '+pair.name+' ('+pair.sourceByteCount+' source bytes, '+pair.companionByteCount+' companion bytes). Exact archive, metadata and detached source projection match. Not opened; current editor unchanged.');
+        return true;
+    } finally {standaloneSourceLoadBusy=false;}
+}
+// Independently check the exact ordered material and note positions after
+// reconstruction and again after live adoption. The only normalization is
+// omitting the fixed legacy note onclick spelling: a local callback is
+// attached directly, never by assigning an authored handler string.
+function checkStandaloneClosedMaterial(root,expected){
+    const actual=SpectralStandaloneSourceAuthority.planClosedNoteFragment(
+        {nodeType:11,childNodes:root.childNodes},expected.logical);
+    if(!SpectralStandaloneSourceAuthority.sameClosedMaterial(actual,expected)||standaloneExactProjection(root)!==expected.logical)
+        throw Error('Reconstructed source or ordered annotation material differs from the verified pair.');
+}
+function closedPairNoOuterIdCollision(editor,plan){
+    const ids=new Set(plan.material.filter(a=>a.id!==null&&a.id!==undefined).map(a=>a.id));
+    for(const node of document.querySelectorAll('[id]'))
+        if(ids.has(node.getAttribute('id'))&&(node===editor||!editor.contains(node)))
+            throw Error('A rich annotation identifier conflicts with the editor interface. Nothing opened.');
+}
+function standbyRangeState(range){
+    return range?{start:range.startContainer,end:range.endContainer,
+        startOffset:range.startOffset,endOffset:range.endOffset}:null;
+}
+function restoreStandbyRange(state){
+    if(!state)return null;
+    const r=document.createRange();r.setStart(state.start,state.startOffset);r.setEnd(state.end,state.endOffset);return r;
+}
+function captureClosedPairSelection(){
+    const selection=window.getSelection(),ranges=[];
+    for(let i=0;i<(selection?.rangeCount??0);i++)ranges.push(standbyRangeState(selection.getRangeAt(i)));
+    return {ranges,anchor:selection?.anchorNode,anchorOffset:selection?.anchorOffset,
+        focus:selection?.focusNode,focusOffset:selection?.focusOffset};
+}
+function restoreClosedPairSelection(state){
+    const selection=window.getSelection();
+    if(!selection)return;
+    selection.removeAllRanges();
+    if(state.ranges.length===1&&state.anchor&&state.focus&&typeof selection.setBaseAndExtent==='function'){
+        selection.setBaseAndExtent(state.anchor,state.anchorOffset,state.focus,state.focusOffset);return;
+    }
+    for(const range of state.ranges)selection.addRange(restoreStandbyRange(range));
+}
+function closedPairEditorAvailable(editor){
+    if(editor?.getAttribute('class')!=='editor'||editor.getAttribute('contenteditable')!=='true'||
+       textPopupCallback!==null||document.querySelector('dialog[open]'))
+        throw Error('Close active editor modes and dialogs before opening a verified pair.');
+}
+async function openStandaloneVerifiedPair(file,mode='zip'){
+    if(standaloneSourceLoadBusy||fileLoadInProgress){setStatus('Another local file read is in progress; retry.');return false;}
+    const editor=document.getElementById('editor');closedPairEditorAvailable(editor);
+    const snapshot=captureStandaloneFileLoad(editor,null),binding=standaloneSourceBinding,
+        stamp=standaloneDeferredState(),baseStyle=document.getElementById('inline-style'),
+        baseCss=baseStyle?.textContent??null;
+    function current(){
+        const now=standaloneDeferredState();
+        return now.generation===stamp.generation&&now.epoch===stamp.epoch&&
+            standaloneSourceBinding===binding&&standaloneFileLoadCurrent(snapshot)&&
+            document.getElementById('inline-style')===baseStyle&&(baseStyle?.textContent??null)===baseCss;
+    }
+    standaloneSourceLoadBusy=true;
+    try{
+        if(!['zip','documents','declared'].includes(mode))throw Error('Unknown verified pair input mode.');
+        const {pair,model,content}=await (mode==='zip'?readStandaloneVerifiedPair(file):mode==='documents'?readStandaloneConventionalPair(file):readStandaloneDeclaredCompanion(file));
+        if(!current())throw Error('Editor changed during pair read; nothing opened.');
+        closedPairEditorAvailable(editor);
+        const appearance=SpectralStandaloneSourceAuthority.verifyClosedPairAppearance(pair,baseCss);
+        const plan=SpectralStandaloneSourceAuthority.planClosedNoteFragment(content,model.logical);
+        await SpectralStandaloneSourceAuthority.verifyClosedRasterAssets(plan);
+        if(!current())throw Error('Editor changed during media verification; nothing opened.');
+        const fragment=SpectralStandaloneSourceAuthority.buildClosedNoteFragment(document,plan);
+        checkStandaloneClosedMaterial(fragment,plan);
+        closedPairNoOuterIdCollision(editor,plan);
+        if(!window.confirm((pair.sourceProvenance==='declared-html'?'HTML-only opening: exact source bytes will be derived from the embedded HTML declaration. No independently selected source file has been checked. Any downloaded source or pair will contain those declared bytes (or explicitly reviewed edits), not a recovery of an external file. ': '')+'Open '+pair.name+' with '+plan.noteCount+' embedded note(s), '+plan.diagramCount+' static diagram(s), '+plan.imageCount+' PNG image(s) and '+plan.audioCount+' PCM audio clip(s) and '+plan.linkCount+' passive reference(s), replacing the current editor? '+(pair.nativeShellVerified?'Known VS Code export: only its verified editor material is opened using local styling; archived scripts and outer UI are not imported. ':'')+'One previous rich draft and its bound source evidence will be retained in memory until the next replacement or reload. No file on disk will be overwritten.'))return false;
+        if(!current())throw Error('Editor changed before pair open; nothing replaced.');
+        closedPairEditorAvailable(editor);closedPairNoOuterIdCollision(editor,plan);
+        // Retain actual old DOM node identities, not rehydrated markup,
+        // for rollback. The recovery archive is independent plain data.
+        const priorNodes=Array.from(editor.childNodes),priorDraft=editor.cloneNode(true),
+            priorCssNode=document.getElementById(IMPORTED_EDITOR_CSS_STYLE_ID),
+            priorCssParent=priorCssNode?.parentNode,priorCssNext=priorCssNode?.nextSibling,
+            priorSelection=captureClosedPairSelection(),priorSavedRange=standbyRangeState(savedEditorRange),
+            priorCursors=cursors,priorLines=lineNumbersShown,priorUndo=undoStack,priorRedo=redoStack,
+            priorRecovery=recoveryExactSourceDraft,priorAbbrev=standbyRangeState(savedEditorRangeForAbbrev);
+        if(priorCssNode&&!priorCssParent)throw Error('Current imported style cannot be recovered safely.');
+        stripStandaloneTransientMarkers(priorDraft);
+        let priorSource=null;
+        if(binding?.editor===editor&&binding.documentName===snapshot.filename){
+            const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
+            priorSource={name:binding.name,...(binding.sourceProvenance?{sourceProvenance:binding.sourceProvenance}:{}),originalUtf8:decoder.decode(binding.model.preview(binding.model.logical).bytes),candidateVerified:false};
+            try{
+                const candidate=binding.model.preview(standaloneExactProjection(editor),{allowCodeEdit:true});
+                priorSource.candidateUtf8=decoder.decode(candidate.bytes);priorSource.candidateVerified=true;
+            }catch{/* Exact original and prior rich draft remain separately recoverable. */}
+        }
+        const recovery=snapshot.html||priorSource||snapshot.css!==null||snapshot.style!==null?
+            {html:priorDraft.innerHTML,name:snapshot.filename,style:snapshot.style,css:snapshot.css,...(priorSource?{source:priorSource}:{})}:null;
+        if(!current())throw Error('Editor changed before pair adoption; nothing replaced.');
+        // Only the fixed local function hydrates the closed note carriers.
+        for(const note of fragment.querySelectorAll('button.note-button'))note.onclick=noteButtonClickHandler;
+        try{
+            editor.replaceChildren(fragment);
+            checkStandaloneClosedMaterial(editor,plan);
+            if(document.getElementById('editor')!==editor||editor.isConnected===false||
+                standaloneSourceBinding!==binding||currentFileName!==snapshot.filename||
+                document.getElementById('inline-style')!==baseStyle||(baseStyle?.textContent??null)!==baseCss)
+                throw Error('Editor identity or local appearance changed during adoption.');
+            closedPairEditorAvailable(editor);closedPairNoOuterIdCollision(editor,plan);
+            removeImportedEditorCss();
+            if(appearance.rootStyle===null)editor.removeAttribute('style');else editor.setAttribute('style',appearance.rootStyle);
+            if(document.getElementById(IMPORTED_EDITOR_CSS_STYLE_ID)||editor.getAttribute('style')!==appearance.rootStyle)
+                throw Error('Previous appearance could not be cleared.');
+            cursors=[];lineNumbersShown=false;undoStack=[];redoStack=[];
+            currentFileName=pair.name;savedEditorRangeForAbbrev=null;
+            const point=document.createRange();point.selectNodeContents(editor);point.collapse(true);
+            savedEditorRange=point.cloneRange();
+            const selection=window.getSelection();selection.removeAllRanges();selection.addRange(point);
+            // Verify source and notes after actual placement and reset.
+            checkStandaloneClosedMaterial(editor,plan);
+            if(document.getElementById('editor')!==editor||editor.isConnected===false||
+                document.getElementById('inline-style')!==baseStyle||(baseStyle?.textContent??null)!==baseCss||
+                standaloneSourceBinding!==binding||currentFileName!==pair.name)
+                throw Error('Editor identity or local appearance changed during reset.');
+            closedPairEditorAvailable(editor);closedPairNoOuterIdCollision(editor,plan);
+            standaloneSourceBinding={editor,model,name:pair.name,documentName:pair.name,...(pair.sourceProvenance?{sourceProvenance:pair.sourceProvenance}:{})};
+            if(recovery)recoveryExactSourceDraft=recovery;
+        }catch(error){
+            try{
+                // Avoid argument spread limits for large old documents.
+                const previous=document.createDocumentFragment();
+                for(const n of priorNodes)previous.appendChild(n);
+                editor.replaceChildren(previous);
+                if(snapshot.style===null)editor.removeAttribute('style');else editor.setAttribute('style',snapshot.style);
+                if(priorCssNode){
+                    if(priorCssNode.parentNode!==priorCssParent)
+                        priorCssParent.insertBefore(priorCssNode,priorCssNext?.parentNode===priorCssParent?priorCssNext:null);
+                    if(priorCssNode.textContent!==snapshot.css)priorCssNode.textContent=snapshot.css;
+                }
+                standaloneSourceBinding=binding;currentFileName=snapshot.filename;
+                cursors=priorCursors;lineNumbersShown=priorLines;undoStack=priorUndo;redoStack=priorRedo;
+                recoveryExactSourceDraft=priorRecovery;savedEditorRange=restoreStandbyRange(priorSavedRange);
+                savedEditorRangeForAbbrev=restoreStandbyRange(priorAbbrev);restoreClosedPairSelection(priorSelection);
+                if(!standaloneFileLoadCurrent(snapshot)||editor.getAttribute('class')!=='editor'||
+                    editor.getAttribute('contenteditable')!=='true'||document.getElementById('inline-style')!==baseStyle||
+                    (baseStyle?.textContent??null)!==baseCss||priorNodes.length!==editor.childNodes.length||
+                    priorNodes.some((n,i)=>editor.childNodes[i]!==n))throw Error('Rollback identity differs.');
+            }catch(rollbackError){
+                if(recovery)recoveryExactSourceDraft=recovery;
+                throw Error('Pair open could not verify rollback. Keep this editor open and use Download previous rich recovery before further edits.');
+            }
+            throw Error('Pair open failed; original editor restored. '+error.message);
+        }
+        exactSourceStatus((pair.sourceProvenance==='declared-html'?'Opened verified HTML declaration: ':'Opened verified pair: ')+pair.name+' ('+plan.noteCount+' notes, '+plan.diagramCount+' static diagrams, '+plan.imageCount+' PNG images, '+plan.audioCount+' PCM audio, '+plan.linkCount+' passive references). Exact source bound. Previous draft recovery available when retained; no file changed on disk.');
+        return true;
+    } finally {standaloneSourceLoadBusy=false;}
+}
 function setupStandaloneExactSource(){
     const input=document.getElementById('exactSourceLoader');
     let mode='open';
@@ -5687,6 +7457,22 @@ function setupStandaloneExactSource(){
         document.getElementById(id).addEventListener('click',()=>{if(!standaloneSourceLoadBusy){mode=kind;input.click();}});
     input.addEventListener('change',async()=>{const file=input.files?.[0],selected=mode;input.value='';if(!file)return;
         try{await selectStandaloneExactSource(file,selected);}catch(error){exactSourceStatus(error.message);}});
+    const verifier=document.getElementById('exactPairVerifier');
+    document.getElementById('verifyDownloadedPair').addEventListener('click',()=>{if(!standaloneSourceLoadBusy&&!fileLoadInProgress)verifier.click();});
+    verifier.addEventListener('change',async()=>{const file=verifier.files?.[0];verifier.value='';if(!file)return;
+        try{await verifyStandalonePairFile(file);}catch(error){exactSourceStatus(error.message);}});
+    const opener=document.getElementById('exactPairOpener');
+    document.getElementById('openDownloadedPair').addEventListener('click',()=>{if(!standaloneSourceLoadBusy&&!fileLoadInProgress)opener.click();});
+    opener.addEventListener('change',async()=>{const file=opener.files?.[0];opener.value='';if(!file)return;
+        try{await openStandaloneVerifiedPair(file);}catch(error){exactSourceStatus(error.message);}});
+    const conventional=document.getElementById('exactConventionalPairOpener');
+    document.getElementById('openConventionalPair').addEventListener('click',()=>{if(!standaloneSourceLoadBusy&&!fileLoadInProgress)conventional.click();});
+    conventional.addEventListener('change',async()=>{const files=Array.from(conventional.files??[]);conventional.value='';if(!files.length)return;
+        try{await openStandaloneVerifiedPair(files,'documents');}catch(error){exactSourceStatus(error.message);}});
+    const declared=document.getElementById('exactDeclaredCompanionOpener');
+    document.getElementById('openDeclaredCompanion').addEventListener('click',()=>{if(!standaloneSourceLoadBusy&&!fileLoadInProgress)declared.click();});
+    declared.addEventListener('change',async()=>{const file=declared.files?.[0];declared.value='';if(!file)return;
+        try{await openStandaloneVerifiedPair(file,'declared');}catch(error){exactSourceStatus(error.message);}});
     document.getElementById('downloadExactSource').addEventListener('click',()=>{try{verifiedStandaloneSourceDownload();}catch(error){exactSourceStatus(error.message);}});
     document.getElementById('downloadExactCompanion').addEventListener('click',()=>{try{verifiedStandaloneCompanionDownload();}catch(error){exactSourceStatus(error.message);}});
     document.getElementById('downloadExactPair').addEventListener('click',()=>{try{verifiedStandalonePairDownload();}catch(error){exactSourceStatus(error.message);}});
@@ -10411,17 +12197,41 @@ function logSpanContentsWithClass(className) {
 }
 /// Find /replace
 
-function runFindReplace() {
-    const findPattern = document.getElementById("findPattern").value;
-    const replaceText = document.getElementById("replaceText").value;
-    const useRegex = document.getElementById("useRegex").checked;
-    const caseSensitive = document.getElementById("caseSensitive").checked;
-    const cursorOnlyMode = document.getElementById("cursorOnlyMode").checked;
-    if(cursorOnlyMode){
-        if (addCursorsAtRegex(findPattern, useRegex, caseSensitive)) hideFindReplaceDialog();
-    } else{ 
-        replace(findPattern, replaceText, useRegex, caseSensitive);
+let cursorDialogGeneration=0,activeCursorDialogSerial=null;
+const observedCursorDialogs=new WeakSet();
+function invalidateCursorDialog(){
+    cursorDialogGeneration++;
+    if(activeCursorDialogSerial!==null&&ownsStandaloneRegex(activeCursorDialogSerial)){
+        beginStandaloneRegexOperation();setStatus('Find/Replace operation cancelled; no changes adopted.');
     }
+}
+function observeCursorDialog(dialog){
+    if(dialog&&!observedCursorDialogs.has(dialog)){
+        observedCursorDialogs.add(dialog);
+        dialog.addEventListener('input',invalidateCursorDialog);
+        dialog.addEventListener('change',invalidateCursorDialog);
+    }
+}
+async function runFindReplace() {
+    const dialog=document.getElementById('findReplaceDialog');
+    observeCursorDialog(dialog);invalidateCursorDialog();
+    const generation=cursorDialogGeneration;
+    const findPattern=document.getElementById('findPattern').value;
+    const replaceText=document.getElementById('replaceText').value;
+    const useRegex=document.getElementById('useRegex').checked;
+    const caseSensitive=document.getElementById('caseSensitive').checked;
+    const cursorOnlyMode=document.getElementById('cursorOnlyMode').checked;
+    if(cursorOnlyMode){
+        const inputCurrent=()=>generation===cursorDialogGeneration&&document.getElementById('findReplaceDialog')===dialog&&dialog.style.display!=='none'&&
+            document.getElementById('findPattern').value===findPattern&&document.getElementById('useRegex').checked===useRegex&&
+            document.getElementById('caseSensitive').checked===caseSensitive&&document.getElementById('cursorOnlyMode').checked;
+        if(await addInteractiveSourceCursors(findPattern,useRegex,caseSensitive,inputCurrent)&&inputCurrent())hideFindReplaceDialog();
+        return;
+    }
+    const inputCurrent=()=>generation===cursorDialogGeneration&&document.getElementById('findReplaceDialog')===dialog&&dialog.style.display!=='none'&&
+        document.getElementById('findPattern').value===findPattern&&document.getElementById('replaceText').value===replaceText&&
+        document.getElementById('useRegex').checked===useRegex&&document.getElementById('caseSensitive').checked===caseSensitive&&!document.getElementById('cursorOnlyMode').checked;
+    if(await addInteractiveSourceReplacement(findPattern,replaceText,useRegex,caseSensitive,inputCurrent)&&inputCurrent())hideFindReplaceDialog();
 }
 
 // BEGIN SHARED SOURCE REGEX CURSORS
@@ -10485,20 +12295,14 @@ function sourceRegexCursorTextEligible(node, root) {
     return root.getAttribute?.('contenteditable') !== 'false';
 }
 
-function planSourceRegexCursors(root, pattern, useRegex, caseSensitive) {
-    pattern = String(pattern ?? '');
-    if (!pattern) throw Error('Please enter a pattern for cursor placement.');
-    if (pattern.length > 4096) throw Error('Cursor-search pattern exceeds the local limit.');
-    const regex = new RegExp(useRegex ? pattern : pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), caseSensitive ? 'g' : 'gi');
-    const { source, spans } = sourceRegexCursorIndex(root);
+function mapSourceCursorStarts(root, snapshot, starts) {
+    const { source, spans } = snapshot;
     const points = [];
-    let spanIndex = 0, match, count = 0, skipped = 0;
-    while ((match = regex.exec(source)) !== null) {
-        if (++count > 2000) throw Error('More than 2,000 matches; narrow the search before placing cursors.');
-        const at = match.index;
-        // RegExp.exec does not advance after an empty match. Step by a
-        // whole Unicode scalar and terminate beyond the terminal position.
-        if (!match[0].length) regex.lastIndex = at + ((source.codePointAt(at) ?? 0) > 0xffff ? 2 : 1);
+    let spanIndex = 0, skipped = 0, previous = -1;
+    if (!Array.isArray(starts) || starts.length > 2000) throw Error('More than 2,000 matches; narrow the search before placing cursors.');
+    for (const at of starts) {
+        if (!Number.isSafeInteger(at) || at < 0 || at > source.length || at <= previous) throw Error('Invalid cursor match coordinates.');
+        previous = at;
         while (spanIndex < spans.length && spans[spanIndex].end <= at) spanIndex++;
         let span = spans[spanIndex];
         if (!span && at === source.length && spans.at(-1)?.end === at) span = spans.at(-1);
@@ -10507,7 +12311,52 @@ function planSourceRegexCursors(root, pattern, useRegex, caseSensitive) {
             points.push({ node: span.node, offset: at - span.start });
         } else skipped++;
     }
-    return { source, points, count, skipped };
+    return { source, points, count: starts.length, skipped };
+}
+
+function planSourceRegexCursors(root, pattern, useRegex, caseSensitive) {
+    pattern = String(pattern ?? '');
+    if (!pattern) throw Error('Please enter a pattern for cursor placement.');
+    if (pattern.length > 4096) throw Error('Cursor-search pattern exceeds the local limit.');
+    const regex = new RegExp(useRegex ? pattern : pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), caseSensitive ? 'g' : 'gi');
+    const snapshot = sourceRegexCursorIndex(root), starts = [];
+    let match;
+    while ((match = regex.exec(snapshot.source)) !== null) {
+        if (starts.length >= 2000) throw Error('More than 2,000 matches; narrow the search before placing cursors.');
+        const at = match.index;
+        starts.push(at);
+        if (!match[0].length) regex.lastIndex = at + ((snapshot.source.codePointAt(at) ?? 0) > 0xffff ? 2 : 1);
+    }
+    return mapSourceCursorStarts(root, snapshot, starts);
+}
+
+// Immutable source and node identity on each side of an async worker.
+// No arbitrary regex runs here. The cursor plan remains source-only.
+function captureSourceCursorSnapshot(root) {
+    const snapshot = sourceRegexCursorIndex(root);
+    return { source: snapshot.source, spans: snapshot.spans.map(p => ({ ...p, raw: p.node.textContent, eligible: sourceRegexCursorTextEligible(p.node, root) })) };
+}
+function sameSourceCursorSnapshot(a, b) {
+    return a.source === b.source && a.spans.length === b.spans.length && a.spans.every((p,i) => {
+        const q = b.spans[i];
+        return p.node === q.node && p.start === q.start && p.end === q.end && p.raw === q.raw && p.eligible === q.eligible;
+    });
+}
+async function planInteractiveSourceCursors(root, pattern, useRegex, caseSensitive, session, api, current) {
+    pattern = String(pattern ?? '');
+    if (!pattern || pattern.length > api.bounds.cursorPattern) return { status: 'invalid' };
+    const expression = useRegex ? pattern : pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    if (expression.length > api.bounds.cursorPattern) return { status: 'invalid' };
+    if (!current()) return { status: 'stale' };
+    const before = captureSourceCursorSnapshot(root);
+    if (!current()) return { status: 'stale' };
+    const reply = await session.run({ mode: 'cursor', pattern: expression, flags: caseSensitive ? 'g' : 'gi', streams: [before.source] });
+    if (!current()) return { status: 'stale' };
+    const verifiedReply = api.validateReply(reply, [before.source], 'cursor');
+    if (!verifiedReply || verifiedReply.status !== 'ok') return { status: verifiedReply?.status || (['timeout','unavailable','cancelled'].includes(reply?.status) ? reply.status : 'error') };
+    const after = captureSourceCursorSnapshot(root);
+    if (!current() || !sameSourceCursorSnapshot(before, after)) return { status: 'stale' };
+    return { status: 'ok', plan: mapSourceCursorStarts(root, after, verifiedReply.rows[0].map(hit => hit[0])) };
 }
 
 // Keep prior cursors and all rich content on invalid/no-match/failed
@@ -10555,27 +12404,199 @@ function installSourceRegexCursors(root, plan, previous) {
 }
 // END SHARED SOURCE REGEX CURSORS
 
-function addCursorsAtRegex(pattern, useRegex = false, caseSensitive = false) {
-    const root = document.getElementById('editor');
-    try {
-        const plan = planSourceRegexCursors(root, pattern, useRegex, caseSensitive);
-        if (!plan.points.length) {
-            setStatus(plan.count ? 'No safely addressable source matches; existing cursors kept.' : 'No source matches; existing cursors kept.');
-            return 0;
+// BEGIN SHARED GUARDED SOURCE REPLACE
+function captureSourceReplaceSnapshot(root) {
+    const html=root.innerHTML;
+    if(html.length>16*1024*1024)throw Error('Rich editor exceeds the replacement snapshot budget.');
+    const snapshot=captureSourceCursorSnapshot(root),targets=[];
+    for(const [index,p] of snapshot.spans.entries()){
+        // Never edit a partially projected text node (e.g. table trim).
+        if(p.eligible&&p.raw.length===p.end-p.start&&p.raw===snapshot.source.slice(p.start,p.end))
+            targets.push({index,...p});
+    }
+    return {...snapshot,html,targets};
+}
+function replacementShadowMatches(a,b){
+    return a.html===b.html&&a.source===b.source&&a.spans.length===b.spans.length&&a.spans.every((p,i)=>{
+        const q=b.spans[i];return p.start===q.start&&p.end===q.end&&p.raw===q.raw&&p.eligible===q.eligible;
+    });
+}
+// Explicit structural source row range. The first and last rows are
+// inclusive, including a following separator when it is literal text.
+function sourceSubstituteBounds(source,firstLine,lastLine){
+    if(!firstLine)return {start:0,end:source.length};
+    if(!/^[1-9]\d*$/.test(firstLine)||lastLine&&!/^[1-9]\d*$/.test(lastLine))return null;
+    const first=Number(firstLine),last=lastLine?Number(lastLine):first;
+    if(!Number.isSafeInteger(first)||!Number.isSafeInteger(last)||last<first)return null;
+    let line=1,start=first===1?0:null,end=source.length;
+    for(const m of source.matchAll(/\r\n?|\n/g)){
+        const after=m.index+m[0].length;
+        if(line===last){end=after;break;}
+        if(++line===first)start=after;
+    }
+    return start===null?null:{start,end};
+}
+function sourceReplacementTargets(snapshot,options){
+    if(!options)return snapshot.targets.map(p=>({...p,sliceStart:0,sliceEnd:p.raw.length,text:p.raw}));
+    const bounds=sourceSubstituteBounds(snapshot.source,options.firstLine,options.lastLine);
+    if(!bounds)return null;
+    const targets=[];
+    for(const p of snapshot.targets){
+        if(p.end<=bounds.start||p.start>=bounds.end)continue;
+        const sliceStart=Math.max(0,bounds.start-p.start),sliceEnd=Math.min(p.raw.length,bounds.end-p.start);
+        if(sliceStart<sliceEnd)targets.push({...p,sliceStart,sliceEnd,text:p.raw.slice(sliceStart,sliceEnd)});
+    }
+    return targets;
+}
+function buildSourceReplacementPlan(snapshot,reply,api,targets=sourceReplacementTargets(snapshot),mode='replace'){
+    const checked=api.validateReply(reply,targets.map(p=>p.text),mode);
+    if(!checked||checked.status!=='ok')throw Error('Invalid source replacement response.');
+    const changed=[];let expected='',sourceAt=0;
+    for(const row of checked.rows){
+        const target=targets[row.stream];let text=target.raw.slice(0,target.sliceStart),at=0;
+        for(const [start,end,replacement] of row.edits){text+=target.text.slice(at,start)+replacement;at=end;}
+        text+=target.text.slice(at)+target.raw.slice(target.sliceEnd);
+        if(text===target.raw)continue;
+        if(target.start<sourceAt)throw Error('Overlapping source replacement ranges.');
+        expected+=snapshot.source.slice(sourceAt,target.start)+text;sourceAt=target.end;
+        changed.push({index:target.index,node:target.node,before:target.raw,after:text});
+    }
+    expected+=snapshot.source.slice(sourceAt);
+    if(expected.length>api.bounds.replaceUnits)throw Error('Replaced source exceeds the exact source budget.');
+    return {snapshot,changed,expected,count:checked.count};
+}
+async function planInteractiveSourceReplace(root,pattern,replacement,useRegex,caseSensitive,session,api,current,options=null){
+    pattern=String(pattern??'');replacement=String(replacement??'');
+    const expression=useRegex?pattern:pattern.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+    if(!pattern||expression.length>api.bounds.replacePattern||replacement.length>api.bounds.replaceText)return {status:'invalid'};
+    if(!current())return {status:'stale'};
+    const before=captureSourceReplaceSnapshot(root);
+    if(!current())return {status:'stale'};
+    const targets=sourceReplacementTargets(before,options);
+    if(!targets)return {status:'invalid-range'};
+    const mode=options?'substitute':'replace',flags=options?Array.from(new Set(String(options.flags||'').replace(/[gs]/g,'')+'g')).join(''):caseSensitive?'g':'gi';
+    const reply=await session.run({mode,pattern:expression,replacement,flags,streams:targets.map(p=>p.text)});
+    if(!current())return {status:'stale'};
+    if(reply?.status!=='ok')return {status:reply?.status||'error'};
+    const after=captureSourceReplaceSnapshot(root);
+    if(!current()||before.html!==after.html||!sameSourceCursorSnapshot(before,after))return {status:'stale'};
+    return {status:'ok',plan:buildSourceReplacementPlan(after,reply,api,sourceReplacementTargets(after,options),mode)};
+}
+function commitSourceReplacement(root,plan,current){
+    if(!plan.changed.length)return false;
+    const {snapshot,changed,expected}=plan;
+    if(!current()||root.innerHTML!==snapshot.html||!sameSourceCursorSnapshot(snapshot,captureSourceCursorSnapshot(root)))
+        throw Error('Source replacement became stale.');
+    const clone=root.cloneNode(true),shadow=captureSourceReplaceSnapshot(clone);
+    if(!replacementShadowMatches(snapshot,shadow))throw Error('Detached replacement preview does not match original.');
+    for(const edit of changed){
+        const p=shadow.spans[edit.index];
+        if(!p?.eligible||p.raw!==edit.before)throw Error('Detached replacement target changed.');
+        p.node.textContent=edit.after;
+    }
+    // Verify the full visible source, including all untouched spans and
+    // synthetic separators, before touching live rich material.
+    const verified=captureSourceReplaceSnapshot(clone),expectedHtml=clone.innerHTML;
+    if(verified.source!==expected||!current())throw Error('Detached replacement changes unexpected source material.');
+    const template=root.ownerDocument.createElement('template');
+    template.innerHTML=expectedHtml;
+    if(template.innerHTML!==expectedHtml)throw Error('Replacement cannot round-trip exact rich markup.');
+    const proof=template.content.cloneNode(true);stripSourceExcludedNodes(proof);
+    if(sourceClipboardTreeText(proof)!==expected||!current()||root.innerHTML!==snapshot.html)
+        throw Error('Replacement cannot round-trip exact source or document changed.');
+    const applied=[];
+    try{
+        for(const edit of changed){
+            if(!sourceRegexCursorTextEligible(edit.node,root)||edit.node.textContent!==edit.before)throw Error('Source replacement target changed.');
+            applied.push(edit);edit.node.textContent=edit.after;
         }
-        const next = installSourceRegexCursors(root, plan, cursors);
-        cursors = next;
+        if(root.innerHTML!==expectedHtml||captureSourceReplaceSnapshot(root).source!==expected)
+            throw Error('Live replacement differs from detached preview.');
+    }catch(error){
+        let restored=true;
+        for(const edit of applied.reverse()){
+            try{if(!root.contains(edit.node))restored=false;else edit.node.textContent=edit.before;}catch{restored=false;}
+        }
+        try{restored=restored&&root.innerHTML===snapshot.html&&captureSourceReplaceSnapshot(root).source===snapshot.source;}catch{restored=false;}
+        if(!restored)throw Error('Replacement rollback could not be verified. Keep the editor open and inspect the draft.');
+        throw Error('Replacement refused; exact original source and rich content restored.');
+    }
+    return true;
+}
+// END SHARED GUARDED SOURCE REPLACE
 
-        setStatus(`${cursors.length} source cursor(s) placed${plan.skipped ? `; ${plan.skipped} unsupported position(s) skipped` : ''}.`);
 
-        return cursors.length;
-    } catch (error) {
-        setStatus('Cursor placement refused: ' + error.message);
+function addCursorsAtRegex(pattern, useRegex = false, caseSensitive = false) {
+    const root=document.getElementById('editor');
+    try {
+        return applySourceCursorPlan(root,planSourceRegexCursors(root,pattern,useRegex,caseSensitive));
+    } catch(error) {
+        setStatus('Cursor placement refused: '+error.message);return 0;
+    }
+}
+function applySourceCursorPlan(root,plan) {
+    if (!plan.points.length) {
+        setStatus(plan.count ? 'No safely addressable source matches; existing cursors kept.' : 'No source matches; existing cursors kept.');
         return 0;
     }
+    const next = installSourceRegexCursors(root, plan, cursors);
+    cursors = next;
+
+    setStatus(`${cursors.length} source cursor(s) placed${plan.skipped ? `; ${plan.skipped} unsupported position(s) skipped` : ''}.`);
+
+    return cursors.length;
+}
+async function addInteractiveSourceCursors(pattern,useRegex,caseSensitive,inputCurrent=()=>true){
+    const serial=beginStandaloneRegexOperation(),stamp=standaloneRegexStamp(),root=document.getElementById('editor'),api=globalThis.SpectralRegexSearchWorker;
+    const prior=cursors.slice(),priorMode=cursorInsertMode;
+    const positions=prior.map(c=>({span:c.span,parent:c.span?.parentNode,before:c.span?.previousSibling,after:c.span?.nextSibling}));
+    activeCursorDialogSerial=serial;
+    const current=()=>ownsStandaloneRegex(serial)&&sameStandaloneRegexStamp(stamp,standaloneRegexStamp())&&inputCurrent()&&cursorInsertMode===priorMode&&
+        prior.length===cursors.length&&prior.every((c,i)=>c===cursors[i]&&c.span===positions[i].span&&c.span?.parentNode===positions[i].parent&&
+            c.span?.previousSibling===positions[i].before&&c.span?.nextSibling===positions[i].after);
+    const refuse=reason=>{if(ownsStandaloneRegex(serial))setStatus(reason+'; existing cursors kept.');return 0;};
+    try{
+        if(!api)return refuse('Cursor regex worker unavailable');
+        if(!current())return refuse('Cursor search or document changed');
+        standaloneRegexSearchSession??=api.createSession();
+        setStatus('Searching source for cursors in a cancellable worker…');
+        const result=await planInteractiveSourceCursors(root,pattern,useRegex,caseSensitive,standaloneRegexSearchSession,api,current);
+        if(!current()||result.status==='stale')return refuse('Cursor search or document changed');
+        if(result.status!=='ok')return refuse(({timeout:'Cursor regex exceeded its time limit',limit:'More than 2,000 matches; narrow the cursor search',
+            'invalid-regex':'Invalid cursor regex',invalid:'Cursor pattern or source exceeds its budget',unavailable:'Cursor regex worker unavailable',cancelled:'Cursor search cancelled',error:'Cursor regex worker failed'})[result.status]||'Cursor search refused');
+        return applySourceCursorPlan(root,result.plan);
+    }catch(error){return refuse('Cursor placement refused: '+error.message);}
+    finally{if(activeCursorDialogSerial===serial)activeCursorDialogSerial=null;}
 }
 
 
+async function addInteractiveSourceReplacement(pattern,replacement,useRegex,caseSensitive,inputCurrent=()=>true,options=null){
+    const serial=beginStandaloneRegexOperation(),stamp=standaloneRegexStamp(),root=document.getElementById('editor'),api=globalThis.SpectralRegexSearchWorker;
+    if(options)activeSourceSubstituteSerial=serial;else activeCursorDialogSerial=serial;
+    const current=()=>ownsStandaloneRegex(serial)&&sameStandaloneRegexStamp(stamp,standaloneRegexStamp())&&inputCurrent();
+    const refuse=reason=>{if(ownsStandaloneRegex(serial))setStatus(reason+'; no replacement adopted.');return 0;};
+    try{
+        if(!api)return refuse('Source replacement worker unavailable');
+        if(!current())return refuse('Replacement input or document changed');
+        standaloneRegexSearchSession??=api.createSession();
+        setStatus('Preparing exact source replacement in a cancellable worker…');
+        const result=await planInteractiveSourceReplace(root,pattern,replacement,useRegex,caseSensitive,standaloneRegexSearchSession,api,current,options);
+        if(!current()||result.status==='stale')return refuse('Replacement input or document changed');
+        if(result.status!=='ok')return refuse(({timeout:'Replacement regex exceeded its time limit',limit:'Replacement exceeds its match or expansion budget',
+            'invalid-regex':'Invalid replacement regex','invalid-range':'Invalid source line range',invalid:'Replacement pattern, source or text exceeds its budget',
+            'unsafe-boundary':'Replacement would split a Unicode scalar',unavailable:'Replacement worker unavailable',cancelled:'Replacement cancelled',error:'Replacement worker failed'})[result.status]||'Source replacement refused');
+        if(!result.plan.changed.length){setStatus(result.plan.count?'Matches found, but source unchanged.':'No eligible source matches.');return 0;}
+        const beforeUndo={html:root.innerHTML,selection:savedEditorRange?savedEditorRange.cloneRange():null};
+        if(!commitSourceReplacement(root,result.plan,current))return 0;
+        undoStack.push(beforeUndo);redoStack=[];
+        setStatus(result.plan.count+' source match(es); '+result.plan.changed.length+' text node(s) changed. Rich material preserved.');
+
+        return result.plan.changed.length;
+    }catch(error){
+        if(ownsStandaloneRegex(serial))setStatus(error.message);
+        return 0;
+    }finally{if(activeCursorDialogSerial===serial)activeCursorDialogSerial=null;if(activeSourceSubstituteSerial===serial)activeSourceSubstituteSerial=null;}
+}
 
 function replace(findPattern, replaceText, useRegex = true, caseSensitive = true)
 {
@@ -10625,14 +12646,14 @@ function hl(regex, colid = 1, flags = '') {
     if (caseInsensitive) caseInsensitive.checked = String(flags || '').includes('i');
     const count = highlightRegexRobust(String(regex || ''), Number.parseInt(colid, 10) || 1, false);
     if (caseInsensitive) caseInsensitive.checked = oldCaseInsensitive;
-    setStatus(`hl: highlighted ${count} match${count === 1 ? '' : 'es'}.`);
+    if(!standaloneHighlightLimitRefused)setStatus(`hl: highlighted ${count} match${count === 1 ? '' : 'es'}.`);
     return count;
 }
 
 function showHighlightPopup() {
     showTextPopup(raw => {
         const lines = String(raw || '').split(/\r?\n/);
-        hl(lines.shift() || '', (lines.shift() || '1').trim(), (lines.shift() || '').trim());
+        void runStandalonePopupHighlight(lines.shift()||'',(lines.shift()||'1').trim(),(lines.shift()||'').trim());
     }, 'Highlight: regex, color id, optional flags', '');
 }
 
@@ -10645,16 +12666,19 @@ function fsub(colid, pattern, replacement, flags = '', firstLine = null, lastLin
 }
 
 function showSubstitutePopup() {
+    const opening=standaloneRegexStamp();let generation;
     showTextPopup(raw => {
-        const lines = String(raw || '').split(/\r?\n/);
-        const pattern = lines.shift() || '';
-        const replacement = lines.shift() || '';
-        const flags = (lines.shift() || '').trim();
-        const firstLine = (lines.shift() || '').trim();
-        const lastLine = (lines.shift() || '').trim();
-        substitute(pattern, replacement, flags, firstLine || null, lastLine || null);
+        const current=()=>generation===sourceSubstitutePopupGeneration&&sameStandaloneRegexStamp(opening,standaloneRegexStamp());
+        if(!current()){setStatus('Substitution document or popup changed; reopen Substitute.');return;}
+        const lines=String(raw||'').split(/\r?\n/);
+        const pattern=lines.shift()||'',replacement=lines.shift()||'',flags=(lines.shift()||'').trim(),
+            firstLine=(lines.shift()||'').trim(),lastLine=(lines.shift()||'').trim();
+        if(lines.some(x=>x.trim())){setStatus('Substitute expects pattern, replacement, flags and two line fields.');return;}
+        return addInteractiveSourceReplacement(pattern,replacement,true,true,current,{flags,firstLine,lastLine});
     }, 'Substitute: pattern, replacement, optional flags, first line, last line', '');
+    generation=sourceSubstitutePopupGeneration;
 }
+
 
 function substitute(pattern, replacement, flags = '', firstLine = null, lastLine = null, requiredHighlightClass = null) {
     if (!pattern) {
@@ -10769,10 +12793,12 @@ function escapeRegex(str) {
 }
 
 function showFindReplaceDialog() {
+    invalidateCursorDialog();
     document.getElementById("findReplaceDialog").style.display = "block";
 }
 
 function hideFindReplaceDialog() {
+    invalidateCursorDialog();
     document.getElementById("findReplaceDialog").style.display = "none";
 }
 
@@ -15611,8 +17637,9 @@ function showMultiRegexHighlightPopup() {
   // showTextPopup(cb, title, defaultText) — reuse your existing popup
   showTextPopup(function(text) {
     if (!text) { setStatus("No patterns supplied."); return; }
+    if(String(text).length>16384){setStatus('Multi-Regex: input exceeds batch budget. Nothing coloured.');return;}
     saveLastMultiRegexText(text);         // <-- remember for next time
-    runMultiRegexHighlight(text);         // your existing highlighter
+    void runStandaloneRegexBatch(text);
   }, "Multi-Regex Highlight (one per line)", prefill);
 }
 
@@ -15683,12 +17710,12 @@ function runMultiRegexHighlight(raw) {
   }
 
   // Execute in order (helps keep colours/results panels tidy)
-  let total = 0;
+  let total = 0, limitedPatterns=0;
   for (const t of tasks) {
     t();
-    total++;
+    if(standaloneHighlightLimitRefused)limitedPatterns++;else total++;
   }
-  setStatus(`Multi-Regex: highlighted ${total} pattern(s).`);
+  setStatus(`Multi-Regex: highlighted ${total} pattern(s).${limitedPatterns?' '+limitedPatterns+' too-dense pattern(s) left unchanged; use a more specific regex.':''}`);
 }
 
 // --- Image → Button replacer that survives save/load ---
