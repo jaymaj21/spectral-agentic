@@ -459,3 +459,54 @@ Measurements are disabled for ordinary opens, never saved into source/HTML, neve
 ### Smaller first-open transport for large plain sources
 
 When a large (at least 262,144 UTF-16 code units) clean named source has no saved HTML companion, and the direct plain-layout generator observed the same source and native document version that the provider is about to open, the host keeps its normal generated rich snapshot but omits the redundant copy of that markup from the webview startup payload. The renderer derives the same escaped text/BR layout from the exact source and independently verifies its actual DOM projection before acknowledging readiness. Existing rich companions, changed/dirty sources, review-required previews, HTML-first and smaller sources retain the existing full-markup transport. No saved format or source-authority change.
+
+### Review a real Git merge conflict from the index (offline CLI)
+
+When Git marks **both** a named source and its conventional `source.html` companion unmerged, Spectral can capture their actual index stages 1 (base), 2 (ours), and 3 (theirs). This reads six verified immutable Git blobs, not the conflict-marked working files or guessed HEAD/MERGE_HEAD names. The stage 1 blob may be a synthesized merge base; it is not a claimed common-ancestor commit.
+
+From this extension folder, run (choose an output location outside the repository if saving the offline HTML page):
+
+```
+node spectral-git-index-review.cjs --repo "C:/Git/my-project" --source "src/example.cpp" --page > conflict-review.html
+```
+
+Open the generated local page, review source conflicts, download **index-conflict-choices.json**, and rerun:
+
+```
+node spectral-git-index-review.cjs --repo "C:/Git/my-project" --source "src/example.cpp" --choices index-conflict-choices.json --page > conflict-review-next.html
+```
+
+After source choices, repeat for any rich annotation choices. The resulting page can display a verified exact candidate as inert text. It never applies the merge, stages files, writes source/companion, invokes a merge driver or makes a commit. The command rechecks selected index stages before returning; an old choice manifest is refused if the exact stage identity changes, and a missing stage, stage 0, symlink/submodule, renamed or nonconventional path is not guessed. Use `--json` for the exact review/outer choice template or `--audit` for bounded audit output. Native VS Code preview and deliberate isolated offline export are described below; applying to the repository remains separate.
+
+### VS Code preview of actual Git index conflicts
+
+Choose **Spectral Web: Review Git Index Conflict** from the command palette or the source file's Explorer context menu. Select the explicit local worktree root and confirm the repository-relative source path; the conventional .html companion is specified automatically. A native confirmation lists both exact paths and all six stage blob IDs before the semantic review opens. The panel supports source choices followed by rich annotation choices, recomputed against the captured inputs and rechecked against the live selected index before and after each round. Focusing or checking the panel after a stage changes invalidates the preview.
+
+The native index panel never navigates into mutable originals, saves an audit file, stages, resolves Git or alters original source/companion. Once the verified output is complete, the parent panel offers separately approved isolated export only. The offline CLI remains available for an audit or portable preview. Use **Open rich merge layout (experimental)** to inspect the faithfully rendered stage layouts and apply bounded conflict choices to the preview only. Any explicitly reviewed adoption is separate future work.
+
+### Visually faithful Git index conflict view
+
+From a verified native index preview choose **Open rich merge layout (experimental)**. The upper row renders ours (index stage 2) versus theirs (stage 3), including supported rich formatting and inert note/media previews, with correspondence cues and linked navigation. Once the parent choices yield a verified combined source/companion, the lower row compares actual index stage 1 (not an assumed ancestor commit) with the exact merged output. The separate rich layout can apply a bounded conflict choice to the parent preview; the parent rechecks exact selected stages before and after recomputing, retires the old layout, and opens the newly verified revision. Choices can also be made in the parent. It retires on dirty/revised parent choices, stage identity changes or lost trust, and rechecks the current selected stages when focused. No child file or index write, navigation into working files, export or automatic resolution. Unsupported rich layouts retain the source-aligned semantic fallback.
+
+### Deliberate, verified export of an index-conflict preview (offline CLI)
+
+After all source and rich choices are complete, use the **outer** index choice manifest downloaded from the offline review page. Inspect the final verified preview before requesting export:
+
+```
+node spectral-git-index-export.cjs --repo "C:/Git/my-project" --source "src/example.cpp" --choices index-conflict-choices.json --output-dir "C:/ReviewOutput/new-pair" --source-name example.cpp
+```
+
+The parent `C:/ReviewOutput` must exist, while `new-pair` must not. The directory must be outside the selected worktree and Git administrative directories; resolved directory aliases are checked. The portable source name must match any preserved `sourceFileName` metadata. The command prints JSON with `status: "approval-required"` (exit 1), without writing anything. Copy its exact **approvalTemplate** object into a separate local approval JSON file, change only `approved` to the Boolean `true` if you deliberately approve the displayed source and companion hashes, index binding, choices and destination, then rerun the same command with `--approve approval.json`.
+
+A successful export (exit 0) exclusively creates a new directory containing the exact source, its HTML companion, and `spectral-merge-receipt.json`. This receipt explicitly identifies index stages, choices, annotation provenance and output digests, not ancestor commits. Selection/repository identity is rechecked before creating output, before the receipt and after publication; any observed drift refuses export or rolls back only verified owned output. Existing destinations are never overwritten. The receipt is a verification of the captured stage snapshot at publication, not a lock against future Git operations. No originals, Git index, branch, HEAD, merge drivers or working-file conflict markers are modified; active markup in the exported original-format companion is not a sanitization guarantee. The same isolated export is available in the native parent review. A blocked or stale review returns exit 2 with no usable new pair.
+
+### Export a verified Git index conflict from VS Code
+
+After you apply all source and rich choices, return to the parent **Spectral Git Index Conflict Review** panel (not the faithful rich-layout child). In Next action, choose **Prepare export to new folder**, pick an existing local parent outside the selected repository, and accept or enter the portable source filename. Spectral proposes a new unique subfolder and displays its exact verified destination and output approval. Review both outputs and the new location, tick the review checkbox, and choose **Export verified pair**. The separate native confirmation shows the exact destination, index binding, choice and source/companion hashes. Until this confirmation succeeds, nothing is written. Cancel, a revised or dirty parent, trust loss, a changed stage table or a collision refuses publication. The generated pair and receipt remain separate, not an application to Git; the rich-layout child cannot export.
+
+### Large formatted popup search
+Note/search-results popup Find uses the same ordered literal match-to-text-node intersection in the VS Code and standalone browser editors. Dense ordinary HTML popups render each matched Text node once, preserving its parent formatting and cross-style match pieces; small or non-HTML nodes retain the ordinary Range rendering. No query semantics change and no compiler source change. This optimization is specific to formatted popups, separate from editor source highlighting and plain textarea search.
+
+Repeated Next/Previous in a sufficiently large formatted popup now reuses the same exact live hit group elements while the target, literal query, colors and DOM are unchanged. Only the prior and current underline/class are updated. The bounded local weak-key session is invalidated by content/formatting mutation, clear or explicit rehighlight and target replacement; ordinary recomputation remains the fallback without a trustworthy observation. This is not a cache of source or a change in save authority.
+
+The textarea note overlay also reuses bounded live hit groups when the exact current textarea value, literal offsets and generated overlay identity are unchanged. Value/DOM edits or replacement invalidate it, so a programmatic value change cannot keep stale match offsets. Only a popup-owned generated overlay may be cleared or relocated, and the caret stays at the exact current literal match without editing the note value.

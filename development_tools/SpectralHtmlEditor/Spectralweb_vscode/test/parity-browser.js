@@ -683,12 +683,45 @@ async function run() {
                     }finally{if(desc)Object.defineProperty(navigator,'clipboard',desc);else delete navigator.clipboard;cursors=[];}
                 }
 
+                // Local legacy rich editor indexes are bidirectional and
+                // non-mutating, independently of compiler-source/SIP space.
+                clearCursorSpans();cursors=[];
+                {
+                    const a=document.createTextNode('same\r'),empty=document.createTextNode(''),b=document.createTextNode('\nsame');
+                    editor.replaceChildren(a,empty,b);
+                    const before=editor.innerHTML,at=getDOMPositionFromIndex('2.1'),end=getDOMPositionFromIndex('1.end');
+                    if(!at||at.container!==b||at.offset!==2||!end||end.container!==a||end.offset!==4||
+                       getIndexFromRange({startContainer:b,startOffset:2})!=='2.1'||
+                       getIndexFromRange({startContainer:a,startOffset:5})!=='1.4'||
+                       editor.childNodes.length!==3||editor.innerHTML!==before||editor.childNodes[1]!==empty)
+                        throw Error('Standalone repeated split CRLF local indexes changed live DOM or mapped wrong location');
+                    insertText('2.1','!');
+                    if(standaloneExactProjection(editor)!=='same\ns!ame')throw Error('Standalone indexed insertion did not use second repeated line');
+                    editor.innerHTML='foo<b>bar</b><br><br>x';
+                    const formatted=editor.querySelector('b').firstChild,localBefore=editor.innerHTML;
+                    if(getIndexFromRange({startContainer:formatted,startOffset:2})!=='1.5'||getIndexFromRange({startContainer:editor.lastChild,startOffset:0})!=='3.0'||
+                       getDOMPositionFromIndex('0.0')!==null||getDOMPositionFromIndex('3.0').container!==editor.lastChild)
+                        throw Error('Standalone formatted/blank-line inverse index disagreement');
+                    selectRangeByIndex('1.1','1.5');
+                    if(getSelection().toString()!=='ooba'||editor.innerHTML!==localBefore)throw Error('Standalone indexed selection wrong text or mutated live DOM');
+                    editor.innerHTML='ab<span class="line-number">99 </span><svg class="cursor-marker" xmlns="http://www.w3.org/2000/svg"><text class="cursor">label</text></svg>';
+                    const richLabel=editor.querySelector('text').firstChild,richBefore=editor.innerHTML;
+                    if(getIndexFromRange({startContainer:richLabel,startOffset:2})!=='1.4'||
+                       getIndexFromRange({startContainer:editor.querySelector('.line-number').firstChild,startOffset:1})!==null||
+                       getDOMPositionFromIndex('1.end').container!==editor||editor.innerHTML!==richBefore)
+                        throw Error('Standalone local index confused true transient and authored rich labels');
+                }
                 // Exact source regex cursor placement and rich marker-name
                 // collision preservation in the standalone editor.
                 clearCursorSpans();cursors=[];
                 editor.innerHTML='fo<b>o</b><svg class="cursor-marker" xmlns="http://www.w3.org/2000/svg"><g class="cursor"><text>foo diagram</text></g></svg> foo<br>😀';
                 {
                     const previousHtml=editor.innerHTML;
+                    editor.innerHTML='alpha<svg xmlns="http://www.w3.org/2000/svg"><defs><text>alpha</text></defs><text fill="navy">alpha alpha al<tspan>pha</tspan><title>alpha</title></text><desc>alpha</desc></svg>';
+                    const svgExpected=standaloneExactProjection(editor),opaque=[...editor.querySelectorAll('defs,title,desc')].map(node=>[node,node.outerHTML]);
+                    if(highlightRegexRobust('alpha',0,false)!==4||standaloneExactProjection(editor)!==svgExpected||
+                       editor.querySelectorAll('tspan[data-spectral-svg-hl]').length!==4||opaque.some(([node,html])=>node.outerHTML!==html))
+                        throw Error('Standalone repeated SVG label or protected metadata smoke failed');
                     editor.innerHTML=Array(4200).fill('alpha beta').join('<br>');
                     const expected=standaloneExactProjection(editor);
                     if(highlightRegexRobust('alpha',0,false)!==4200||standaloneExactProjection(editor)!==expected||

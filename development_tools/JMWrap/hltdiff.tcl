@@ -4393,7 +4393,8 @@ proc merge-dock-hide {} {
 
 proc merge-dock-destroy {} {
     global w g
-    unset -nocomplain g(mergeRangeProof)
+    unset -nocomplain g(mergeRangeProof) g(mergeAnnotationSession)
+    catch {destroy .mergeAnnotations}
     merge-dock-hide
     if {[info exists w(merge)] && [winfo exists $w(merge)]} {destroy $w(merge)}
 }
@@ -4461,7 +4462,8 @@ proc hlt:beginReview {} {
     set g(hltReviewImageSummaries) {}
     set g(hltReviewReferenceDeps) {}
     set g(hltReviewReferenceSummaries) {}
-    unset -nocomplain g(mergeRenderedReferenceDeps)
+    unset -nocomplain g(mergeRenderedReferenceDeps) g(mergeRenderedImageDeps) g(mergeRenderedImageStale) g(mergeRenderedInventory) g(mergeAnnotationSession)
+    catch {destroy .mergeAnnotations}
     set limit $::spectral_tk_source_guard::MAX_HLT_BYTES
     foreach {role path} [hlt:reviewPaths] {
         set snap [::spectral_tk_source_guard::rawSnapshot $path 0 $limit]
@@ -4710,6 +4712,14 @@ proc hlt:verifyMergePrecommit {target raw {imageDeps {}} {referenceDeps {}}} {
         lassign [merge-rendered-live] state live
         if {$state eq "dirty"} {error "Rendered draft changed during save. No write."}
     }
+    if {[info exists g(mergeRenderedRaw)] && $g(mergeRenderedRaw) eq $raw} {
+        if {[info exists g(mergeRenderedImageStale)] && $g(mergeRenderedImageStale)} {
+            error "Captured merged semantic image changed; recompute comparison or correct raw HLT before saving."
+        }
+        if {[info exists g(mergeRenderedImageDeps)] && [llength $g(mergeRenderedImageDeps)]} {
+            ::spectral_hlt_image_review::verifyDependencies $g(mergeRenderedImageDeps)
+        }
+    }
     if {[llength $imageDeps]} {::spectral_hlt_image_review::verifyDependencies $imageDeps}
     if {[llength $referenceDeps]} {::spectral_hlt_reference_review::verifyDependencies $referenceDeps}
 }
@@ -4729,6 +4739,14 @@ proc hlt:commitMerge {raw} {
     # Revalidate caller's final component as well as normalized target.
     if {![::spectral_tk_source_guard::same $expected [::spectral_tk_source_guard::rawSnapshot $g(mergefile) 1 $::spectral_tk_source_guard::MAX_HLT_BYTES]]} {
         error "Merge output changed outside Spectral; original output left unchanged."
+    }
+    if {[info exists g(mergeRenderedRaw)] && $g(mergeRenderedRaw) eq $raw} {
+        if {[info exists g(mergeRenderedImageStale)] && $g(mergeRenderedImageStale)} {
+            error "Captured merged semantic image changed; recompute comparison or correct raw HLT before saving."
+        }
+        if {[info exists g(mergeRenderedImageDeps)] && [llength $g(mergeRenderedImageDeps)]} {
+            ::spectral_hlt_image_review::verifyDependencies $g(mergeRenderedImageDeps)
+        }
     }
     if {[info exists g(mergeRenderedReferenceDeps)] && [llength $g(mergeRenderedReferenceDeps)]} {
         ::spectral_hlt_reference_review::verifyDependencies $g(mergeRenderedReferenceDeps)
@@ -5088,12 +5106,22 @@ proc merge-rendered-refresh {{explicitReplace 0}} {
         ![info exists w(mergeRenderedText)] || ![winfo exists $w(mergeRenderedText)]} {return 1}
     if {!$explicitReplace && ![merge-rendered-can-replace]} {return 0}
     set raw [$w(mergeText) get 1.0 end-1c]
-    if {!$explicitReplace && [info exists g(mergeRenderedRaw)] && $raw eq $g(mergeRenderedRaw)} {
-        # Equal raw HLT is not equal captured attachments. Re-enter
-        # read-only recovery after observed dependency drift; preserve
-        # independently dirty rendered state via the earlier guard.
-        if {![info exists g(mergeRenderedReferenceDeps)] ||
-            ![catch {::spectral_hlt_reference_review::verifyDependencies $g(mergeRenderedReferenceDeps)}]} {return 1}
+    set sameRaw [expr {[info exists g(mergeRenderedRaw)] && $raw eq $g(mergeRenderedRaw)}]
+    set imageStale 0
+    if {$sameRaw} {
+        # Semantic equality of PNG pixel identity is not freshness of the
+        # captured asset. Retire the previous verified presentation if its
+        # exact external dependency changed, even if a re-encoding would
+        # still satisfy the pixel digest in the unchanged raw HLT.
+        set imageStale [expr {([info exists g(mergeRenderedImageStale)] && $g(mergeRenderedImageStale)) ||
+            ([info exists g(mergeRenderedImageDeps)] && [llength $g(mergeRenderedImageDeps)] &&
+                [catch {::spectral_hlt_image_review::verifyDependencies $g(mergeRenderedImageDeps)}])}]
+        if {!$explicitReplace && !$imageStale &&
+            ([string first spectral_media_ $raw]<0 || [info exists g(mergeRenderedImageDeps)]) &&
+            (![info exists g(mergeRenderedMode)] || $g(mergeRenderedMode) ne "verified" ||
+                ([info exists g(mergeRenderedInventory)] && [dict get $g(mergeRenderedInventory) raw] eq $raw)) &&
+            (![info exists g(mergeRenderedReferenceDeps)] ||
+                ![catch {::spectral_hlt_reference_review::verifyDependencies $g(mergeRenderedReferenceDeps)}])} {return 1}
     }
     set rt $w(mergeRenderedText)
     $rt configure -state normal
@@ -5102,19 +5130,34 @@ proc merge-rendered-refresh {{explicitReplace 0}} {
     set g(mergeRenderedRaw) $raw
     set g(mergeRenderedMode) fallback
     set g(mergeRenderedStatus) "Merged rich view"
-    unset -nocomplain g(mergeRenderedSnapshot) g(mergeRenderedReferenceDeps)
+    unset -nocomplain g(mergeRenderedSnapshot) g(mergeRenderedReferenceDeps) g(mergeRenderedImageDeps) g(mergeRenderedInventory) g(mergeAnnotationSession)
+    set g(mergeRenderedImageStale) $imageStale
     if {[catch {
         hlt:resetRenderedStyles $rt
+        if {$imageStale} {error "Captured semantic image changed; recompute comparison or correct the raw merge."}
         if {[hlt:historicalReviewBlocked]} {error "Historical HLT references are unresolved. Raw evidence only; no attachment was loaded."}
         lassign [hlt:validate_span_structure $raw] span_ok span_msg
         if {!$span_ok} {error "invalid merge span structure: $span_msg"}
         lassign [hlt:validate_style_consistency $raw] style_ok style_msg
         if {!$style_ok} {error $style_msg}
-        if {[string first spectral_media_ $raw]>=0} {::spectral_hlt_image_review::proof $raw $finfo(pth,1)}
+        set imageDeps {};set imageRows {}
+        if {[string first spectral_media_ $raw]>=0} {
+            set plan [::spectral_hlt_image_review::proof $raw $finfo(pth,1)]
+            set imageDeps [dict get $plan dependencies]
+            set imageRows [::spectral_hlt_image_review::summary $plan]
+        }
         set referencePlan [::spectral_hlt_reference_review::proof $raw $finfo(pth,1) [hlt:capturedReferenceDeps]]
         hlt:restore $rt $raw loadingFromFile $finfo(pth,1) referencePlan $referencePlan
+        set snapshot [hlt:renderedSerialization $rt $finfo(pth,1)]
+        if {[llength $imageDeps] && [catch {::spectral_hlt_image_review::verifyDependencies $imageDeps}]} {
+            set imageStale 1
+            set g(mergeRenderedImageStale) 1
+            error "Captured semantic image changed during render."
+        }
+        set g(mergeRenderedImageDeps) $imageDeps
         set g(mergeRenderedReferenceDeps) [dict get $referencePlan dependencies]
-        set g(mergeRenderedSnapshot) [hlt:renderedSerialization $rt $finfo(pth,1)]
+        set g(mergeRenderedSnapshot) $snapshot
+        set g(mergeRenderedInventory) [dict create raw $raw images $imageRows references [dict remove $referencePlan dependencies]]
         set g(mergeRenderedMode) verified
     } emsg]} {
         set hlt_unverified_render($rt) 1
@@ -5125,8 +5168,8 @@ proc merge-rendered-refresh {{explicitReplace 0}} {
             # Verify the ORIGINAL stream before any sanitized display; if
             # evidence fails, recover only literal text/opaque markers and
             # never load the unverified pixels.
-            set semanticUnverified [expr {[string first spectral_media_ $raw]>=0 &&
-                [catch {::spectral_hlt_image_review::proof $raw $finfo(pth,1)}]}]
+            set semanticUnverified [expr {$imageStale || ([string first spectral_media_ $raw]>=0 &&
+                [catch {::spectral_hlt_image_review::proof $raw $finfo(pth,1)}])}]
             if {!$semanticUnverified && ![catch {
                 $rt delete 1.0 end
                 hlt:resetRenderedStyles $rt
@@ -5157,7 +5200,10 @@ proc merge-rendered-refresh {{explicitReplace 0}} {
             }
             $rt insert 1.0 $literal
             set hlt_unverified_render($rt) 1
-            if {$semanticUnverified} {
+            if {$imageStale} {
+                set g(mergeRenderedMode) provisional
+                set g(mergeRenderedStatus) "Best effort (read-only): captured semantic image changed; pixels hidden. Recompute comparison or correct raw HLT."
+            } elseif {$semanticUnverified} {
                 set g(mergeRenderedMode) fallback
                 set g(mergeRenderedStatus) "Best effort (read-only): unverified semantic image omitted; recovered text."
             } else {
@@ -5486,7 +5532,7 @@ proc merge-rendered-line-range {targetPos} {
             set g(mergeRangeProof) $prior
         } else {
             set cursor 1
-            set lineCache {}
+            set lineCache {};set streamCache {}
             set outLine 1
             set material {}
             set target $unavailable
@@ -5496,7 +5542,7 @@ proc merge-rendered-line-range {targetPos} {
                 set beforeCount [expr {$type eq "a" ? $s1-$cursor+1 : $s1-$cursor}]
                 if {$beforeCount<0} {error "Nonmonotone material range."}
                 if {$beforeCount>0} {
-                    set chunk [hlt:file_line_chunk $left $cursor $beforeCount "" lineCache]
+                    set chunk [hlt:file_line_chunk $left $cursor $beforeCount "" lineCache streamCache]
                     lappend material {*}$chunk
                     hlt:mergeLineAdvance $chunk outLine
                     incr cursor $beforeCount
@@ -5506,10 +5552,10 @@ proc merge-rendered-line-range {targetPos} {
                 set chosen [merge-choice-value $i]
                 set selected {}
                 switch -- $chosen {
-                    1 {set selected [hlt:file_line_chunk $left $s1 $n1 "" lineCache]}
-                    2 {set selected [hlt:file_line_chunk $right $s2 $n2 $left lineCache]}
-                    12 {set selected [concat [hlt:file_line_chunk $left $s1 $n1 "" lineCache] [hlt:file_line_chunk $right $s2 $n2 $left lineCache]]}
-                    21 {set selected [concat [hlt:file_line_chunk $right $s2 $n2 $left lineCache] [hlt:file_line_chunk $left $s1 $n1 "" lineCache]]}
+                    1 {set selected [hlt:file_line_chunk $left $s1 $n1 "" lineCache streamCache]}
+                    2 {set selected [hlt:file_line_chunk $right $s2 $n2 $left lineCache streamCache]}
+                    12 {set selected [concat [hlt:file_line_chunk $left $s1 $n1 "" lineCache streamCache] [hlt:file_line_chunk $right $s2 $n2 $left lineCache streamCache]]}
+                    21 {set selected [concat [hlt:file_line_chunk $right $s2 $n2 $left lineCache streamCache] [hlt:file_line_chunk $left $s1 $n1 "" lineCache streamCache]]}
                     default {error "Unknown merge choice."}
                 }
                 lappend material {*}$selected
@@ -5519,7 +5565,7 @@ proc merge-rendered-line-range {targetPos} {
                 incr cursor $n1
             }
             if {$cursor<=$leftTotal} {
-                set tail [hlt:file_line_chunk $left $cursor [expr {$leftTotal-$cursor+1}] "" lineCache]
+                set tail [hlt:file_line_chunk $left $cursor [expr {$leftTotal-$cursor+1}] "" lineCache streamCache]
                 lappend material {*}$tail
             }
             # Geometry must agree both with the current exact automatic raw
@@ -5639,7 +5685,7 @@ proc merge-build-hlt-stream {} {
     }
     set leftTotal [hlt:file_line_count $left]
     set cursor 1
-    set lineCache {}
+    set lineCache {};set streamCache {}
     set pieces {}
 
     for {set i 1} {$i <= $g(count)} {incr i} {
@@ -5651,7 +5697,7 @@ proc merge-build-hlt-stream {} {
             set beforeCount [expr {$s1 - $cursor}]
         }
         if {$beforeCount > 0} {
-            lappend pieces [list left [hlt:file_line_chunk $left $cursor $beforeCount "" lineCache]]
+            lappend pieces [list left [hlt:file_line_chunk $left $cursor $beforeCount "" lineCache streamCache]]
             incr cursor $beforeCount
         }
 
@@ -5663,21 +5709,21 @@ proc merge-build-hlt-stream {} {
         }
         switch -- $choice {
         1 {
-                lappend pieces [list left [hlt:file_line_chunk $left $s1 $leftCount "" lineCache]]
+                lappend pieces [list left [hlt:file_line_chunk $left $s1 $leftCount "" lineCache streamCache]]
             }
         2 {
-                lappend pieces [list right [hlt:file_line_chunk $right $s2 $rightCount $left lineCache]]
+                lappend pieces [list right [hlt:file_line_chunk $right $s2 $rightCount $left lineCache streamCache]]
             }
         12 {
-                lappend pieces [list left [hlt:file_line_chunk $left $s1 $leftCount "" lineCache]]
-                lappend pieces [list right [hlt:file_line_chunk $right $s2 $rightCount $left lineCache]]
+                lappend pieces [list left [hlt:file_line_chunk $left $s1 $leftCount "" lineCache streamCache]]
+                lappend pieces [list right [hlt:file_line_chunk $right $s2 $rightCount $left lineCache streamCache]]
             }
         21 {
-                lappend pieces [list right [hlt:file_line_chunk $right $s2 $rightCount $left lineCache]]
-                lappend pieces [list left [hlt:file_line_chunk $left $s1 $leftCount "" lineCache]]
+                lappend pieces [list right [hlt:file_line_chunk $right $s2 $rightCount $left lineCache streamCache]]
+                lappend pieces [list left [hlt:file_line_chunk $left $s1 $leftCount "" lineCache streamCache]]
             }
         default {
-                lappend pieces [list left [hlt:file_line_chunk $left $s1 $leftCount "" lineCache]]
+                lappend pieces [list left [hlt:file_line_chunk $left $s1 $leftCount "" lineCache streamCache]]
             }
         }
 
@@ -5687,7 +5733,7 @@ proc merge-build-hlt-stream {} {
     }
 
     if {$cursor <= $leftTotal} {
-        lappend pieces [list left [hlt:file_line_chunk $left $cursor [expr {$leftTotal - $cursor + 1}] "" lineCache]]
+        lappend pieces [list left [hlt:file_line_chunk $left $cursor [expr {$leftTotal - $cursor + 1}] "" lineCache streamCache]]
     }
     set plan [hlt:mergeStyledMaterial $metadata $sources $pieces]
     set g(hltMergeStyleAliases) [dict get $plan aliases]
@@ -5712,8 +5758,9 @@ proc merge-refresh-hlt-text {} {
     return 1
 }
 
-proc hlt:file_line_chunk {fname startLine numLines {saveTarget ""} {lineCacheVar ""}} {
+proc hlt:file_line_chunk {fname startLine numLines {saveTarget ""} {lineCacheVar ""} {streamCacheVar ""}} {
     if {$lineCacheVar eq ""} {set lineCache {}} else {upvar 1 $lineCacheVar lineCache}
+    if {$streamCacheVar eq ""} {set streamCache {}} else {upvar 1 $streamCacheVar streamCache}
     if {$numLines <= 0} {
         return ""
     }
@@ -5726,7 +5773,7 @@ proc hlt:file_line_chunk {fname startLine numLines {saveTarget ""} {lineCacheVar
         if {$text eq ""} {return ""}
         return "[list T $text] "
     }
-    set chunk [hlt:extract_lines_from_stream $cont $startLine $numLines lineCache]
+    set chunk [hlt:extract_lines_from_stream $cont $startLine $numLines lineCache [expr {$streamCacheVar eq "" ? "" : "streamCache"}]]
     if {$chunk eq "" && $numLines > 0} {
         # Fallback when stream->rendered line mapping yields no slice
         # (for example legacy fixtures that don't preserve HLT line mapping).
@@ -5803,9 +5850,23 @@ proc hlt:text_lines_slice {txt fromLine toLine lineVar {lineCacheVar ""}} {
     return $out
 }
 
-proc hlt:extract_lines_from_stream {cont startLine numLines {lineCacheVar ""}} {
+proc hlt:extract_lines_from_stream {cont startLine numLines {lineCacheVar ""} {streamCacheVar ""}} {
     if {$lineCacheVar eq ""} {set lineCache {}} else {upvar 1 $lineCacheVar lineCache}
-    if {[catch {set save [concat $cont]} emsg]} {
+    # Operation-local immutable stream index. It stores the exact input,
+    # canonical list, original last-definition style table and sparse
+    # (row, pair offset, open style stack) checkpoints. No cross-review
+    # freshness or write/geometry authority is granted by this cache.
+    if {$streamCacheVar eq ""} {set streamCache {}} else {upvar 1 $streamCacheVar streamCache}
+    set found 0;set checkpoints {}
+    if {$streamCacheVar ne ""} {
+        foreach entry $streamCache {
+            if {[lindex $entry 0] eq $cont} {
+                lassign $entry ignored save styleTable checkpoints
+                set found 1;break
+            }
+        }
+    }
+    if {!$found && [catch {set save [concat $cont]} emsg]} {
         # Fallback for malformed content: raw line slicing.
         set lines [split $cont "\n"]
         set from [expr {$startLine - 1}]
@@ -5826,17 +5887,79 @@ proc hlt:extract_lines_from_stream {cont startLine numLines {lineCacheVar ""}} {
     set out {}
     array set pstyle {}
 
-    # Capture style defs so extracted chunks can keep original tag styling.
-    foreach {k v} $save {
-        if {$k eq "P" || $k eq "E"} {
-            set t [lindex $v 0]
-            if {$t ne ""} {
-                set pstyle($t) [list $k $v]
+    set pairOffset 0
+    set tokenCount [llength $save]
+    if {$found} {
+        array set pstyle $styleTable
+    } else {
+        # For large token-dense streams, compute the same prefix stack
+        # once per input. Bounds avoid retaining pathological stack copies
+        # or large numbers of checkpoints. Unsupported/oversized streams
+        # take the exact former scan. Style definitions are last-wins
+        # regardless of their position, exactly as in the original path.
+        set eligible [expr {$streamCacheVar ne "" && $tokenCount>=1024 &&
+            $tokenCount<=131072 && $tokenCount%2==0 && [string length $cont]<=4194304}]
+        set indexActive $eligible
+        set checkpointLine 1;set checkpointStack {};set offset 0;set stackCells 0
+        foreach {k v} $save {
+            if {$k eq "P" || $k eq "E"} {
+                set t [lindex $v 0]
+                if {$t ne ""} {set pstyle($t) [list $k $v]}
             }
+            if {$indexActive} {
+                if {$offset%256==0} {
+                    incr stackCells [llength $checkpointStack]
+                    if {$stackCells>8192} {
+                        set checkpoints {};set indexActive 0
+                    } else {
+                        lappend checkpoints [list $checkpointLine $offset $checkpointStack]
+                    }
+                }
+                if {$indexActive} {
+                    switch -- $k {
+                        T {incr checkpointLine [regexp -all {\n} $v]}
+                        S {
+                            if {[llength $checkpointStack]>=64} {
+                                set checkpoints {};set indexActive 0
+                            } else {lappend checkpointStack $v}
+                        }
+                        /S {
+                            if {[llength $checkpointStack]} {
+                                if {[lindex $checkpointStack end] eq $v} {
+                                    set checkpointStack [lrange $checkpointStack 0 end-1]
+                                } else {
+                                    set ix [lsearch -exact $checkpointStack $v]
+                                    if {$ix>=0} {set checkpointStack [lreplace $checkpointStack $ix $ix]}
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            incr offset 2
+        }
+        if {$eligible} {
+            set streamCache [lrange [linsert $streamCache 0 [list $cont $save [array get pstyle] $checkpoints]] 0 1]
         }
     }
-
-    foreach {k v} $save {
+    # The strictly preceding row is crucial: a checkpoint on the requested
+    # row may already have skipped an atom/text/style on that same row.
+    # Monotone logical row checkpoints permit binary search. Restore the
+    # original prefix stack and exact row immediately before that token.
+    if {[llength $checkpoints] && $startLine>1} {
+        set low 0;set high [expr {[llength $checkpoints]-1}]
+        while {$low<=$high} {
+            set mid [expr {($low+$high)/2}]
+            set cp [lindex $checkpoints $mid]
+            if {[lindex $cp 0]<$startLine} {
+                lassign $cp line pairOffset stack
+                set low [expr {$mid+1}]
+            } else {set high [expr {$mid-1}]}
+        }
+    }
+    # Indexed list access avoids copying the long unselected suffix.
+    for {set offset $pairOffset} {$offset<$tokenCount} {incr offset 2} {
+        set k [lindex $save $offset];set v [lindex $save [expr {$offset+1}]]
         if {$done} {
             break
         }
@@ -5952,6 +6075,7 @@ proc merge-create-window {} {
             right "Use right metadata" {merge-select-document-metadata right}
             raw "Accept raw metadata" {merge-select-document-metadata raw}
             inspect "Inspect metadata" merge-inspect-document-metadata
+            annotations "Merged annotations" merge-inspect-annotations
         } {
             button $top.metadata.$name -text $label -command $command
             pack $top.metadata.$name -side left -padx 2
@@ -6237,7 +6361,7 @@ proc merge-read-file {} {
 
     # This routine creates a new review. Callers must guard an existing draft.
     global g
-    unset -nocomplain g(mergePlainAutomatic) g(mergePlainSavedBytes) g(mergeRawAutomatic) g(mergeRawSaved) g(mergeChoiceTouched) g(mergeRenderedMode) g(mergeRenderedRaw) g(mergeRenderedSnapshot)
+    unset -nocomplain g(mergePlainAutomatic) g(mergePlainSavedBytes) g(mergeRawAutomatic) g(mergeRawSaved) g(mergeChoiceTouched) g(mergeRenderedMode) g(mergeRenderedRaw) g(mergeRenderedSnapshot) g(mergeRenderedImageDeps) g(mergeRenderedImageStale)
     merge-create-window
 
     if {[merge-is-hlt-mode]} {
@@ -6844,6 +6968,7 @@ proc clear-current-diff-visuals {} {
     # current. Re-locate explicitly or after an accepted merge choice.
     if {[info exists w(mergeRenderedText)] && [winfo exists $w(mergeRenderedText)]} {
         catch {$w(mergeRenderedText) tag remove hltdiff_mergechoiceflash 1.0 end}
+        catch {$w(mergeRenderedText) tag remove hltdiff_mergeannotationflash 1.0 end}
     }
 }
 
@@ -8125,6 +8250,262 @@ proc merge-inspect-document-metadata {} {
     $path.text configure -state disabled
     button $path.close -text Close -command [list destroy $path]
     pack $path.close -side bottom
+}
+
+
+# Read-only bounded annotation inventory; no file/URL activation, eval,
+# raw payload decoding, attachment discovery or new read authority.
+proc hlt:mergedInventoryLabel {value {limit 120}} {
+    set out ""
+    set truncated [expr {[string length $value]>$limit}]
+    foreach ch [split [string range $value 0 [expr {$limit-1}]] ""] {
+        scan $ch %c cp
+        if {$cp<32 || ($cp>=127 && $cp<=159) || $cp==0x61c ||
+            ($cp>=0x200b && $cp<=0x200f) || ($cp>=0x2028 && $cp<=0x202e) ||
+            ($cp>=0x2060 && $cp<=0x206f) || $cp==0xfeff} {
+            append out [format {\u%04X} $cp]
+        } else {append out $ch}
+    }
+    if {$truncated} {append out "..."}
+    return $out
+}
+proc hlt:mergedInventoryFileLabel {value} {
+    if {[string length $value]>4096} {return {(long literal path omitted)}}
+    set tail [lindex [split [string map [list "\\" /] $value] /] end]
+    if {$tail eq ""} {return {(no literal filename)}}
+    return [hlt:mergedInventoryLabel $tail]
+}
+proc hlt:mergedAnnotationRows {raw imageRows referencePlan} {
+    if {[string length $raw]>8388608 || [llength $raw]>400000 || [llength $raw]%2} {
+        error "Current raw HLT exceeds the bounded annotation inventory or is malformed."
+    }
+    set imageByPair {}
+    foreach image $imageRows {dict set imageByPair [dict get $image pair] $image}
+    set refs [dict get $referencePlan records]
+    set kinds [dict create N Note EN Note I Image EI Image F Attachment EF Attachment M Media EM Media C {Command record} EC {Command record} V {Verifier record} EV {Verifier record} G {Generator record} EG {Generator record}]
+    set rows {};set counts {};set total 0;set line 1;set ordinal 0;set offset 0
+    foreach {key value} $raw {
+        incr ordinal
+        if {$key eq "T"} {incr line [regexp -all {\n} $value];incr offset [string length $value];continue}
+        if {$key in {BG DF P E S /S}} continue
+        set kind [expr {[dict exists $kinds $key] ? [dict get $kinds $key] : "Opaque"}]
+        if {[dict exists $refs $ordinal]} {set kind {Passive reference}}
+        dict incr counts $kind;incr total
+        set atomOffset $offset;incr offset
+        if {[llength $rows]>=256} continue
+        if {[dict exists $refs $ordinal]} {
+            set ref [dict get $refs $ordinal]
+            if {[dict get $ref verified]} {
+                set label "[hlt:mergedInventoryLabel [dict get $ref id] 48]: [hlt:mergedInventoryLabel [dict get $ref label] 90] → [hlt:mergedInventoryLabel [dict get $ref target] 100] (display only)"
+            } else {set label {Unverified passive carrier; target omitted}}
+        } elseif {[dict exists $imageByPair $ordinal]} {
+            set image [dict get $imageByPair $ordinal]
+            set alt [dict get $image alt]
+            if {$alt eq ""} {set alt {(no alternative text)}}
+            set digestLabel [expr {[dict get $image digestKind] eq "pixel" ? "decoded pixels" : "canonical transport"}]
+            set label "[hlt:mergedInventoryLabel [dict get $image id] 48]: [hlt:mergedInventoryLabel $alt] ($digestLabel verified)"
+        } elseif {$key in {I N F M}} {
+            set label [hlt:mergedInventoryFileLabel $value]
+        } elseif {$key in {C V G}} {
+            set label {Inert reference metadata}
+            if {[string length $value]<=4096 && ![catch {llength $value} n] && $n==3} {
+                append label ": [hlt:mergedInventoryFileLabel [lindex $value 2]]"
+            }
+        } elseif {$key in {EI EN EC EV EG EM EF}} {set label {Embedded record (payload not opened)}
+        } else {set label "Opaque [hlt:mergedInventoryLabel $key 48] (payload not opened)"}
+        lappend rows [dict create pair $ordinal line $line offset $atomOffset kind $kind label $label]
+    }
+    return [dict create rows $rows counts $counts total $total indices $offset omitted [expr {$total-[llength $rows]}] referenceOmitted [dict get $referencePlan omitted]]
+}
+# Distinct from the generic row shape: exact ordered atom token values
+# as well as literal text. Coalesce adjacent T across nonmaterial metadata
+# but never across an atom. No decoding, rebasing or attachment read here.
+proc hlt:annotationExactMaterial {stream} {
+    if {[llength $stream]%2} {error "Malformed annotation material."}
+    set out {};set pending ""
+    foreach {key value} $stream {
+        if {$key in {BG DF P E S /S}} continue
+        if {$key eq "T"} {append pending $value;continue}
+        if {$pending ne ""} {lappend out T $pending;set pending ""}
+        lappend out A [list $key $value]
+    }
+    if {$pending ne ""} {lappend out T $pending}
+    return $out
+}
+# Ask the live widget for an exact one-index native atom, independently
+# of the guessed character offset. If Tk reports a different index unit,
+# an ordinary text cell, an unexpected atom or an ambiguous dump, refuse
+# the atom position and let the verified logical-row path handle it.
+proc hlt:verifiedAnnotationAtomIndex {widget raw item sourceFile total} {
+    global hlt_atom_original hlt_opaque_token hlt_img_token
+    if {[catch {
+        set offset [dict get $item offset]
+        set pair [dict get $item pair]
+        if {![string is integer -strict $offset] || ![string is integer -strict $pair] ||
+            $offset<0 || $offset>=$total || $pair<1 || 2*$pair>[llength $raw]} {error "Invalid annotation coordinate."}
+        set nativeCount [$widget count -indices 1.0 end-1c]
+        if {![string is integer -strict $nativeCount] || $nativeCount!=$total} {error "Native index count differs."}
+        set start [$widget index "1.0 + $offset indices"]
+        set end [$widget index "$start + 1 indices"]
+        if {[$widget count -indices 1.0 $start]!=$offset || [$widget count -indices $start $end]!=1 ||
+            [lindex [split $start .] 0] ne [dict get $item line]} {error "Native index/row mismatch."}
+        set dump [$widget dump -image -window $start $end]
+        if {[llength $dump]!=3} {error "Not one native atom."}
+        lassign $dump kind atom at
+        # Direct location only uses an exact already-retained native token;
+        # never expand an unfamiliar photo or inspect arbitrary widget
+        # commands as a new location authority.
+        if {$kind ni {image window} || $at ne $start ||
+            !([info exists hlt_atom_original($atom)] || [info exists hlt_opaque_token($atom)] || [info exists hlt_img_token($atom)]) ||
+            [hlt:atomToken $kind $atom $sourceFile] ne [lrange $raw [expr {2*$pair-2}] [expr {2*$pair-1}]]} {
+            error "Native atom identity differs."
+        }
+        set verified [list $start $end]
+    }]} {return {}}
+    return $verified
+}
+proc hlt:currentMergedAnnotationInventory {} {
+    global w g
+    if {![merge-is-hlt-mode] || ![info exists w(mergeText)] || ![winfo exists $w(mergeText)] ||
+        ![info exists w(mergeRenderedText)] || ![winfo exists $w(mergeRenderedText)] ||
+        ![info exists g(mergeRenderedMode)] || $g(mergeRenderedMode) ne "verified" ||
+        ![info exists g(mergeRenderedInventory)] || ![info exists g(mergeRenderedRaw)]} {
+        error "No verified current rich merge. Synchronize or refresh the raw and rich panes first."
+    }
+    set raw [$w(mergeText) get 1.0 end-1c]
+    set capture $g(mergeRenderedInventory)
+    if {$raw ne $g(mergeRenderedRaw) || $raw ne [dict get $capture raw]} {
+        error "The raw merge or its annotation capture changed. Refresh the rich view first."
+    }
+    if {[string length $raw]>8388608} {error "Current merge exceeds the bounded annotation inventory."}
+    lassign [merge-rendered-live] state live
+    if {$state ne "clean"} {error "The rich merge has independent edits. Synchronize or refresh first."}
+    if {[string length $live]>8388608} {error "Current rendered evidence exceeds the bounded annotation inventory."}
+    hlt:verifyReviewInputs
+    hlt:verifySideDrafts
+    if {![info exists g(mergeRenderedImageDeps)] || ![info exists g(mergeRenderedReferenceDeps)] ||
+        ([info exists g(mergeRenderedImageStale)] && $g(mergeRenderedImageStale))} {
+        error "Current merge attachment evidence is unavailable. Recompute or refresh."
+    }
+    if {[llength $g(mergeRenderedImageDeps)]} {::spectral_hlt_image_review::verifyDependencies $g(mergeRenderedImageDeps)}
+    if {[llength $g(mergeRenderedReferenceDeps)]} {::spectral_hlt_reference_review::verifyDependencies $g(mergeRenderedReferenceDeps)}
+    set result [hlt:mergedAnnotationRows $raw [dict get $capture images] [dict get $capture references]]
+    # Row location requires independent shape agreement; an exact atom
+    # requires stronger equality of material including every atom value
+    # and the actual native Text index count. A final one-index native
+    # dump is verified at click, not an inferred serialized offset.
+    set canLocate [expr {[string length $live]<=8388608 && [hlt:mergeLineShape $raw] eq [hlt:mergeLineShape $live]}]
+    set canLocateAtom 0
+    if {$canLocate && [hlt:annotationExactMaterial $raw] eq [hlt:annotationExactMaterial $live] &&
+        ![catch {$w(mergeRenderedText) count -indices 1.0 end-1c} actualCount] &&
+        [string is integer -strict $actualCount] && $actualCount==[dict get $result indices]} {set canLocateAtom 1}
+    return [dict merge $result [dict create raw $raw native $live canLocate $canLocate canLocateAtom $canLocateAtom]]
+}
+proc merge-clear-annotation-marker {} {
+    global w
+    if {[info exists w(mergeRenderedText)] && [winfo exists $w(mergeRenderedText)]} {
+        catch {$w(mergeRenderedText) tag remove hltdiff_mergeannotationflash 1.0 end}
+    }
+}
+proc merge-close-annotation-inspector {} {
+    global g
+    unset -nocomplain g(mergeAnnotationSession)
+    merge-clear-annotation-marker
+    catch {destroy .mergeAnnotations}
+}
+proc merge-locate-annotation-row {session pair} {
+    global g w finfo
+    merge-clear-annotation-marker
+    if {[catch {
+        if {![info exists g(mergeAnnotationSession)] || [dict get $g(mergeAnnotationSession) id] ne $session} {
+            error "This annotation inventory is no longer current. Reopen Merged annotations."
+        }
+        set prior [dict get $g(mergeAnnotationSession) inventory]
+        set now [hlt:currentMergedAnnotationInventory]
+        if {![dict get $now canLocate] || [dict get $prior raw] ne [dict get $now raw] ||
+            [dict get $prior native] ne [dict get $now native] || [dict get $prior rows] ne [dict get $now rows]} {
+            error "Annotation row evidence changed. Reopen Merged annotations."
+        }
+        set item {}
+        foreach candidate [dict get $now rows] {if {[dict get $candidate pair] eq $pair} {set item $candidate;break}}
+        if {$item eq {}} {error "No exact rendered row is available."}
+        set row [dict get $item line]
+        set rt $w(mergeRenderedText)
+        if {![string is integer -strict $row] || $row<1 || $row>int([$rt index end-1c])} {
+            error "No exact rendered row is available."
+        }
+        set range {}
+        if {[dict get $now canLocateAtom]} {
+            set range [hlt:verifiedAnnotationAtomIndex $rt [dict get $now raw] $item $finfo(pth,1) [dict get $now indices]]
+        }
+        if {[llength $range]==2} {
+            lassign $range start end
+            set g(mergeAnnotationLocationStatus) "Exact native atom verified at $start (logical row $row)."
+        } else {
+            set start "$row.0";set end "[expr {$row+1}].0"
+            set g(mergeAnnotationLocationStatus) "Verified logical row $row only; specific native atom not proven."
+        }
+        $rt tag configure hltdiff_mergeannotationflash -background #d9eaff -relief solid -borderwidth 1
+        $rt tag add hltdiff_mergeannotationflash $start $end
+        $rt tag raise hltdiff_mergeannotationflash
+        $rt see $start
+    } msg]} {
+        unset -nocomplain g(mergeAnnotationSession)
+        set g(mergeAnnotationLocationStatus) "Location no longer current; reopen Merged annotations."
+        do-error "Cannot locate current merged annotation: $msg"
+        return 0
+    }
+    return 1
+}
+proc merge-inspect-annotations {} {
+    global g
+    if {[catch {set inventory [hlt:currentMergedAnnotationInventory]} msg]} {
+        do-error "Cannot inspect current merged annotations: $msg"
+        return 0
+    }
+    merge-close-annotation-inspector
+    set path .mergeAnnotations
+    set id [incr g(mergeAnnotationSerial)]
+    set g(mergeAnnotationSession) [dict create id $id inventory $inventory]
+    toplevel $path
+    wm title $path "Current merged annotations"
+    wm protocol $path WM_DELETE_WINDOW merge-close-annotation-inspector
+    text $path.text -width 88 -height 22 -wrap word
+    scrollbar $path.sb -command [list $path.text yview]
+    $path.text configure -yscrollcommand [list $path.sb set]
+    pack $path.sb -side right -fill y
+    pack $path.text -side top -expand 1 -fill both
+    $path.text insert end "Verified current merged HLT — [dict get $inventory total] rich record(s).\n"
+    foreach kind [lsort [dict keys [dict get $inventory counts]]] {
+        $path.text insert end "  $kind: [dict get $inventory counts $kind]\n"
+    }
+    $path.text insert end "\n"
+    if {[dict get $inventory canLocate]} {
+        $path.text insert end "Click a record to locate its exact native atom when independently verified, otherwise its verified logical row. No attachment opens.\n\n"
+    } else {$path.text insert end "Displayed inventory only; native row geometry is not independently verified.\n\n"}
+    foreach item [dict get $inventory rows] {
+        set pair [dict get $item pair]
+        set text "Row [dict get $item line] · pair $pair · [dict get $item kind]: [dict get $item label]\n"
+        if {[dict get $inventory canLocate]} {
+            set tag row$pair
+            $path.text tag configure $tag -foreground #1155cc -underline 1
+            $path.text tag bind $tag <Button-1> [list merge-locate-annotation-row $id $pair]
+            $path.text insert end $text $tag
+        } else {$path.text insert end $text}
+    }
+    if {[dict get $inventory omitted]} {
+        $path.text insert end "\n[dict get $inventory omitted] additional records counted but not listed (bounded preview)."
+    }
+    if {[dict get $inventory referenceOmitted]} {
+        $path.text insert end "\n[dict get $inventory referenceOmitted] additional note candidates were not inspected for passive-reference labels; counted by carrier type."
+    }
+    $path.text configure -state disabled
+    set g(mergeAnnotationLocationStatus) "Select a record to locate its verified material."
+    label $path.location -textvariable g(mergeAnnotationLocationStatus) -anchor w -wraplength 600
+    pack $path.location -side bottom -fill x -padx 5
+    button $path.close -text Close -command merge-close-annotation-inspector
+    pack $path.close -side bottom
+    return 1
 }
 
 

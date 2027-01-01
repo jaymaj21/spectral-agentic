@@ -54,7 +54,7 @@
         append(sectionNode,button,info,el('p',bridge?'Apply an explicit branch identity to unlock the inert source and rich preview. No files are written.':'Rerun the same pinned relocation review command with --choices relocation-choices.json --page. Selection does not modify files or authorize export.','muted'));
         return;
     }
-    let choices=data.choicesTemplate?copy(data.choicesTemplate):null,dirty=false,sourceDirty=false,mixedOrderDirty=false,fidelityOpened=data.webview?.fidelityOpenForRevision===true,fidelityButton=null;
+    let choices=data.choicesTemplate?copy(data.choicesTemplate):null,dirty=false,sourceDirty=false,mixedOrderDirty=false,fidelityOpened=data.webview?.fidelityOpenForRevision===true,fidelityButton=null,indexDirtyNotified=false;
     const mixedAtomicFields=[];
     let richSection,contextSection,outputProvenanceSection,deletionProofSection,additionProofSection,orderedProofSection,approvalCheck,approveButton,previewSection,notice,downloadChoices,prepareExportButton,auditSaveButton,auditCheckButton,auditNotice,auditPending=false;
     const status=section('Review state');
@@ -84,6 +84,18 @@
             append(history,el('h3',side),el('p','Requested '+safe(h.requested)+' · commit '+h.commit,'hash'),
                 el('p','Source '+safe(h.source.path)+' · blob '+h.source.blob,'hash'),
                 el('p','Companion '+safe(h.companion.path)+' · blob '+h.companion.blob,'hash'));
+        }
+    }
+
+    if(data.indexConflict){
+        const index=section('Selected unmerged Git index stages');
+        append(index,el('p','Stage 1 is the actual index base (possibly synthesized), stage 2 ours, and stage 3 theirs. No ancestor commit or working-tree authority is assumed.','badge'),
+            el('p','Selected stage binding SHA-256 '+data.indexConflict.bindingSha256,'hash'));
+        for(const side of ['base','left','right']){
+            const row=data.indexConflict[side];
+            const safe=x=>JSON.stringify(x).replace(/[\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
+            append(index,el('h3',side+' · stage '+row.stage),el('p','Source '+safe(row.source.path)+' · blob '+row.source.blob,'hash'),
+                el('p','Companion '+safe(row.companion.path)+' · blob '+row.companion.blob,'hash'));
         }
     }
 
@@ -191,7 +203,7 @@
         SpectralNoteContextReview.appendLocalEvidence(parent,context);
     }
     function navButton(p,side,target,text){
-        if(!bridge||!side)return;
+        if(!bridge||!side||data.webview.navigationAvailable===false)return;
         const b=el('button',text);b.type='button';
         b.addEventListener('click',()=>{if(!submitting)bridge.postMessage({type:'openMergeSource',session:data.webview.session,revision:data.webview.revision,side,target});});
         p.append(b);
@@ -279,8 +291,8 @@
     }
     const updates=()=>{
         if(fidelityButton)fidelityButton.disabled=dirty||submitting;
-        if(dirty&&fidelityOpened&&bridge){
-            fidelityOpened=false;
+        if(dirty&&bridge&&(fidelityOpened||(data.webview.indexExportOnly===true&&!indexDirtyNotified))){
+            fidelityOpened=false;indexDirtyNotified=true;
             bridge.postMessage({type:'retireFidelityMerge',session:data.webview.session,revision:data.webview.revision});
         }
         if(!notice)return;
@@ -414,7 +426,7 @@
         SpectralNoteContextReview.render(outputProvenanceSection,p.noteContextReview,{label:'Selected output captured note context'});
         SpectralNoteContextReview.render(outputProvenanceSection,p.mediaContextReview,{scope:'svg',label:'Selected output captured SVG/styled context'});
         SpectralNoteContextReview.render(outputProvenanceSection,p.rasterAudioContextReview,{scope:'media',label:'Selected output captured image/audio context'});
-        if(bridge&&data.complete&&!data.relocation){
+        if(bridge&&data.complete&&!data.relocation&&data.webview.auditAvailable!==false){
             auditSaveButton=el('button','Save complete annotation audit');auditSaveButton.type='button';
             auditCheckButton=el('button','Check review declarations');auditCheckButton.type='button';
             auditNotice=el('p','Save all '+s.annotations+' evidence records, including rows beyond this view. Checking a declaration is separate from export approval.','muted');
@@ -600,12 +612,13 @@
     notice=el('p');notice.setAttribute('role','status');notice.setAttribute('aria-live','polite');
 
     if(choices){
-        downloadChoices=el('button',bridge?'Apply choices to preview':data.relocation?'Download relocation choices.json':data.history?'Download historical choices.json':'Download choices.json');downloadChoices.type='button';
+        downloadChoices=el('button',bridge?'Apply choices to preview':data.relocation?'Download relocation choices.json':data.indexConflict?'Download index choices.json':data.history?'Download historical choices.json':'Download choices.json');downloadChoices.type='button';
         downloadChoices.addEventListener('click',()=>{
             if(bridge){
                 if(submitting)return;submitting=true;updates();
                 bridge.postMessage({type:'applyChoices',session:data.webview.session,revision:data.webview.revision,choices});
             }else if(data.relocation)download({...data.relocation.choicesTemplate,combined:choices},'relocation-choices.json');
+            else if(data.indexConflict)download({format:'spectral-git-index-merge-choices-v1',indexBindingSha256:data.indexConflict.bindingSha256,choices},'index-conflict-choices.json');
             else if(data.history)download({format:'spectral-git-merge-choices-v1',historyBindingSha256:data.history.bindingSha256,choices},'historical-choices.json');
             else download(choices,'choices.json');
         });bar.append(downloadChoices);
@@ -615,6 +628,7 @@
         append(label,approvalCheck,document.createTextNode(' I reviewed both exact outputs and the new destination.'));
         const dest=data.approvalTemplate;
         append(actions,el('p','New directory: '+dest.directory,'hash'),el('p',dest.sourceName+' + '+dest.companionName),label);
+        if(data.indexConflict)append(actions,el('p','Index binding SHA-256 '+dest.indexBindingSha256,'hash'),el('p','New outside-repository folder only; native confirmation follows. No Git application.','muted'));
         if(data.history)append(actions,el('p','Pinned history binding SHA-256 '+dest.historyBindingSha256,'hash'),el('p','New outside-repository folder only; native confirmation follows.','muted'));
         if(dest.explicitDeletionEvidenceSha256)append(actions,el('p','Explicit deletion choice proof SHA-256 '+dest.explicitDeletionEvidenceSha256,'hash'));
         if(dest.explicitAdditionEvidenceSha256)append(actions,el('p','Explicit competing-addition choice proof SHA-256 '+dest.explicitAdditionEvidenceSha256,'hash'));
@@ -650,7 +664,7 @@
                 bridge.postMessage({type:'openFidelityMerge',session:data.webview.session,revision:data.webview.revision});
             });bar.append(fidelityButton);
         }
-        const check=el('button',data.history?'Recheck captured blobs':'Recheck original files');check.type='button';
+        const check=el('button',data.indexConflict?'Recheck selected index stages':data.history?'Recheck captured blobs':'Recheck original files');check.type='button';
         const requestCheck=()=>bridge.postMessage({type:'checkInputs',session:data.webview.session,revision:data.webview.revision});
         check.addEventListener('click',requestCheck);bar.append(check);
         globalThis.addEventListener('message',event=>{
@@ -666,10 +680,10 @@
             }
             if(m.type==='mergeReviewChecked'&&!submitting){updates();notice.textContent=m.message+' '+notice.textContent;}
         });
-        append(actions,bar,notice,el('p',data.relocation?(data.webview.relocationExportOnly?'Choices bind original history and the explicit native identity. Only a new isolated pair after separate native approval; no audit or original writes.':'Choices are bound to original pinned history and the explicitly selected identity. Preview-only; no audit, export or original writes.'):data.webview.previewOnly?'Choices are verified against the six pinned committed blobs. Historical preview only; no checkout or output is written. The optional audit is a separate new JSON file.':data.history?'Historical choices are verified against all six pinned committed blobs. Export requires a new folder outside the repository and explicit native confirmation. Git checkout and history are never modified.':'Choices are resolved in the extension host against the original six snapshots. Export requires preparing a new folder and explicit native confirmation; original inputs are never written.','muted'));
+        append(actions,bar,notice,el('p',data.relocation?(data.webview.relocationExportOnly?'Choices bind original history and the explicit native identity. Only a new isolated pair after separate native approval; no audit or original writes.':'Choices are bound to original pinned history and the explicitly selected identity. Preview-only; no audit, export or original writes.'):data.indexConflict?(data.webview.indexExportOnly?'Choices bind the six exact selected stages. Export only to a new outside-repository folder after explicit native confirmation. No checkout, adoption or original writes.':'Choices are verified against the six selected unmerged index blobs and live stage identity. Preview only; no checkout, export, adoption or original writes.'):data.webview.previewOnly?'Choices are verified against the six pinned committed blobs. Historical preview only; no checkout or output is written. The optional audit is a separate new JSON file.':data.history?'Historical choices are verified against all six pinned committed blobs. Export requires a new folder outside the repository and explicit native confirmation. Git checkout and history are never modified.':'Choices are resolved in the extension host against the original six snapshots. Export requires preparing a new folder and explicit native confirmation; original inputs are never written.','muted'));
         updates();requestCheck();
     }else{
-        append(actions,bar,notice,el('p',data.relocation?'Downloaded relocation JSON binds the original pinned history and explicitly selected identity. Rerun spectral-git-relocated-merge-review.cjs on the same paths with --choices relocation-choices.json --page. No checkout, output or original file is written.':data.history?'Downloaded JSON binds the exact pinned commit/blob history. Rerun spectral-git-merge-review.cjs with the same resolved commit IDs and --choices historical-choices.json --page. No checkout or original file is written.':'Downloaded JSON is a proposed local choice or approval. Run the CLI again on the same original six files; it recomputes and verifies everything. No original file is written here.','muted'));
+        append(actions,bar,notice,el('p',data.relocation?'Downloaded relocation JSON binds the original pinned history and explicitly selected identity. Rerun spectral-git-relocated-merge-review.cjs on the same paths with --choices relocation-choices.json --page. No checkout, output or original file is written.':data.indexConflict?'Downloaded JSON binds the exact six selected index stages. Rerun spectral-git-index-review.cjs with the same source path and --choices index-conflict-choices.json --page. Nothing is applied or written.':data.history?'Downloaded JSON binds the exact pinned commit/blob history. Rerun spectral-git-merge-review.cjs with the same resolved commit IDs and --choices historical-choices.json --page. No checkout or original file is written.':'Downloaded JSON is a proposed local choice or approval. Run the CLI again on the same original six files; it recomputes and verifies everything. No original file is written here.','muted'));
         updates();
     }
 })();

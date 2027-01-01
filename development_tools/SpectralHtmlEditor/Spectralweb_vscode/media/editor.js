@@ -1538,6 +1538,111 @@
 
     const popupTextSearchStates = {};
 
+    // Only the exact live popup element can retain a bounded search session.
+    // Weak keys avoid retaining a discarded popup and its annotated DOM.
+    const popupTextSearchElementSessions = new WeakMap();
+    const popupTextSearchOverlayOwners = new WeakMap();
+    const popupTextSearchOwnedOverlays = new WeakSet();
+
+    function popupTextSearchRetireElement(target) {
+        if (!target) return;
+        const session = popupTextSearchElementSessions.get(target);
+        if (session) {
+            popupTextSearchElementSessions.delete(target);
+            if (session.surface !== target && popupTextSearchOverlayOwners.get(session.surface) === target)
+                popupTextSearchOverlayOwners.delete(session.surface);
+            session.observer.disconnect();
+        }
+    }
+
+    function popupTextSearchLiveElement(target, targetId, state, needle, surface = target, textValue = null) {
+        const session = popupTextSearchElementSessions.get(target);
+        if (!session) return null;
+        if (!target.isConnected || document.getElementById(targetId) !== target ||
+            !surface?.isConnected || session.surface !== surface || session.textValue !== textValue ||
+            (textValue !== null && (!session.starts || !popupTextSearchOwnedOverlays.has(surface) || surface.parentNode !== target.parentNode ||
+                document.getElementById(popupTextSearchOverlayId(targetId)) !== surface || (target.value || "") !== textValue)) ||
+            session.needle !== needle || session.bg !== state.bg || session.fg !== state.fg ||
+            session.current !== state.pos || session.observer.takeRecords().length) {
+            popupTextSearchRetireElement(target);
+            return null;
+        }
+        return session;
+    }
+
+    function popupTextSearchRememberElement(target, targetId, state, needle, groups, surface = target, textValue = null, starts = null) {
+        if (!Array.isArray(groups) || !groups.length || groups.length > 20000 || !target.isConnected || document.getElementById(targetId) !== target ||
+            typeof MutationObserver !== 'function') return null;
+        if (!surface?.isConnected || (textValue !== null && (!Array.isArray(starts) || starts.length !== groups.length ||
+            textValue.length > 2*1024*1024 || !popupTextSearchOwnedOverlays.has(surface) || surface.parentNode !== target.parentNode ||
+            document.getElementById(popupTextSearchOverlayId(targetId)) !== surface || (target.value || "") !== textValue ||
+            surface.textContent !== textValue || starts.some(at=>textValue.slice(at,at+needle.length)!==needle)))) return null;
+        let total = 0;
+        if (!groups.every(group=>Array.isArray(group) && (total += group.length) <= 20000)) return null;
+        // Verify that every match has all its original literal pieces in order,
+        // including parts crossing styled nodes. Never cache a partial render.
+        if (!groups.every(group => group.length && group.every(span => surface.contains(span) &&
+            span.dataset.popupSearchTarget === targetId) && group.map(span=>span.textContent).join('') === needle)) return null;
+        const session = {needle,bg:state.bg,fg:state.fg,current:state.pos,groups,surface,textValue,starts,observer:null};
+        let observer;
+        try {
+            observer = new MutationObserver(() => {
+                if (popupTextSearchElementSessions.get(target) === session) popupTextSearchRetireElement(target);
+            });
+            session.observer = observer;
+            observer.observe(surface,{subtree:true,childList:true,characterData:true,attributes:true});
+        } catch (_) {
+            observer?.disconnect();
+            return null;
+        }
+        if (surface !== target) {
+            const former = popupTextSearchOverlayOwners.get(surface);
+            if (former && former !== target) popupTextSearchRetireElement(former);
+            popupTextSearchOverlayOwners.set(surface,target);
+        }
+        popupTextSearchElementSessions.set(target,session);
+        return session;
+    }
+
+    function popupTextSearchMoveElement(target, targetId, state, needle, direction) {
+        const session = popupTextSearchLiveElement(target,targetId,state,needle);
+        return popupTextSearchMoveSession(target,targetId,state,direction,session);
+    }
+
+    function popupTextSearchMoveSession(target,targetId,state,direction,session) {
+        if (!session) return null;
+        const count = session.groups.length, next = (session.current + direction + count) % count;
+        const before = session.groups[session.current], after = session.groups[next];
+        const expected = (group, current) => group.every(span => session.surface.contains(span) &&
+            span.dataset.popupSearchTarget === targetId &&
+            span.className === (current ? 'popup-search-hit popup-search-current' : 'popup-search-hit'));
+        if (!expected(before,true) || (next !== session.current && !expected(after,false))) {
+            popupTextSearchRetireElement(target);
+            return null;
+        }
+        if (next !== session.current) {
+            for (const span of before) {
+                span.className = 'popup-search-hit';
+                span.style.textDecoration = '';
+            }
+            for (const span of after) {
+                span.className = 'popup-search-hit popup-search-current';
+                span.style.textDecoration = 'underline';
+            }
+            // Drain only our known class/style changes. Any other observed
+            // mutation invalidates the cache and forces a fresh literal search.
+            const allowed = new Set([...before,...after]);
+            const records = session.observer.takeRecords();
+            if (records.some(record => record.type !== 'attributes' ||
+                !allowed.has(record.target) || !['class','style'].includes(record.attributeName))) {
+                popupTextSearchRetireElement(target);
+                return null;
+            }
+        }
+        session.current = state.pos = next;
+        return {session,current:after[0],count};
+    }
+
     function getPopupTextSearchState(targetId) {
         if (!popupTextSearchStates[targetId]) {
             popupTextSearchStates[targetId] = {
@@ -1591,6 +1696,8 @@
             popupTextSearchNext(targetId, event.shiftKey ? -1 : 1);
         });
         input.addEventListener('input', () => {
+            state.generation = (state.generation || 0) + 1;
+            popupTextSearchRetireElement(document.getElementById(targetId));
             if (input.value === '') popupTextSearchClear(targetId);
         });
         bg.addEventListener('input', () => {
@@ -1611,10 +1718,11 @@
         if (count) count.textContent = text || '';
     }
 
-    function popupTextSearchRestoreInputFocus(targetId) {
+    function popupTextSearchRestoreInputFocus(targetId, stillCurrent = null) {
         const input = document.getElementById(popupSearchControlId(targetId, 'input'));
         if (!input) return;
         window.requestAnimationFrame(() => {
+            if (stillCurrent && !stillCurrent()) return;
             input.focus();
             const end = input.value.length;
             input.setSelectionRange(end, end);
@@ -1637,10 +1745,15 @@
 
     function popupTextSearchClearDomHighlights(targetId) {
         const target = document.getElementById(targetId);
+        popupTextSearchRetireElement(target);
+        const oldOverlay = document.getElementById(popupTextSearchOverlayId(targetId));
+        if (oldOverlay) popupTextSearchRetireElement(popupTextSearchOverlayOwners.get(oldOverlay));
+        const state = getPopupTextSearchState(targetId);
+        state.generation = (state.generation || 0) + 1;
         if (!target) return;
         if (target.matches('textarea,input')) {
             const overlay = document.getElementById(popupTextSearchOverlayId(targetId));
-            if (overlay) {
+            if (overlay && popupTextSearchOwnedOverlays.has(overlay)) {
                 overlay.innerHTML = '';
                 overlay.style.display = 'none';
             }
@@ -1660,6 +1773,8 @@
         const input = document.getElementById(popupSearchControlId(targetId, 'input'));
         if (!state.last && !(input && input.value)) return;
         const previous = state.pos;
+        popupTextSearchRetireElement(document.getElementById(targetId));
+        state.generation = (state.generation || 0) + 1;
         state.last = '';
         state.pos = previous - 1;
         popupTextSearchNext(targetId, 1);
@@ -1692,6 +1807,17 @@
     function popupTextSearchNextInTextInput(target, targetId, needle, direction) {
         const state = getPopupTextSearchState(targetId);
         const text = target.value || '';
+        const overlay = document.getElementById(popupTextSearchOverlayId(targetId));
+        const former = overlay && popupTextSearchOverlayOwners.get(overlay);
+        if (former && former !== target) popupTextSearchRetireElement(former);
+        const session = popupTextSearchLiveElement(target,targetId,state,needle,overlay,text);
+        const moved = session && popupTextSearchMoveSession(target,targetId,state,direction,session);
+        if (moved) {
+            const start = session.starts[state.pos];
+            target.setSelectionRange(start,start);
+            popupTextSearchFinishTextInput(target,targetId,needle,text,state,overlay,moved.current,moved.count,session);
+            return;
+        }
         const starts = [];
         let idx = text.indexOf(needle);
         while (idx !== -1) {
@@ -1700,29 +1826,48 @@
         }
 
         if (!starts.length) {
-            popupTextSearchSetCount(targetId, '0');
             popupTextSearchClearDomHighlights(targetId);
-            popupTextSearchRestoreInputFocus(targetId);
+            popupTextSearchFinishTextInput(target,targetId,needle,text,state,null,null,0,null);
             return;
         }
 
-        state.pos = (state.pos + direction + starts.length) % starts.length;
+        state.pos = ((state.pos + direction) % starts.length + starts.length) % starts.length;
         const start = starts[state.pos];
         target.setSelectionRange(start, start);
-        popupTextSearchRenderTextInputHighlights(target, targetId, starts, state.pos, needle.length, state.bg, state.fg);
-        target.classList.add('popup-search-text-input');
-        target.style.setProperty('--popup-search-bg', state.bg);
-        target.style.setProperty('--popup-search-fg', state.fg);
-        popupTextSearchSetCount(targetId, `${state.pos + 1}/${starts.length}`);
-        popupTextSearchRestoreInputFocus(targetId);
+        const rendered = popupTextSearchRenderTextInputHighlights(target,targetId,starts,state.pos,needle.length,state.bg,state.fg);
+        if (rendered.overlay) {
+            target.classList.add('popup-search-text-input');
+            target.style.setProperty('--popup-search-bg', state.bg);
+            target.style.setProperty('--popup-search-fg', state.fg);
+        } else target.classList.remove('popup-search-text-input');
+        const remembered = popupTextSearchRememberElement(target,targetId,state,needle,rendered.groups,rendered.overlay,text,starts);
+        popupTextSearchFinishTextInput(target,targetId,needle,text,state,rendered.overlay,rendered.current,starts.length,remembered);
+    }
+
+    function popupTextSearchFinishTextInput(target,targetId,needle,text,state,overlay,current,count,session) {
+        const ticket = state.generation = (state.generation || 0) + 1;
+        const input = document.getElementById(popupSearchControlId(targetId,'input'));
+        const stillCurrent = () => state.generation === ticket && state.last === needle &&
+            target.isConnected && document.getElementById(targetId) === target && (target.value || '') === text &&
+            input && document.getElementById(popupSearchControlId(targetId,'input')) === input && input.value === needle &&
+            (!overlay || (overlay.isConnected && document.getElementById(popupTextSearchOverlayId(targetId)) === overlay && overlay.parentNode === target.parentNode)) &&
+            (!session || popupTextSearchLiveElement(target,targetId,state,needle,overlay,text) === session);
+        if (current) window.requestAnimationFrame(() => {if (stillCurrent() && overlay.contains(current)) current.scrollIntoView({block:'center',inline:'nearest'});});
+        popupTextSearchSetCount(targetId,count ? `${state.pos + 1}/${count}` : '0');
+        popupTextSearchRestoreInputFocus(targetId,stillCurrent);
     }
 
     function popupTextSearchEnsureTextInputOverlay(target, targetId) {
         let overlay = document.getElementById(popupTextSearchOverlayId(targetId));
-        if (overlay) return overlay;
+        if (overlay) {
+            if (!popupTextSearchOwnedOverlays.has(overlay)) return null;
+            if (overlay.parentNode !== target.parentNode) target.parentNode.insertBefore(overlay,target);
+            return overlay;
+        }
         overlay = document.createElement('div');
         overlay.id = popupTextSearchOverlayId(targetId);
         overlay.className = 'popup-text-search-overlay';
+        popupTextSearchOwnedOverlays.add(overlay);
         overlay.style.display = 'none';
         popupTextSearchBindTemporaryDoubleClickHighlights(overlay);
         target.parentNode.insertBefore(overlay, target);
@@ -1731,11 +1876,14 @@
 
     function popupTextSearchRenderTextInputHighlights(target, targetId, starts, currentIndex, needleLength, bg, fg) {
         const overlay = popupTextSearchEnsureTextInputOverlay(target, targetId);
+        if (!overlay) return {overlay:null,current:null,groups:null};
         const text = target.value || '';
         overlay.innerHTML = '';
         overlay.style.display = 'block';
 
         let cursor = 0;
+        const groups = starts.length >= 256 && starts.length <= 20000 ? [] : null;
+        let current = null;
         starts.forEach((start, index) => {
             if (start > cursor) {
                 overlay.appendChild(document.createTextNode(text.slice(cursor, start)));
@@ -1748,16 +1896,15 @@
             if (index === currentIndex) span.style.textDecoration = 'underline';
             span.textContent = text.slice(start, start + needleLength);
             overlay.appendChild(span);
+            if (groups) groups.push([span]);
+            if (index === currentIndex) current = span;
             cursor = start + needleLength;
         });
         if (cursor < text.length) {
             overlay.appendChild(document.createTextNode(text.slice(cursor)));
         }
 
-        const current = overlay.querySelector('.popup-search-current');
-        if (current) {
-            window.requestAnimationFrame(() => current.scrollIntoView({ block: 'center', inline: 'nearest' }));
-        }
+        return {overlay,current,groups};
     }
 
     function popupTextSearchBindTemporaryDoubleClickHighlights(element) {
@@ -1831,6 +1978,11 @@
 
     function popupTextSearchNextInElement(target, targetId, needle, direction) {
         const state = getPopupTextSearchState(targetId);
+        const moved = popupTextSearchMoveElement(target,targetId,state,needle,direction);
+        if (moved) {
+            popupTextSearchFinishElement(target,targetId,needle,state,moved.current,moved.count,moved.session);
+            return;
+        }
         popupTextSearchClearDomHighlights(targetId);
 
         const { text, textNodes } = popupTextSearchBuildIndex(target);
@@ -1846,54 +1998,106 @@
             return;
         }
 
-        state.pos = (state.pos + direction + ranges.length) % ranges.length;
-        popupTextSearchApplyElementHighlights(targetId, textNodes, ranges, state.pos, state.bg, state.fg);
-        const current = Array.from(target.querySelectorAll('span.popup-search-current'))
-            .find(span => span.dataset.popupSearchTarget === targetId);
-        if (current) current.scrollIntoView({ block: 'center', inline: 'nearest' });
-        popupTextSearchSetCount(targetId, `${state.pos + 1}/${ranges.length}`);
-        popupTextSearchRestoreInputFocus(targetId);
+        state.pos = ((state.pos + direction) % ranges.length + ranges.length) % ranges.length;
+        const groups = popupTextSearchApplyElementHighlights(targetId, textNodes, ranges, state.pos, state.bg, state.fg);
+        const session = popupTextSearchRememberElement(target,targetId,state,needle,groups);
+        const current = session ? session.groups[state.pos][0] : Array.from(target.querySelectorAll('span.popup-search-current')).find(span => span.dataset.popupSearchTarget === targetId);
+        popupTextSearchFinishElement(target,targetId,needle,state,current,ranges.length,session);
+    }
+
+    function popupTextSearchFinishElement(target,targetId,needle,state,current,count,session) {
+        const ticket = state.generation = (state.generation || 0) + 1;
+        const input = document.getElementById(popupSearchControlId(targetId,'input'));
+        const stillCurrent = () => state.generation === ticket && state.last === needle &&
+            target.isConnected && document.getElementById(targetId) === target &&
+            input && document.getElementById(popupSearchControlId(targetId,'input')) === input && input.value === needle &&
+            (!session || popupTextSearchLiveElement(target,targetId,state,needle) === session);
+        if (current) window.requestAnimationFrame(() => {if (stillCurrent() && target.contains(current)) current.scrollIntoView({block:'center',inline:'nearest'});});
+        popupTextSearchSetCount(targetId, `${state.pos + 1}/${count}`);
+        popupTextSearchRestoreInputFocus(targetId,stillCurrent);
+    }
+
+    function popupTextSearchCollectPieces(textNodes, ranges) {
+        // Both inputs are in increasing document order: TreeWalker text
+        // intervals and non-overlapping literal indexOf matches. Intersect
+        // them once, retaining exact match identity across styled nodes.
+        const pieces = [];
+        let order = 0;
+        for (let rangeIndex = 0; rangeIndex < ranges.length; rangeIndex++) {
+            const range = ranges[rangeIndex];
+            while (order < textNodes.length && textNodes[order].end <= range.start) order++;
+            for (let i = order; i < textNodes.length; i++) {
+                const { node, start, end } = textNodes[i];
+                if (start >= range.end) break;
+                const lo = Math.max(range.start, start), hi = Math.min(range.end, end);
+                if (lo < hi) pieces.push({node, order: i, rangeIndex, spanStart: lo - start, spanEnd: hi - start});
+            }
+        }
+        return pieces;
     }
 
     function popupTextSearchApplyElementHighlights(targetId, textNodes, ranges, currentIndex, bg, fg) {
-        const pieces = [];
-        ranges.forEach((range, rangeIndex) => {
-            textNodes.forEach(({ node, start, end }, order) => {
-                if (end <= range.start || start >= range.end) return;
-                pieces.push({
-                    node,
-                    order,
-                    rangeIndex,
-                    spanStart: Math.max(range.start, start) - start,
-                    spanEnd: Math.min(range.end, end) - start
-                });
-            });
-        });
-
-        pieces.sort((a, b) => {
-            if (a.order !== b.order) return b.order - a.order;
-            return b.spanStart - a.spanStart;
-        });
-
-        pieces.forEach(({ node, rangeIndex, spanStart, spanEnd }) => {
-            if (!node.parentNode || spanStart >= spanEnd) return;
-            const range = document.createRange();
-            range.setStart(node, spanStart);
-            range.setEnd(node, spanEnd);
+        const pieces = popupTextSearchCollectPieces(textNodes, ranges);
+        const makeSpan = rangeIndex => {
             const span = document.createElement('span');
             span.className = rangeIndex === currentIndex ? 'popup-search-hit popup-search-current' : 'popup-search-hit';
             span.dataset.popupSearchTarget = targetId;
             span.style.backgroundColor = bg;
             span.style.color = fg;
             if (rangeIndex === currentIndex) span.style.textDecoration = 'underline';
-            try {
-                range.surroundContents(span);
-            } catch (_) {
-                const fragment = range.extractContents();
-                span.appendChild(fragment);
-                range.insertNode(span);
+            return span;
+        };
+        // For dense popup searches, replace each ordinary HTML Text node
+        // once with its literal text and hit spans. Do not restructure
+        // its parent formatting, interpolate markup or touch the editor.
+        // Keep the backwards Range path for small/unusual DOM nodes.
+        const dense = pieces.length >= 256;
+        const retain = dense && pieces.length <= 20000 && ranges.length <= 20000;
+        for (let end = pieces.length; end > 0;) {
+            const { node, order } = pieces[end - 1];
+            let first = end - 1;
+            while (first > 0 && pieces[first - 1].order === order) first--;
+            const parent = node.parentNode, value = node.nodeValue;
+            if (parent && dense && parent.namespaceURI === 'http://www.w3.org/1999/xhtml' &&
+                typeof value === 'string' && typeof parent.replaceChild === 'function' &&
+                pieces[end - 1].spanEnd <= value.length) {
+                const fragment = document.createDocumentFragment();
+                let cursor = 0;
+                for (let i = first; i < end; i++) {
+                    const {rangeIndex,spanStart,spanEnd} = pieces[i];
+                    if (spanStart > cursor) fragment.appendChild(document.createTextNode(value.slice(cursor, spanStart)));
+                    const span = makeSpan(rangeIndex);
+                    span.textContent = value.slice(spanStart, spanEnd);
+                    fragment.appendChild(span);
+                    if (retain) pieces[i].span = span;
+                    cursor = spanEnd;
+                }
+                if (cursor < value.length) fragment.appendChild(document.createTextNode(value.slice(cursor)));
+                parent.replaceChild(fragment, node);
+            } else {
+                for (let i = end - 1; i >= first; i--) {
+                    const {rangeIndex,spanStart,spanEnd} = pieces[i];
+                    if (!node.parentNode || spanStart >= spanEnd) continue;
+                    const range = document.createRange();
+                    range.setStart(node, spanStart);
+                    range.setEnd(node, spanEnd);
+                    const span = makeSpan(rangeIndex);
+                    try {
+                        range.surroundContents(span);
+                    } catch (_) {
+                        const fragment = range.extractContents();
+                        span.appendChild(fragment);
+                        range.insertNode(span);
+                    }
+                    if (retain) pieces[i].span = span;
+                }
             }
-        });
+            end = first;
+        }
+        if (!retain || pieces.some(piece=>!piece.span)) return null;
+        const groups = Array.from({length:ranges.length},()=>[]);
+        for (const piece of pieces) groups[piece.rangeIndex].push(piece.span);
+        return groups;
     }
 
     function removeInlineStyle(styleName) {
@@ -6166,8 +6370,11 @@
     }
 
     function selectRangeByIndex(fromIndex, toIndex) {
-        const fromRange = rangeFromIndex(fromIndex);
-        const toRange = rangeFromIndex(toIndex);
+        // Both endpoints use the exact same synchronous unmodified editor
+        // text; do not rebuild a megabyte-scale index for each endpoint.
+        const indexedText=getPlainTextForIndexing();
+        const fromRange = rangeFromIndex(fromIndex,indexedText);
+        const toRange = rangeFromIndex(toIndex,indexedText);
         if (!fromRange || !toRange) {
             setStatus(`Invalid index range: ${fromIndex}, ${toIndex}`);
             return;
@@ -6182,12 +6389,12 @@
         setStatus(`Selected range from ${fromIndex} to ${toIndex}.`);
     }
 
-    function rangeFromIndex(indexStr) {
-        const offset = indexToTextOffset(getPlainTextForIndexing(), indexStr);
+    function rangeFromIndex(indexStr,indexedText=getPlainTextForIndexing()) {
+        const offset = indexToTextOffset(indexedText, indexStr);
         if (offset < 0) {
             return null;
         }
-        const position = getTextPositionForPlainOffset(offset);
+        const position = getTextPositionForPlainOffset(offset,indexedText.length);
         if (!position) {
             return null;
         }
@@ -6200,10 +6407,11 @@
     function indexFromTextOffset(text, offset) {
         const source = String(text || '').replace(/\r\n|\r/g, '\n');
         const safeOffset = Math.max(0, Math.min(Number.parseInt(offset, 10) || 0, source.length));
-        const before = source.slice(0, safeOffset);
-        const line = before.split('\n').length;
-        const lastNewline = before.lastIndexOf('\n');
-        const charOffset = lastNewline < 0 ? before.length : before.length - lastNewline - 1;
+        let line=1,lastNewline=-1;
+        for(let at=source.indexOf('\n');at>=0&&at<safeOffset;at=source.indexOf('\n',at+1)){
+            line++;lastNewline=at;
+        }
+        const charOffset = safeOffset-lastNewline-1;
         return `${line}.${charOffset}`;
     }
 
@@ -6278,15 +6486,27 @@
     }
 
     function getPlainTextForIndexing() {
-        const clone = editor.cloneNode(true);
-        removeLineNumbers(clone);
-        stripEditorTransientMarkers(clone, '.cursor, .cursor-marker');
-        return extractTextWithLineBreaks(clone).replace(/\r\n|\r/g, '\n');
+        // Legacy local editor coordinates intentionally include authored
+        // rich labels; this is NOT the separate SIP/compiler source space.
+        // Model exactly the old clone/remove line numbers/remove cursors
+        // sequence using original node identities. Only topmost transient
+        // markers outside rich atoms are omitted, even when authored SVG
+        // or attachment content happens to use a marker class name.
+        const markers=editor.querySelectorAll('.line-number, .cursor, .cursor-marker');
+        let omitted=null;
+        if(markers.length&&!editor.matches(sourceRichAtomSelector())){
+            omitted=new Set();
+            for(const node of markers){
+                if(!node.matches(sourceRichAtomSelector())&&!sourceExcludedAncestor(node.parentNode,editor))
+                    omitted.add(node);
+            }
+        }
+        return sourceClipboardTreeText(editor,omitted).replace(/\r\n|\r/g, '\n');
     }
 
-    function getTextPositionForPlainOffset(targetOffset) {
+    function getTextPositionForPlainOffset(targetOffset,indexedLength=getPlainTextForIndexing().length) {
         const target = Math.max(0, targetOffset);
-        if (target >= getPlainTextForIndexing().length) {
+        if (target >= indexedLength) {
             return { node: editor, offset: editor.childNodes.length };
         }
         const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
@@ -6338,15 +6558,12 @@
     }
 
     function getNextTextNodeAfterElement(element) {
-        const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT, null);
-        let node = walker.nextNode();
-        while (node) {
-            if (element.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING) {
-                return node;
-            }
-            node = walker.nextNode();
-        }
-        return null;
+        if(!editor.contains(element))return null;
+        const walker=document.createTreeWalker(editor,NodeFilter.SHOW_TEXT,null);
+        // The BR already belongs to this very tree. Set the walker at
+        // that known cell instead of examining all preceding text nodes.
+        walker.currentNode=element;
+        return walker.nextNode();
     }
 
     function indexToTextOffset(text, indexStr) {
@@ -6363,20 +6580,18 @@
         if (!Number.isFinite(lineNumber) || lineNumber < 1) {
             return -1;
         }
-        const lines = source.split('\n');
-        if (lineNumber > lines.length) {
-            return -1;
+        if(lineNumber>source.length+1)return -1;
+        let lineStart=0;
+        for(let line=1;line<lineNumber;line++){
+            const next=source.indexOf('\n',lineStart);
+            if(next<0)return -1;
+            lineStart=next+1;
         }
-        const lineStart = lines.slice(0, lineNumber - 1).reduce((sum, line) => sum + line.length + 1, 0);
-        const line = lines[lineNumber - 1] || '';
-        if (match[2] === 'end') {
-            return lineStart + line.length;
-        }
-        const charOffset = Number.parseInt(match[2], 10);
-        if (!Number.isFinite(charOffset) || charOffset < 0) {
-            return -1;
-        }
-        return lineStart + Math.min(charOffset, line.length);
+        const next=source.indexOf('\n',lineStart),lineEnd=next<0?source.length:next;
+        if(match[2]==='end')return lineEnd;
+        const charOffset=Number.parseInt(match[2],10);
+        if(!Number.isFinite(charOffset)||charOffset<0)return -1;
+        return lineStart+Math.min(charOffset,lineEnd-lineStart);
     }
 
     function smartReturnPress() {
@@ -10407,6 +10622,29 @@
         return visited >= 4096 || pieces >= 256;
     }
 
+    // Search may color visible SVG labels, never metadata or definitions.
+    // Keep controls, protected rich atoms and non-label SVG text outside
+    // the search stream without changing the compiler-visible projection.
+    function highlightExcludedSelector() {
+        return 'a,button,textarea,input,select,option,style,script,#textPopup,' +
+            'img,picture,audio,video,canvas,object,embed,iframe,.note-button,' +
+            '.image-button-reveal,.spectral-attachment,.cursor,.cursor-marker,.line-number,' +
+            'title,desc,metadata,defs,foreignObject';
+    }
+    function searchableHighlightText(node) {
+        const parent=node.parentElement;
+        return Boolean(parent && !parent.closest(highlightExcludedSelector()) &&
+            (!isSvgTextNode(node) || parent.closest('text')));
+    }
+    function captureSvgSearchFill(fills,node) {
+        if(!isSvgTextNode(node)||fills.has(node.parentNode))return;
+        const parent=node.parentNode;
+        // All computed-style reads precede the first mutation. Repeated
+        // matches in one label must keep its original fill, not trigger a
+        // layout/style flush after every inserted tspan.
+        fills.set(parent,parent instanceof Element?getComputedStyle(parent).fill:'');
+    }
+
     function highlightRegexRobust(pattern, colid, showResultsListing) {
         void showResultsListing;
         const color = colid ? colorForHighlighter(colid) : randomHilightColor();
@@ -10418,8 +10656,7 @@
                 if (!node.nodeValue || !node.nodeValue.includes(pattern)) {
                     return NodeFilter.FILTER_REJECT;
                 }
-                const parent = node.parentElement;
-                if (!parent || parent.closest('button, a, textarea, #textPopup')) {
+                if (!searchableHighlightText(node)) {
                     return NodeFilter.FILTER_REJECT;
                 }
                 return NodeFilter.FILTER_ACCEPT;
@@ -10433,8 +10670,10 @@
         }
 
         const bulk = bulkHighlightMode(visited, matches.length);
-        const toolbarStyles = highlightToolbarStyles();
-        matches.reverse().forEach(match => wrapTextRange(match.node, match.start, match.end, color, {bulk, toolbarStyles}));
+        const toolbarStyles = highlightToolbarStyles(),svgFills=new Map();
+        matches.forEach(match=>captureSvgSearchFill(svgFills,match.node));
+        matches.reverse().forEach(match => wrapTextRange(match.node, match.start, match.end, color,
+            {bulk, toolbarStyles, preserveSvgPrefix:true, svgFill:svgFills.get(match.node.parentNode)}));
         if (matches.length && !bulk) {
             normalizeEditorDom(editor, { quiet: true });
         }
@@ -10477,6 +10716,7 @@
         let parts = [];
         let text = '';
         let visited = 0, pieceCount = 0;
+        const excluded=highlightExcludedSelector();
         function flush() {
             let first = 0;
             for (const hit of text.matchAll(regex)) {
@@ -10502,32 +10742,39 @@
         function visit(node) {
             visited++;
             if (node.nodeType === Node.TEXT_NODE) {
+                if(isSvgTextNode(node)&&!node.parentElement?.closest('text')){flush();return;}
                 const start = text.length;
                 text += node.data;
                 if (text.length > start) parts.push({ node, start, end: text.length });
             } else if (node.nodeType === Node.ELEMENT_NODE) {
-                if (node.matches('a,button,textarea,input,style,script,.cursor,.line-number')) {
+                // Unknown SVG text containers and data are opaque. An
+                // actual text label is its own search stream; a regex must
+                // not concatenate separate diagram labels.
+                if (node.matches(excluded)) {
                     flush();
                     return;
                 }
                 if (node.matches('br')) { text += '\n'; return; }
-                if (node.matches('svg')) flush();
+                const boundary=node.matches('svg')||node.namespaceURI==='http://www.w3.org/2000/svg'&&node.matches('text');
+                if (boundary) flush();
                 const block = node.matches('div,p,li,tr,h1,h2,h3,h4,h5,h6');
                 if (block && text && !text.endsWith('\n')) text += '\n';
                 node.childNodes.forEach(visit);
                 if (block) text += '\n';
-                if (node.matches('svg')) flush();
+                if (boundary) flush();
             }
         }
         editor.childNodes.forEach(visit);
         flush();
         const bulk = bulkHighlightMode(visited, pieceCount);
-        const toolbarStyles = highlightToolbarStyles();
+        const toolbarStyles = highlightToolbarStyles(),svgFills=new Map();
+        matches.forEach(match=>match.pieces.forEach(part=>captureSvgSearchFill(svgFills,part.node)));
         matches.slice().reverse().forEach(match => {
             let first, last;
             for (const part of match.pieces.reverse()) {
                 const span = wrapTextRange(part.node, part.start, part.end, color, {
-                    className: colid ? 'highlight' + colid : 'highlight', colid, bulk, toolbarStyles
+                    className: colid ? 'highlight' + colid : 'highlight', colid, bulk, toolbarStyles,
+                    preserveSvgPrefix:true,svgFill:svgFills.get(part.node.parentNode)
                 });
                 if (span) { first = span; last ||= span; }
             }
@@ -10804,21 +11051,21 @@
             return null;
         }
 
-        const before = text.slice(0, safeStart);
-        const mid = text.slice(safeStart, safeEnd);
-        const after = text.slice(safeEnd);
+        const before = options.preserveSvgPrefix?'':text.slice(0, safeStart);
+        const mid = options.preserveSvgPrefix?'':text.slice(safeStart, safeEnd);
+        const after = options.preserveSvgPrefix?'':text.slice(safeEnd);
         const parent = textNode.parentNode;
         if (!parent) {
             return null;
         }
 
-        const fragment = document.createDocumentFragment();
-        if (before) {
+        const fragment = options.preserveSvgPrefix?null:document.createDocumentFragment();
+        if (fragment && before) {
             fragment.appendChild(document.createTextNode(before));
         }
 
         const tspan = document.createElementNS('http://www.w3.org/2000/svg', 'tspan');
-        tspan.textContent = mid;
+        if(!options.preserveSvgPrefix)tspan.textContent = mid;
         if (options.highlight !== false) {
             tspan.setAttribute('data-spectral-svg-hl', '1');
         }
@@ -10836,7 +11083,8 @@
             tspan.setAttribute('stroke', color);
         }
 
-        const fill = parent instanceof Element ? getComputedStyle(parent).fill : '';
+        const fill = options.svgFill!==undefined?options.svgFill:
+            parent instanceof Element ? getComputedStyle(parent).fill : '';
         if (fill && fill !== 'none') {
             tspan.setAttribute('fill', fill);
         }
@@ -10855,11 +11103,19 @@
             tspan.setAttribute('stroke-linejoin', 'round');
         }
 
-        fragment.appendChild(tspan);
-        if (after) {
-            fragment.appendChild(document.createTextNode(after));
+        if(options.preserveSvgPrefix){
+            // Search visits matches in reverse order. Replacing the whole
+            // Text node on the first match detached every earlier match in
+            // that same SVG label, even though it was counted as a hit.
+            if(safeEnd<textNode.length)textNode.splitText(safeEnd);
+            const middle=safeStart?textNode.splitText(safeStart):textNode;
+            parent.insertBefore(tspan,middle);
+            tspan.appendChild(middle);
+        }else{
+            fragment.appendChild(tspan);
+            if (after) fragment.appendChild(document.createTextNode(after));
+            parent.replaceChild(fragment, textNode);
         }
-        parent.replaceChild(fragment, textNode);
         return tspan;
     }
 

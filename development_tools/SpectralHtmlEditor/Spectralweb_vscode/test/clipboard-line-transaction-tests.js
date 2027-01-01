@@ -28,7 +28,7 @@ function fixture(code){
         saveSnapshot:()=>events.push('snapshot'),save:()=>events.push('snapshot'),hydrateEditorControls:()=>events.push('hydrate'),
         scheduleSend:()=>events.push('schedule'),readClipboardHtmlOrImageOrTextAsHtml:()=>fakeRead(),readClipboardHtmlOrTextAsHtml:()=>fakeRead(),
         getPlainTextForIndexing:()=>plain+'\nnext',plainOffsetForRangeStart:()=>1,getTextPositionForPlainOffset:()=>({node,offset:1}),
-        getCurrentLineEndIndex:()=> '1.end',insertHtmlAtIndex:(index,value)=>{events.push('paste');written.push({inserted:value,index});return true;},
+        getCurrentLineEndIndex:()=> '1.end',insertHtmlAtIndex:(index,value,options)=>{assert.equal(options?.sourceLine,true);events.push('snapshot','paste');written.push({inserted:value,index});return true;},
         createFragmentFromHtml:value=>({lastChild:{},html:value}),refreshInsertedSpectralNotes(){},identifyInsertedSpectralMedia(){},
         extendRangeEndToTrailingLineControls(){},document:{getElementById:()=>currentRoot}});
     vm.runInContext(exact(code),ctx);

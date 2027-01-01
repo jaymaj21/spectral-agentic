@@ -398,7 +398,7 @@ The paths below are relative to this guide in `jmtools/development_tools`. If yo
 | [VS Code extension host](./SpectralHtmlEditor/Spectralweb_vscode/extension.js) | `richcode/extension.js` contains `loadInitialEditorHtml`, `extractEditorInnerHtml`, `buildSpectralHtmlDocument` and `saveRichLayerForDocument`. |
 | [Editor implementation](./SpectralHtmlEditor/Spectralweb_vscode/media/editor.js) | `richcode/media/editor.js` contains `getPlainText`, `extractTextWithLineBreaks`, `cleanInvisibleChars`, `getEditorHtmlForSave` and `hydrateEditorControls`. |
 | [Browser test harness](./SpectralHtmlEditor/Spectralweb_vscode/test/parity-browser.js) | `richcode/test/parity-browser.js` demonstrates reuse of the real builder and webview without starting VS Code. |
-| [Remote content API](./SpectralHtmlEditor/Spectralweb_vscode/REMOTE_CONTROL.md) | `richcode/REMOTE_CONTROL.md`, `cmd_client.js` and `cmd_client.tcl` describe the optional live-editor route. |
+| [Constrained live SIP client](./spectral-protocol/Spectral-AI-Command-Client-Guide.md) | Use authenticated typed SIP/1 insertion; do not use a legacy remote command-evaluation server. |
 
 The public extension repository is [jaymaj21/richcode](https://github.com/jaymaj21/richcode). Its root corresponds to `SpectralHtmlEditor/Spectralweb_vscode`. The older `Spectral_vscode` is a different project. The standalone HTML editor lives separately.
 

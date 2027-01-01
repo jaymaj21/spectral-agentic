@@ -304,22 +304,18 @@ function indexToTextOffset(text, indexStr) {
         return -1;
     }
 
-    const lines = source.split('\n');
-    if (lineNumber > lines.length) {
-        return -1;
+    if(lineNumber>source.length+1)return -1;
+    let lineStart=0;
+    for(let line=1;line<lineNumber;line++){
+        const next=source.indexOf('\n',lineStart);
+        if(next<0)return -1;
+        lineStart=next+1;
     }
-
-    const lineStart = lines.slice(0, lineNumber - 1).reduce((sum, line) => sum + line.length + 1, 0);
-    const line = lines[lineNumber - 1] || '';
-    if (match[2] === 'end') {
-        return lineStart + line.length;
-    }
-
-    const charOffset = Number.parseInt(match[2], 10);
-    if (!Number.isFinite(charOffset) || charOffset < 0) {
-        return -1;
-    }
-    return lineStart + Math.min(charOffset, line.length);
+    const next=source.indexOf('\n',lineStart),lineEnd=next<0?source.length:next;
+    if(match[2]==='end')return lineEnd;
+    const charOffset=Number.parseInt(match[2],10);
+    if(!Number.isFinite(charOffset)||charOffset<0)return -1;
+    return lineStart+Math.min(charOffset,lineEnd-lineStart);
 }
 
 function tidyBlankLinesHtml(html) {

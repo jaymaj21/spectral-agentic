@@ -52,7 +52,8 @@ function prepare(files,choices,directory,name){
     const p=reviewCombined(htmls.base,htmls.left,htmls.right,opts,choices);
     return prepareReviewedOutput(p,dst,name,{snapshots});
 }
-function prepareReviewedOutput(p,dst,name,{snapshots=[],verifyInputs=null,historical=null}={}){
+function prepareReviewedOutput(p,dst,name,{snapshots=[],verifyInputs=null,historical=null,indexConflict=null}={}){
+    if(historical&&indexConflict)throw Error('Distinct historical and index export contracts required.');
     if(p.status!=='verified-combined-preview')return {status:'blocked',reason:p.reason??p.status,review:p};
     const source=Buffer.from(p.sourceCandidate,'utf8'),companion=Buffer.from(p.companionHtml,'utf8');
     if(hash(source)!==p.sourceSha256||hash(companion)!==p.companionSha256||
@@ -61,7 +62,7 @@ function prepareReviewedOutput(p,dst,name,{snapshots=[],verifyInputs=null,histor
     if(env.metadata.sourceFileName!==undefined&&env.metadata.sourceFileName!==name)
         throw Error('output source name does not match preserved companion sourceFileName');
     const anonymousSlotEvidence=verifyAnonymousSlotEvidence(p);
-    const approvalTemplate={format:historical?'spectral-git-merge-export-approval-v1':'spectral-merge-export-approval-v1',
+    const approvalTemplate={format:indexConflict?'spectral-git-index-merge-export-approval-v1':historical?'spectral-git-merge-export-approval-v1':'spectral-merge-export-approval-v1',
         reviewId:p.reviewId,choicesSha256:hash(JSON.stringify(p.choicesTemplate)),
         sourceSha256:p.sourceSha256,companionSha256:p.companionSha256,directory:dst.directory,sourceName:dst.sourceName,
         companionName:dst.companionName,
@@ -71,8 +72,11 @@ function prepareReviewedOutput(p,dst,name,{snapshots=[],verifyInputs=null,histor
         ...(p.proof?.explicitMixedOrderAtomicVerified?{explicitMixedOrderAtomicEvidenceSha256:p.proof.explicitMixedOrderAtomicEvidenceSha256}:{}),
         ...(anonymousSlotEvidence?{explicitAnonymousNoteSlotEvidenceSha256:anonymousSlotEvidence.evidenceSha256}:{}),
         ...(historical?{historyBindingSha256:historical.history.bindingSha256,historicalChoicesSha256:hash(JSON.stringify(historical.choicesTemplate)),
-            annotationProvenanceSha256:p.outputAnnotationProvenance.evidenceSha256,parentIdentitySha256:hash(dst.parentIdentity),repositoryLocationSha256:historical.repositoryLocationSha256}:{}),approved:false};
-    return {status:'ready',dst,approvalTemplate,source,companion,snapshots,review:p,verifyInputs,historical};
+            annotationProvenanceSha256:p.outputAnnotationProvenance.evidenceSha256,parentIdentitySha256:hash(dst.parentIdentity),repositoryLocationSha256:historical.repositoryLocationSha256}:{}),
+        ...(indexConflict?{indexBindingSha256:indexConflict.conflict.bindingSha256,indexEvidenceSha256:indexConflict.conflict.evidenceSha256,indexChoicesSha256:hash(JSON.stringify(indexConflict.choicesTemplate)),
+            annotationProvenanceSha256:p.outputAnnotationProvenance.evidenceSha256,parentIdentitySha256:hash(dst.parentIdentity),
+            repositoryIdentitySha256:indexConflict.repositoryIdentitySha256}:{}),approved:false};
+    return {status:'ready',dst,approvalTemplate,source,companion,snapshots,review:p,verifyInputs,historical,indexConflict};
 }
 function authorize(expected,actual){
     if(!keys(actual,Object.keys(expected))||actual.approved!==true||
@@ -202,13 +206,28 @@ function writeReviewedPair(prepared,approval,io=fs){
     }
 }
 function writePair(prepared,approval,io=fs){
-    const {dst,approvalTemplate,source,companion,snapshots,review,verifyInputs,historical}=prepared;
+    const {dst,approvalTemplate,source,companion,snapshots,review,verifyInputs,historical,indexConflict}=prepared;
+    if(historical&&indexConflict)throw Error('Distinct historical and index export contracts required.');
+    if(indexConflict){
+        const {bindingSha256,evidenceSha256,...evidence}=indexConflict.conflict;
+        if(approvalTemplate.format!=='spectral-git-index-merge-export-approval-v1'||
+            bindingSha256!==approvalTemplate.indexBindingSha256||evidenceSha256!==approvalTemplate.indexEvidenceSha256||
+            hash(JSON.stringify(evidence))!==evidenceSha256||
+            indexConflict.choicesTemplate.indexBindingSha256!==bindingSha256||
+            hash(JSON.stringify(indexConflict.choicesTemplate.choices))!==approvalTemplate.choicesSha256||
+            hash(JSON.stringify(indexConflict.choicesTemplate))!==approvalTemplate.indexChoicesSha256||
+            indexConflict.repositoryIdentitySha256!==approvalTemplate.repositoryIdentitySha256||
+            review.outputAnnotationProvenance.evidenceSha256!==approvalTemplate.annotationProvenanceSha256||typeof verifyInputs!=='function')
+            throw Error('Index export evidence changed after preparation.');
+    }else if(approvalTemplate.format==='spectral-git-index-merge-export-approval-v1')throw Error('Index export evidence required.');
     const anonymousSlotEvidence=verifyAnonymousSlotEvidence(review);
     if(approvalTemplate.explicitAnonymousNoteSlotEvidenceSha256!==anonymousSlotEvidence?.evidenceSha256)throw Error('Anonymous note slot evidence changed after preparation.');
     return writeReviewedPair({dst,approvalTemplate,source,companion,sourceBytes:review.sourceBytes,companionBytes:review.companionBytes,
         recheckInputs:()=>{recheck(snapshots);if(verifyInputs)verifyInputs();},receiptName,
-        makeReceipt:approved=>({format:historical?'spectral-git-merge-export-receipt-v1':'spectral-merge-export-receipt-v1',approval:approved,inputs:review.inputs,
+        makeReceipt:approved=>({format:indexConflict?'spectral-git-index-merge-export-receipt-v1':historical?'spectral-git-merge-export-receipt-v1':'spectral-merge-export-receipt-v1',approval:approved,inputs:review.inputs,
             ...(historical?{gitHistory:historical.history,historicalChoices:historical.choicesTemplate}:{}),
+            ...(indexConflict?{gitIndexConflict:indexConflict.conflict,indexChoices:indexConflict.choicesTemplate,
+                indexNotice:'Exact selected stage identity rechecked immediately before and after publication; no index or worktree application, no ancestor commit claim.'}:{}),
             sourceBytes:source.length,companionBytes:companion.length,
             annotationProvenanceSha256:review.outputAnnotationProvenance.evidenceSha256,
             ...(review.proof?.explicitDeletionChoicesVerified?{explicitDeletionEvidence:{evidenceSha256:review.proof.explicitDeletionEvidenceSha256,decisions:review.proof.explicitDeletionDecisions}}:{}),

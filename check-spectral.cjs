@@ -147,6 +147,11 @@ if(!optionalOnly){
     run('Tk current document search arrow navigation (headless Text model)',jm,tcl,['test_tk_search_navigation.tcl']);
     run('Tk original document search result action guard (headless Text model)',jm,tcl,['test_tk_search_result_binding.tcl']);
     run('Tk actual local note revision guard (headless model)',jm,tcl,['test_tk_local_note_guard.tcl']);
+    run('Tk local annotation navigator (headless model)',jm,tcl,['test_tk_annotation_inventory.tcl']);
+    run('Offline native HLT annotation CLI',jm,tcl,['test_hlt_offline_annotate.tcl'],{},180000);
+    run('Offline native HLT batch annotation CLI',jm,tcl,['test_hlt_offline_batch.tcl'],{},180000);
+    run('Offline native semantic PNG labels',jm,tcl,['test_hlt_offline_labels.tcl'],{},180000);
+    run('Four AI authoring skills release gate',path.join(__dirname,'development_tools','spectral-protocol'),process.execPath,['test-authoring-skills.cjs']);
     run('Tk literal STXT archive and restore (headless model)',jm,tcl,['test_tk_stxt_literal.tcl']);
     run('Tk literal HTML source and styles (actual exporter)',jm,tcl,['test_tk_html_literal_export.tcl']);
     run('Tk literal HTML rich navigation (actual exporter)',jm,tcl,['test_tk_html_navigation.tcl']);
@@ -203,6 +208,10 @@ if (flags.includes('--tk')) {
         virtual?['-a',tcl,'test_tk_native_v2_image_transaction.tcl']:['test_tk_native_v2_image_transaction.tcl'],{},360000,'tk');
     run('Native Tk actual local note revision guard',jm,virtual?'xvfb-run':tcl,
         virtual?['-a',tcl,'test_tk_native_local_note_guard.tcl']:['test_tk_native_local_note_guard.tcl']);
+    run('Native Tk local annotation navigator',jm,virtual?'xvfb-run':tcl,
+        virtual?['-a',tcl,'test_tk_annotation_inventory.tcl','--native']:['test_tk_annotation_inventory.tcl','--native']);
+    run('Native Tk offline annotation candidate restore',jm,virtual?'xvfb-run':tcl,
+        virtual?['-a',tcl,'test_hlt_offline_annotate.tcl','--native']:['test_hlt_offline_annotate.tcl','--native']);
     run('Native Tk literal STXT archive and restore',jm,virtual?'xvfb-run':tcl,
         virtual?['-a',tcl,'test_tk_native_stxt_literal.tcl']:['test_tk_native_stxt_literal.tcl']);
     run('Native Tk ordinary source save byte fidelity',jm,virtual?'xvfb-run':tcl,

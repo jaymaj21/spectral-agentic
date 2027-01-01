@@ -1598,6 +1598,17 @@ $menu.insert add command -label "Insert Hyperlink to Selected Grep Lines" -comma
 $menu add cascade -label "Navigation" -menu [menu $menu.nav -tearoff 0]
 $menu.nav add command -label "List of Images" -command listOfImages;
 $menu.nav add command -label "List of Notes" -command listOfNotes;
+proc spectralTkAnnotationInventory {} {
+    global spectral_module_dir;
+    if {![llength [info commands ::spectral_tk_annotation_inventory::show]]} {
+        if {[catch {source [file join $spectral_module_dir spectral_tk_annotation_inventory.tcl]}]} {
+            tk_messageBox -title "Spectral annotation navigator" -icon warning -message "Annotation navigator unavailable. No document change.";
+            return;
+        }
+    }
+    ::spectral_tk_annotation_inventory::show;
+}
+$menu.nav add command -label "Inspect annotations (read-only)" -command spectralTkAnnotationInventory;
 $menu.nav add command -label "Search in Notes" -command searchInNotes;
 $menu.nav add command -label "List of Media Files" -command listOfMultimedia;
 $menu.nav add command -label "Close Navigation Windows" -command delete_result_windows;

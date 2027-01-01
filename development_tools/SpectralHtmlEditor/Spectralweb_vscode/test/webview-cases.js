@@ -61,6 +61,16 @@
             await tick();
             if ($('status').textContent.includes('JS Cmd error:')) throw Error($('status').textContent);
         };
+        api.setEditorHtml('alpha<svg xmlns="http://www.w3.org/2000/svg"><defs><text>alpha</text></defs>'
+            + '<text fill="navy">alpha alpha al<tspan>pha</tspan><title>alpha</title></text>'
+            + '<text>al</text><text>pha</text><desc>alpha</desc></svg><span class="spectral-attachment">alpha</span>');
+        const svgSearchBefore=api.getText(),svgSearchLabel=editor.querySelector('svg > text');
+        const svgOpaque=[...editor.querySelectorAll('defs,title,desc,.spectral-attachment')].map(node=>[node,node.outerHTML]);
+        api.hl('alpha',1);
+        check(api.getText()===svgSearchBefore && svgSearchLabel.querySelectorAll('tspan[data-spectral-svg-hl]').length===4
+            && svgSearchLabel.textContent==='alpha alpha alphaalpha'
+            && svgOpaque.every(([node,html])=>node.outerHTML===html),
+            'Regex search highlights every repeated and split SVG label match without changing code or opaque metadata');
         api.setEditorHtml('<span id="diagram-pair" contenteditable="false" style="display:flex;flex-wrap:wrap;width:600px;gap:12px">'
             + '<span style="display:block;flex:1 1 240px;min-width:0"><svg xmlns="http://www.w3.org/2000/svg"'
             + ' viewBox="0 0 528 354" width="528" height="354" style="display:block;width:100%;max-width:100%;height:auto">'
@@ -287,6 +297,14 @@
         check(editor.querySelectorAll('.highlight').length === 2
             && editor.querySelector('i .highlight')?.textContent === '{',
             'Ctrl+Alt+B marks opening braces and skips completed siblings');
+        api.setEditorHtml('first<br>second<br>third');
+        api.selectRangeByIndex('2.0','2.3');
+        check(getSelection().toString()==='sec'&&api.getPlainText()==='first\nsecond\nthird',
+            'Local indexed range keeps exact line-start and character endpoints');
+        api.setEditorHtml('left<span class="line-number">hidden</span><svg class="cursor-marker" xmlns="http://www.w3.org/2000/svg"><text class="cursor">diagram</text></svg>right');
+        const indexRichMarkup=editor.innerHTML;
+        check(api.getPlainText()==='leftdiagramright'&&editor.innerHTML===indexRichMarkup,
+            'Clone-free local indexing preserves authored rich marker classes and live DOM');
         api.setEditorHtml('al<b>pha</b> and beta');
         api.hl('alpha', 1);
         check(editor.querySelectorAll('.highlight1').length === 2 && editor.textContent === 'alpha and beta',

@@ -555,3 +555,13 @@ nonregular, final symlink, overlong, inconsistent or UNC references
 show unavailable status. Image thumbnails and passive reference
 inspection use their existing separate review paths. No new source or
 attachment mutation authority is provided.
+
+### Performance on annotation-dense documents
+
+Repeated merge choices and locating chosen material in a verified rendered merge reuse bounded checkpoints for exact rich-token slicing during each synchronous build/proof. This complements the long-text row cache. Checkpoints preserve the selected line material and original style stack, including zero-width/embedded rich objects on the same logical row. Unusually deep or oversized streams continue with the ordinary exact traversal. This is an internal optimization only: captured originals, side drafts, raw/rendered equality, reference dependencies and save checks are still required, and a provisional best-effort view does not acquire any write or exact location authority.
+
+### Semantic image changes during a merge review
+A referenced semantic PNG in the rendered merge is bound to the actual verified asset revision, including images introduced in manually edited raw merge content. The same decoded RGBA identity can survive recoding, but the previous displayed revision must not silently become a different external file. If an observed change invalidates the displayed dependency, refresh gives read-only literal recovery with the stale image hidden, retains raw HLT and refuses Save. Recompute the comparison or deliberately correct the raw merge before re-verifying; an unchanged-raw retry or restoring the old bytes alone does not revive the retired display evidence.
+
+### Inspect the chosen merged annotations
+After the lower-right rich merge is verified and clean, choose **Merged annotations** beside Inspect metadata. The current merged inventory counts all rich material records and lists up to 256 with logical rows, raw pair numbers and available captured semantic image/reference labels. Embedded payloads and executable metadata remain unopened; literal targets are display-only. When the exact ordered material, native index count and single retained atom token independently verify, clicking a record locates its exact native image/window cell even if several annotations share a row. Otherwise it marks the verified logical row instead. The status explicitly distinguishes exact atom from row-only location; the blue internal marker remains separate from the orange selected upper diff. It never launches an attachment or changes the draft. If the raw/rich result or any captured dependency changes, reopen the inspector after refreshing/recomputing the verified merge. Provisional and stale previews do not claim a current inventory.

@@ -29,6 +29,7 @@ function reviewData(result,{boundedNative=false}={}){
     // unused nested reports. Exact verified output is included as text.
     return {status:p.status,reason:p.reason??result.reason??null,reviewId:p.reviewId,inputs:p.inputs,
         ...((result.format==='spectral-git-merge-review-v1'||relocated)&&result.history?{history:result.history}:{}),
+        ...(result.format==='spectral-git-index-merge-review-v1'&&result.indexConflict?{indexConflict:result.indexConflict}:{}),
         ...(relocated?{relocation:{identity:result.identity,normalization:result.normalization,choicesTemplate:result.choicesTemplate}}:{}),
         sourceGroups:source?.groups??[],independentEdits:source?.independentEdits??0,
         richGroups:rich?.groups??[],mixedStage:rich?.mixedStage??null,mixedStageBindingSha256:rich?.stageBindingSha256??null,explicitAnonymousNoteSlotEvidence:p.proof?.anonymousNoteSlotEvidence??null,explicitDeletionDecisions:p.proof?.explicitDeletionDecisions??null,explicitAdditionDecisions:p.proof?.explicitAdditionDecisions??null,explicitOrderedAdditionDecision:p.proof?.explicitOrderedAdditionDecision??null,explicitOrderedAdditionDecisions:p.proof?.explicitOrderedAdditionDecisions??null,unsupported:rich?.unsupported??[],ambiguities:rich?.ambiguities??p.sourceReview?.rich?.ambiguities??[],
@@ -39,6 +40,18 @@ function reviewData(result,{boundedNative=false}={}){
         approvalTemplate:result.status==='approval-required'?result.approvalTemplate:null};
 }
 function renderReviewHtml(result,{webview=null}={}){
+    if(result.format==='spectral-git-index-merge-review-v1'&&webview){
+        const preview=webview.indexConflictPreviewOnly===true&&webview.previewOnly===true&&webview.indexExportOnly!==true;
+        const isolated=webview.indexExportOnly===true&&webview.previewOnly===false&&webview.indexConflictPreviewOnly!==true;
+        if((!preview&&!isolated)||webview.navigationAvailable!==false||webview.auditAvailable!==false||
+            (webview.fidelityMergeAvailable===true&&webview.indexFidelityReadOnly!==true)||webview.renderedLanePaging===true||
+            (preview&&(webview.exported||result.approvalTemplate))||
+            (isolated&&(webview.exported||result.approvalTemplate)&&result.review.status!=='verified-combined-preview')||
+            (isolated&&result.approvalTemplate&&(result.approvalTemplate.format!=='spectral-git-index-merge-export-approval-v1'||
+                result.approvalTemplate.indexBindingSha256!==result.indexConflict.bindingSha256||
+                result.approvalTemplate.sourceSha256!==result.review.sourceSha256||result.approvalTemplate.companionSha256!==result.review.companionSha256)))
+            throw Error('Index review host mode must explicitly constrain preview, navigation, audit and export.');
+    }
     if(result.format==='spectral-git-relocated-merge-review-v1'&&webview&&webview.previewOnly!==true&&webview.relocationExportOnly!==true)throw Error('Relocation host mode must explicitly constrain export.');
     const data=JSON.stringify({...reviewData(result,{boundedNative:Boolean(webview)}),...(webview?{webview}:{})}).replace(/[<>&\u2028\u2029]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
     const css=asset('merge-review.css')+(webview?.renderedLanePaging?'\n'+asset('rendered-source-lane.css'):''),js=(webview?asset('sipStaticSvg.js')+'\n'+asset('review-raster.js')+'\n'+asset('sipInlineWav.js')+'\n'+asset('review-audio.js')+'\n'+asset('review-payload.js')+'\n':'')+asset('note-context-review.js')+'\n'+(webview?.renderedLanePaging?asset('rendered-lane-style.js')+'\n'+asset('rendered-source-lane.js')+'\n':'')+asset('merge-review.js');
@@ -49,7 +62,7 @@ function renderReviewHtml(result,{webview=null}={}){
     return '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">\n'+
         '<meta http-equiv="Content-Security-Policy" content="'+csp+'"><title>Spectral merge review</title><style>'+css+'</style></head>\n'+
         '<body><header><div class="brand">SPECTRAL <span>MERGE REVIEW</span></div><h1>Review code and explanations together</h1>'+
-        (result.format==='spectral-git-relocated-merge-review-v1'?(webview?.relocationExportOnly?'<p>Explicit native identity, source and rich choices. A separately approved new outside-repository pair only; no Git or original writes.</p></header>':'<p>Explicit native path identity, source and rich choices for pinned Git revisions. Inert preview only; no output or Git writes.</p></header>'):result.format==='spectral-git-merge-review-v1'?(webview&&!webview.previewOnly?'<p>Historical Git merge review of pinned committed blobs. Choose source conflicts, then rich annotations. Export only after explicit approval to a new outside-repository folder; no checkout is modified.</p></header>':'<p>Historical Git merge review of pinned committed blobs. Choose source conflicts first, then rich annotations. No checkout or source file is written.</p></header>'):webview?'<p>Local VS Code merge review. Choose source conflicts, then rich annotation conflicts. Export only after explicit approval to a new folder; reopen if an original changes.</p></header>':'<p>Choose source conflicts first, then rich annotations. No files are changed by this page.</p></header>')+
+        (result.format==='spectral-git-index-merge-review-v1'?(webview?.indexExportOnly?'<p>Captured Git unmerged index stages 1 (base), 2 (ours), 3 (theirs). Export only to a separately approved new outside-repository folder; nothing is applied to Git.</p></header>':'<p>Captured Git unmerged index stages 1 (base), 2 (ours), 3 (theirs), not working-tree conflict markers. Read-only preview; nothing is applied. Re-run to verify current stages.</p></header>'):result.format==='spectral-git-relocated-merge-review-v1'?(webview?.relocationExportOnly?'<p>Explicit native identity, source and rich choices. A separately approved new outside-repository pair only; no Git or original writes.</p></header>':'<p>Explicit native path identity, source and rich choices for pinned Git revisions. Inert preview only; no output or Git writes.</p></header>'):result.format==='spectral-git-merge-review-v1'?(webview&&!webview.previewOnly?'<p>Historical Git merge review of pinned committed blobs. Choose source conflicts, then rich annotations. Export only after explicit approval to a new outside-repository folder; no checkout is modified.</p></header>':'<p>Historical Git merge review of pinned committed blobs. Choose source conflicts first, then rich annotations. No checkout or source file is written.</p></header>'):webview?'<p>Local VS Code merge review. Choose source conflicts, then rich annotation conflicts. Export only after explicit approval to a new folder; reopen if an original changes.</p></header>':'<p>Choose source conflicts first, then rich annotations. No files are changed by this page.</p></header>')+
         '<main id="review"><noscript>This offline review requires its own local script. It never runs input markup.</noscript></main>'+
         '<script type="application/json" id="review-data">'+data+'</script><script>'+js+'</script></body></html>\n';
 }

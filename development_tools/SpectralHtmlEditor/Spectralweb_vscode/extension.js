@@ -28,6 +28,7 @@ const { capture: captureNativeOrigins, replay: replayNativeOrigins, wholeLinePla
 const { saveRecordingRecovery } = require('./lib/localRecordingRecovery');
 const { createHistoricalDiffController } = require('./lib/vscodeHistoricalDiff');
 const { createHistoricalMergeController } = require('./lib/vscodeHistoricalMerge');
+const { createIndexConflictReviewController } = require('./lib/vscodeIndexConflictReview');
 const { createRelocatedHistoricalMergeController } = require('./lib/vscodeRelocatedHistoricalMerge');
 const { createHistoricalSourceRegistry } = require('./lib/vscodeHistoricalSource');
 const { exportIsolatedLiteralProposal } = require('./lib/vscodeLiteralSourceExport');
@@ -83,6 +84,8 @@ function activate(context) {
     const historicalRegistry = createHistoricalSourceRegistry(vscode, context);
     const historicalDiff = createHistoricalDiffController(vscode, context, historicalRegistry);
     const historicalMerge = createHistoricalMergeController(vscode, context, historicalRegistry);
+    const indexConflictReview = createIndexConflictReviewController(vscode,context);
+    context.subscriptions.push(vscode.commands.registerCommand('spectralweb.openIndexConflictReview', async uri=>{await indexConflictReview.open(uri);}));
     const relocatedMerge = createRelocatedHistoricalMergeController(vscode, context, historicalRegistry);
     context.subscriptions.push(vscode.commands.registerCommand('spectralweb.openHistoricalDiffReview', async () => { await historicalDiff.open(); }));
     context.subscriptions.push(vscode.commands.registerCommand('spectralweb.openWorkingDiffReview', async (uri) => { await historicalDiff.openWorking(uri); }));

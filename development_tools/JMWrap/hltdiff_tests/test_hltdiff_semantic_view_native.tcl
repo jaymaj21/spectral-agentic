@@ -26,6 +26,18 @@ try {
     set saved [hlt:save .semantic 1.0 end savingToFile $sourceFile]
     checkSemantic {[lrange $saved 4 end] eq $stream} {native exact full roundtrip excludes sentinel and review image tag}
     checkSemantic {[llength [.semantic image names]]==1 && [llength [.semantic window names]]==5} {native image and distinct opaque materialized windows}
+    # Actual native Tk index units include windows and images. Prove
+    # different same-line atoms by exact selected index and token, not
+    # by text-character arithmetic or the displayed label.
+    set materialInventory [hlt:mergedAnnotationRows $stream {} [dict create records {} omitted 0]]
+    set nativeRows [dict get $materialInventory rows]
+    checkSemantic {[hlt:annotationExactMaterial $stream] eq [hlt:annotationExactMaterial $saved] &&
+        [dict get $materialInventory indices]==[.semantic count -indices 1.0 end-1c]} {actual complete literal and atom material/index units agree}
+    checkSemantic {[hlt:verifiedAnnotationAtomIndex .semantic $stream [lindex $nativeRows 0] $sourceFile [dict get $materialInventory indices]] eq {1.1 1.2} &&
+        [hlt:verifiedAnnotationAtomIndex .semantic $stream [lindex $nativeRows 1] $sourceFile [dict get $materialInventory indices]] eq {1.3 1.4}} {actual same-row native image and note locate distinct single indices}
+    set wrong [lreplace $stream 7 7 Yg==]
+    checkSemantic {[hlt:verifiedAnnotationAtomIndex .semantic $wrong [lindex $nativeRows 1] $sourceFile [dict get $materialInventory indices]] eq {}} {actual same-position different token refuses exact native atom}
+
     checkSemantic {[hlt:to_plain_for_diff [list T a EN YQ==]] ne [hlt:to_plain_for_diff [list T a EN Yg==]]} {native review rich-only payload change distinguishable}
     # Native overlapping Text ranges and a literal tag name should
     # survive actual style restore/save without an evaluator or HTML
@@ -101,6 +113,14 @@ try {
     rename tk_messageBox tk_messageBox-native
     proc tk_messageBox args {return no}
     checkSemantic {[merge-rendered-refresh] && $g(mergeRenderedMode) eq "verified"} {native verified raw review}
+    set inv [hlt:currentMergedAnnotationInventory]
+    set selected [lindex [dict get $inv rows] 0]
+    set g(mergeAnnotationSession) [dict create id 47 inventory $inv]
+    checkSemantic {[dict get $inv canLocateAtom] && [merge-locate-annotation-row 47 [dict get $selected pair]] &&
+        [.renderMerge tag ranges hltdiff_mergeannotationflash] eq {1.8 1.9} &&
+        [string match {Exact native atom verified*} $g(mergeAnnotationLocationStatus)]} {actual merged annotation inspector marks exact native atom without modifying raw}
+    checkSemantic {[lindex [merge-rendered-live] 0] eq "clean" && [.rawMerge get 1.0 end-1c] eq [list T reviewed UNKNOWN opaque]} {actual internal atom selection never dirties rich or raw}
+
     checkSemantic {[merge-write-file] && [hlt:read_utf8_file $g(mergefile)] eq [.rawMerge get 1.0 end-1c]} {native reviewed raw writes exact, no automatic rebuild}
     .renderMerge insert 1.0 X
     checkSemantic {![merge-write-file] && ![merge-rendered-refresh] && [.renderMerge get 1.0 end-1c] eq "Xreviewed"} {native dirty rendered view blocks save and refresh}

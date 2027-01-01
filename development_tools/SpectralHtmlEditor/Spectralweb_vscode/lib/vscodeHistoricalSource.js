@@ -5,9 +5,10 @@ const {localPath,hash}=require('./vscodeReviewInputs');
 const {verifyHistoryCapture,literalPath}=require('./gitReviewObjects');
 const SCHEME='spectral-history';
 const safeLabel=s=>JSON.stringify(s).replace(/[\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'));
-function readInWorker(args,{three=false,working=false}={}){
+function readInWorker(args,{three=false,working=false,index=false,indexCheck=false}={}){
+    if([three,working,index,indexCheck].some(x=>typeof x!=='boolean')||[three,working,index,indexCheck].filter(Boolean).length>1)return Promise.reject(Error('Choose one exact Git review mode.'));
     return new Promise((resolve,reject)=>{
-        const worker=new Worker(path.join(__dirname,'gitReviewWorker.js'),{workerData:{args,three,working}});
+        const worker=new Worker(path.join(__dirname,'gitReviewWorker.js'),{workerData:{args,three,working,index,indexCheck}});
         let settled=false;
         const finish=(error,value)=>{
             if(settled)return;settled=true;clearTimeout(timer);
