@@ -36,6 +36,18 @@ function context(s){
     const c=vm.createContext({Node:{TEXT_NODE:3,ELEMENT_NODE:1}});
     vm.runInContext(block(s),c);return c;
 }
+function exactStandaloneContext(){
+    const c=context(standalone);c.SpectralStandaloneSourceAuthority=require('../lib/standaloneSourceAuthority');
+    const a=standalone.indexOf('function standaloneExactProjection(root)'),b=standalone.indexOf('function exactSourceFileName(',a);
+    assert(a>=0&&b>a);vm.runInContext(standalone.slice(a,b),c);return c;
+}
+function oldExactProjection(c,root){
+    c.clone=root.cloneNode(true);
+    return vm.runInContext('stripSourceExcludedNodes(clone);SpectralStandaloneSourceAuthority.normalizeEol(sourceClipboardTreeText(clone))',c);
+}
+function newExactProjection(c,root){
+    c.root=root;return vm.runInContext('standaloneExactProjection(root)',c);
+}
 function selected(root,fragment,start=root,end=root,expected={}){
     const mutations=[];
     return {startContainer:start,endContainer:end,mutations,
@@ -58,6 +70,36 @@ module.exports=test=>{
             root.cloneNode=()=>{throw Error('live source projection must not clone');};
             assert.equal(vm.runInContext('sourceProjectionWithoutClone(root)',c),expected);
             assert.equal(root.innerHTML,before);
+        }
+    });
+    test('actual standalone exact projection of element and fragment equals independent old clone-and-strip across authored rich atoms',()=>{
+        const c=exactStandaloneContext();
+        for(const tag of ['div','']){
+            const root=element(tag,[text('\ufeff \tleft\r'),element('svg',[element('text',[text('diagram')],['cursor-marker'])],['line-number']),
+                text('\nright  '),element('br'),element('table',[element('tr',[element('td',[text('a'),element('span',[text('hidden')],['spectral-attachment'])]),element('td',[text('b\t')])])]),
+                element('p',[text('end 🦉\r')]),element('button',[text('note')]),element('span',[text('invisible')],['line-number']),text('  tail')]);
+            const before=root.innerHTML,children=root.childNodes.slice(),expected=oldExactProjection(c,root);
+            assert.equal(expected,'\ufeff \tleft\nright  \na\tb\nend 🦉\n  tail');
+            root.cloneNode=()=>{throw Error('exact projection must not clone a live root or fragment');};
+            assert.equal(newExactProjection(c,root),expected);assert.equal(root.innerHTML,before);assert.deepEqual(root.childNodes,children);
+            children.forEach(n=>assert.equal(n.parentNode,root));
+        }
+    });
+    test('actual standalone exact projection matches old clone oracle in 240 random nested element/fragment trees without node allocation',()=>{
+        const c=exactStandaloneContext();let seed=957;const rand=n=>(seed=(Math.imul(seed,1664525)+1013904223)>>>0)%n;
+        const tags=['div','p','span','b','button','svg','text','img','br','li','tr','td','th','audio','table'];
+        const classes=[[],['cursor'],['cursor-marker'],['line-number'],['note-button'],['spectral-attachment'],['ordinary']];
+        const values=['a','\t','🦉','\r','\n','\r\n','','  ','\ufeff'];
+        for(let i=0;i<240;i++){
+            function make(depth){if(!depth||rand(3)===0)return text(values[rand(values.length)]);
+                const tag=tags[rand(tags.length)],children=[];
+                if(!['img','br'].includes(tag))for(let j=0,count=rand(5);j<count;j++)children.push(make(depth-1));
+                return element(tag,children,classes[rand(classes.length)]);}
+            const root=element(i%2?'div':'',Array.from({length:8},()=>make(4)));
+            const before=root.innerHTML,expected=oldExactProjection(c,root),identities=[];
+            function protect(n){identities.push([n,n.parentNode,n.childNodes?.slice()]);if(n.nodeType!==3)n.cloneNode=()=>{throw Error('exact source projection must not clone');};for(const child of n.childNodes||[])protect(child);}
+            protect(root);assert.equal(newExactProjection(c,root),expected);assert.equal(root.innerHTML,before);
+            identities.forEach(([n,parent,children])=>{assert.equal(n.parentNode,parent);assert.deepEqual(n.childNodes,children);});
         }
     });
     test('plain rich serialization takes the no-clone fast path, preserving exact HTML',()=>{
@@ -176,3 +218,18 @@ module.exports=test=>{
         assert.match(standalone,/async function writeSourceClipboardRange\(range,editor\)[\s\S]*?prepareSourceClipboardCopy\(range,editor\)/);
     });
 };
+
+if(require.main===module){
+    if(process.argv[2]){
+        const {performance}=require('node:perf_hooks'),raw=fs.readFileSync(process.argv[2],'utf8'),normalized=raw.replace(/\r\n|\r/g,'\n'),lines=normalized.split('\n'),children=[];
+        for(let i=0;i<lines.length;i++){if(i)children.push(element('br'));if(lines[i])children.push(text(lines[i]));}
+        const root=element('div',children),c=exactStandaloneContext(),originalClone=root.cloneNode.bind(root),rows=[];
+        for(let i=0;i<2;i++){
+            root.cloneNode=originalClone;const start=performance.now(),old=oldExactProjection(c,root),oldMs=performance.now()-start;
+            root.cloneNode=()=>{throw Error('must not clone');};const t=performance.now(),now=newExactProjection(c,root),newMs=performance.now()-t;
+            assert.equal(old,now);assert.equal(now,normalized);c.clone=null;
+            rows.push({oldMs:+oldMs.toFixed(2),newMs:+newMs.toFixed(2),clonedOld:children.length+1,clonedNew:0});
+        }
+        assert(root.childNodes.every(n=>n.parentNode===root));console.log(JSON.stringify({lines:lines.length,sourceChars:raw.length,rows,exact:true}));
+    }else{let n=0;module.exports((name,fn)=>{fn();console.log('PASS '+name);n++});console.log(n+' focused tests passed');}
+}

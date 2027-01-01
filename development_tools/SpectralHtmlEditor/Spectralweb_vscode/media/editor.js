@@ -10494,6 +10494,11 @@
         try{
             const word = getDoubleClickHighlightText(event);
             if (!word) {count=0;return;}
+            if (Array.from(word).length < 3) {
+                count=0;
+                setStatus('Double-click highlights words of at least 3 characters; use a search box for shorter terms.');
+                return;
+            }
             count = highlightRegexRobust(word, 0, false);
             if (count > 0) {
                 setStatus(`${count} occurrence${count === 1 ? '' : 's'} highlighted for "${word}"`);

@@ -11289,7 +11289,7 @@ proc handle_editor_double_click {widget x y} {
     }
     addToStatus "double click behavior =  $dbl_click_behavior"
     if {$dbl_click_behavior == "default"} {
-        highlightCurrentBarebones $tw $pos
+        highlightCurrentBarebones $tw $pos 3
         return
     } elseif {$dbl_click_behavior == "show_trace_loc"} {
         load_tag .t $pos load_tag
@@ -14055,7 +14055,7 @@ proc createResultsWindow {title} {
   
     bind $txtwidget <Double-ButtonPress-1> "
        set pos \[$txtwidget index {@%x,%y}\];
-       highlightCurrentBarebones $txtwidget  \$pos; break;
+       highlightCurrentBarebones $txtwidget  \$pos 3; break;
   
     "
    
@@ -16910,7 +16910,7 @@ proc _is_whole_word_at {w idx len} {
     return 1
 }
 
-proc highlightCurrentBarebones {textwidget pos} {
+proc highlightCurrentBarebones {textwidget pos {minimumChars 1}} {
     global default_highlight
     global highlight_colors
     global case_sensitive
@@ -16940,6 +16940,10 @@ proc highlightCurrentBarebones {textwidget pos} {
         }
         set current_word [string trim $current_word]
         if {[regexp {^\s*$} $current_word]} {
+            return
+        }
+        if {[string length $current_word] < $minimumChars} {
+            addToStatus "Double-click highlights words of at least 3 characters; use a search box for shorter terms."
             return
         }
 

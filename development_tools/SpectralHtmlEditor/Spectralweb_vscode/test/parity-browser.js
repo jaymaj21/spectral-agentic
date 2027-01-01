@@ -861,6 +861,20 @@ async function run() {
                     if(!ok||standaloneExactProjection(editor)!==SpectralStandaloneSourceAuthority.normalizeEol(exactRaw))
                         throw Error('Standalone exact source did not preserve logical source');
                     const note=document.createElement('button');note.className='note-button';note.textContent='N';editor.appendChild(note);
+                    // The actual live source proof and a detached fragment
+                    // must not deep-clone; necessary companion transaction
+                    // copies still run normally in the subsequent checks.
+                    const ownClone=Object.getOwnPropertyDescriptor(editor,'cloneNode'),sourceHtml=editor.innerHTML;
+                    try{
+                        Object.defineProperty(editor,'cloneNode',{configurable:true,value(){throw Error('exact source projection cloned the live editor');}});
+                        if(standaloneExactProjection(editor)!==SpectralStandaloneSourceAuthority.normalizeEol(exactRaw)||editor.innerHTML!==sourceHtml)
+                            throw Error('Standalone clone-free exact source proof changed rich/source');
+                        const detached=document.createDocumentFragment();
+                        detached.append(document.createTextNode('left\r'),document.createElement('button'),document.createTextNode('\nright  '));
+                        Object.defineProperty(detached,'cloneNode',{configurable:true,value(){throw Error('exact source projection cloned a detached fragment');}});
+                        if(standaloneExactProjection(detached)!=='left\nright  '||detached.childNodes.length!==3)
+                            throw Error('Standalone clone-free exact fragment proof changed content');
+                    }finally{if(ownClone)Object.defineProperty(editor,'cloneNode',ownClone);else delete editor.cloneNode;}
                     const ref=SpectralStandaloneTypedLink.createTypedLinkNode(document,{kind:'link',label:'Read <literal> & 🦉',target:{kind:'https',url:'https://example.invalid/x?a=1&b=2'}},'standalone-ref');
                     editor.appendChild(ref);const refBefore=ref.outerHTML,detail=standalonePassiveReferenceDetail(editor,ref);
                     if(detail?.status!=='verified'||!detail.text.includes('Read <literal> & 🦉')||!detail.text.includes('https://example.invalid/x?a=1&b=2'))throw Error('Canonical standalone reference inspector failed native DOM');

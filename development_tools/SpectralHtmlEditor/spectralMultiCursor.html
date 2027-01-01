@@ -4606,17 +4606,16 @@ function getEditorHTML() {
 
         
 
-        document.getElementById('editor').addEventListener('dblclick', function(event) {
-            let word = getDoubleClickHighlightText(event);
-            // For inline SVG text, selection can be empty; fall back to target text
-            if (!word && event.target && event.target.closest('svg')) {
-                word = (event.target.textContent || '').trim();
+        document.getElementById('editor').addEventListener('dblclick', handleStandaloneEditorDoubleClick);
+        function handleStandaloneEditorDoubleClick(event) {
+            const word=getDoubleClickHighlightText(event);
+            if(!word||/[\r\n]/.test(word))return;
+            if(Array.from(word).length<3){
+                setStatus('Double-click highlights words of at least 3 characters; use a search box for shorter terms.');
+                return;
             }
-            if (word.length > 0) {
-                highlightRegexRobust(escapeRegex(word), 0, false);
-                
-            }
-        });
+            highlightRegexRobust(standaloneDoubleClickPattern(word),0,false,word);
+        }
 
         let doubleClickWordBridge = null;
         const doubleClickTokenOptionIds = [
@@ -4646,52 +4645,62 @@ function getEditorHTML() {
         });
 
         function getDoubleClickHighlightText(event) {
-            const selection = window.getSelection();
-            const selected = selection ? selection.toString().trim() : '';
-            const multiwordMode = document.getElementById('doubleClickMultiwordMode')?.checked;
-            const punctuationTokenMode = document.getElementById('doubleClickPunctuationTokenMode')?.checked;
-            const hyphenatedMode = document.getElementById('doubleClickHyphenatedMode')?.checked;
-            if (doubleClickWordBridge === null && !multiwordMode && !punctuationTokenMode && !hyphenatedMode) {
-                return selected;
+            const editor=document.getElementById('editor');
+            const target=event?.target;
+            const scope=target?.nodeType===Node.TEXT_NODE?target.parentElement:target;
+            if(!editor||cursorInsertMode||event?.detail>2||!scope||!editor.contains(scope)||
+                scope.closest?.('button,a,textarea,#textPopup,.cursor,.cursor-marker,.line-number,.spectral-attachment'))return '';
+            const multiwordMode=document.getElementById('doubleClickMultiwordMode')?.checked;
+            const punctuationTokenMode=document.getElementById('doubleClickPunctuationTokenMode')?.checked;
+            const hyphenatedMode=document.getElementById('doubleClickHyphenatedMode')?.checked;
+            const mode=doubleClickWordBridge!==null?'custom':multiwordMode?'phrase':punctuationTokenMode?'punctuation':hyphenatedMode?'hyphen':'word';
+            const selection=window.getSelection(),range=selection?.rangeCount?selection.getRangeAt(0):null;
+            const selected=range&&!range.collapsed&&editor.contains(range.commonAncestorContainer)?selection.toString().trim():'';
+            const pointer=event.isTrusted!==false&&Number.isFinite(event.clientX)&&Number.isFinite(event.clientY);
+            if(!pointer&&mode==='word'&&selected)return selected; // existing explicit synthetic/local selection workflow
+            // Native WebView selection may be empty, a collapsed caret, or
+            // the previous word when dblclick arrives. For actual clicks,
+            // prove the hit in the editor, never choose a random first
+            // descendant text node or an unrelated old selection.
+            let hit=null;
+            if(pointer)try{hit=standaloneDoubleClickCaretHit(event);}catch{/* no point support */}
+            let textNode=getTextNodeForDoubleClickRange(hit,null),offsetRange=hit;
+            const selectedHere=selected&&!selected.includes('\n')&&(!pointer||doubleClickRangeContainsPoint(range,event));
+            if(!textNode&&selectedHere){textNode=getTextNodeForDoubleClickRange(range,event);offsetRange=range;}
+            const parent=textNode?.parentElement;
+            if(textNode&&parent&&editor.contains(textNode)&&!parent.closest('button,a,textarea,#textPopup,.cursor,.cursor-marker,.line-number,.spectral-attachment')){
+                const offset=getDoubleClickTextOffset(textNode,offsetRange);
+                const token=getDoubleClickTokenAtOffset(textNode.nodeValue||'',offset,mode);
+                if(token){
+                    const tokenRange=document.createRange();tokenRange.setStart(textNode,token.start);tokenRange.setEnd(textNode,token.end);
+                    if(!pointer||doubleClickRangeContainsPoint(tokenRange,event)){
+                        // Keep a verified native selection spanning adjacent
+                        // formatting nodes, or a non-ASCII browser word.
+                        if(mode==='word'&&selectedHere&&!/\s/.test(selected)&&selected.includes(token.text)&&selected.length>token.text.length)
+                            return selected;
+                        return token.text;
+                    }
+                }
             }
-
-            const range = selection && selection.rangeCount ? selection.getRangeAt(0) : null;
-            const textNode = getTextNodeForDoubleClickRange(range, event);
-            if (!textNode) {
-                return selected;
-            }
-
-            const offset = getDoubleClickTextOffset(textNode, range);
-            let expanded = '';
-            if (doubleClickWordBridge !== null) {
-                expanded = getTokenSequenceAtTextOffset(textNode.nodeValue || '', offset, 'custom');
-            } else if (multiwordMode) {
-                expanded = getTokenSequenceAtTextOffset(textNode.nodeValue || '', offset, 'phrase');
-            } else if (punctuationTokenMode) {
-                expanded = getTokenSequenceAtTextOffset(textNode.nodeValue || '', offset, 'punctuation');
-            } else {
-                expanded = getTokenSequenceAtTextOffset(textNode.nodeValue || '', offset, 'hyphen');
-            }
-            return expanded || selected;
+            // Preserve genuine selected Unicode/punctuation words (including
+            // SVG text) when browser caret-hit APIs cannot furnish a text node.
+            // Synthetic/local programmatic double-clicks retain selection use.
+            return selectedHere&&(mode!=='word'||!/\s/.test(selected))?selected:'';
         }
 
-        function getTextNodeForDoubleClickRange(range, event) {
-            if (range) {
-                if (range.startContainer && range.startContainer.nodeType === Node.TEXT_NODE) {
-                    return range.startContainer;
-                }
-                if (range.commonAncestorContainer && range.commonAncestorContainer.nodeType === Node.TEXT_NODE) {
-                    return range.commonAncestorContainer;
-                }
+        function doubleClickRangeContainsPoint(range,event){
+            if(!range)return false;
+            try{
+                return Array.from(range.getClientRects()).some(r=>r.width>0&&r.height>0&&
+                    event.clientX>=r.left-1&&event.clientX<=r.right+1&&event.clientY>=r.top-1&&event.clientY<=r.bottom+1);
+            }catch{return false;}
+        }
+        function getTextNodeForDoubleClickRange(range,event) {
+            if(range){
+                if(range.startContainer?.nodeType===Node.TEXT_NODE)return range.startContainer;
+                if(range.commonAncestorContainer?.nodeType===Node.TEXT_NODE)return range.commonAncestorContainer;
             }
-            if (event?.target?.nodeType === Node.TEXT_NODE) {
-                return event.target;
-            }
-            if (event?.target) {
-                const walker = document.createTreeWalker(event.target, NodeFilter.SHOW_TEXT);
-                return walker.nextNode();
-            }
-            return null;
+            return event?.target?.nodeType===Node.TEXT_NODE?event.target:null;
         }
 
         function getDoubleClickTextOffset(textNode, range) {
@@ -4701,30 +4710,42 @@ function getEditorHTML() {
             return 0;
         }
 
-        function getTokenSequenceAtTextOffset(text, offset, mode) {
-            const source = String(text || '');
-            if (!source) return '';
-            const safeOffset = Math.max(0, Math.min(offset, Math.max(0, source.length - 1)));
-            const connectors = mode === 'custom' ? doubleClickWordBridge
-                : mode === 'phrase' ? ' -'
-                : mode === 'punctuation' ? '-.,/:+*&' : '-';
-            // Hex escapes keep supplied characters literal inside the character class.
-            const connectorClass = Array.from(new Set((connectors || '').split('')))
-                .map(character => String.fromCharCode(92) + 'u' + character.charCodeAt(0).toString(16).padStart(4, '0'))
-                .join('');
-            const tokenPattern = new RegExp('[A-Za-z0-9_]+' +
-                (connectorClass ? '(?:[' + connectorClass + ']+[A-Za-z0-9_]+)*' : ''), 'g');
+        function getDoubleClickTokenAtOffset(text,offset,mode) {
+            const source=String(text||'');
+            if(!source||!Number.isInteger(offset)||offset<0||offset>source.length)return null;
+            // Match the same code identifier boundaries as whole-word
+            // highlighting, preserving the explicit connector modes.
+            const connectors=mode==='word'?'':mode==='custom'?doubleClickWordBridge:
+                mode==='phrase'?' -':mode==='punctuation'?'-.,/:+*&':'-';
+            const connectorClass=Array.from(new Set((connectors||'').split('')))
+                .map(character=>String.fromCharCode(92)+'u'+character.charCodeAt(0).toString(16).padStart(4,'0')).join('');
+            const word='[A-Za-z0-9_$]+',tokenPattern=new RegExp(word+(connectorClass?'(?:['+connectorClass+']+'+word+')*':''),'g');
             let match;
-            while ((match = tokenPattern.exec(source)) !== null) {
-                const start = match.index;
-                const end = start + match[0].length;
-                if (safeOffset >= start && safeOffset <= end) {
-                    return match[0].trim();
-                }
+            while((match=tokenPattern.exec(source))!==null){
+                const start=match.index,end=start+match[0].length;
+                if(offset>=start&&offset<=end)return {text:match[0],start,end};
+                if(start>offset)break;
             }
-            return '';
+            return null;
         }
-        
+        function getTokenSequenceAtTextOffset(text,offset,mode) {
+            return getDoubleClickTokenAtOffset(text,offset,mode)?.text??'';
+        }
+
+        function standaloneDoubleClickCaretHit(event){
+            // Same native caret hit as the extension; unlike the old robust
+            // multi-cursor helper this must NOT guess a first descendant word.
+            let point=null;
+            if(document.caretRangeFromPoint)point=document.caretRangeFromPoint(event.clientX,event.clientY);
+            else if(document.caretPositionFromPoint){
+                const hit=document.caretPositionFromPoint(event.clientX,event.clientY);
+                if(hit){point=document.createRange();point.setStart(hit.offsetNode,hit.offset);point.collapse(true);}
+            }
+            if(point?.startContainer?.nodeType===Node.TEXT_NODE)return point;
+            const scope=event.target?.nodeType===Node.TEXT_NODE?event.target.parentElement:event.target;
+            return scope?.closest?.('svg')?rangeFromSvgTextPoint(event):null;
+        }
+
         function rgbToHex(rgb) {
             const match = rgb.match(/^rgb\((\d+),\s*(\d+),\s*(\d+)\)$/);
             if (!match) return '#000000'; // fallback
@@ -4794,7 +4815,7 @@ function getEditorHTML() {
   // Monotone intersection of ordered text records with nonempty regex
   // matches. Unlike a per-match full scan, each earlier record is skipped
   // once. matchAll advances zero-width matches without adding empty spans.
-  function collectStandaloneHighlightPieces(text, records, regex) {
+  function collectStandaloneHighlightPieces(text, records, regex, limit=Infinity) {
     let first=0,matchOrdinal=0;
     const pieces=[];
     for(const match of text.matchAll(regex)){
@@ -4804,7 +4825,10 @@ function getEditorHTML() {
         while(first<records.length&&records[first].end<=start)first++;
         for(let i=first;i<records.length&&records[i].start<end;i++){
             const r=records[i],a=Math.max(start,r.start),b=Math.min(end,r.end);
-            if(a<b)pieces.push({node:r.node,spanStart:a-r.start,spanEnd:b-r.start,absoluteStart:a,absoluteEnd:b,matchOrdinal,matchText:match[0]});
+            if(a<b){
+                if(pieces.length>=limit)return null;
+                pieces.push({node:r.node,spanStart:a-r.start,spanEnd:b-r.start,absoluteStart:a,absoluteEnd:b,matchOrdinal,matchText:match[0]});
+            }
         }
     }
     return pieces;
@@ -4903,7 +4927,76 @@ function getEditorHTML() {
     return session;
   }
 
-  function highlightRegexRobust(pattern, colid , showResultsListing=false) {
+  // Match the extension's code-word boundaries for double-click only.
+  // Ordinary regex search remains the explicit substring/pattern route.
+  function standaloneDoubleClickPattern(word) {
+    return '(?<![A-Za-z0-9_$])'+escapeRegex(word)+'(?![A-Za-z0-9_$])';
+  }
+  const standaloneDoubleClickPieceLimit=16000;
+  const standaloneGeneratedSearchHighlights=new WeakSet();
+  function reusableStandaloneSearchHighlight(node,start,end,overlapSelector) {
+    const span=node.parentElement;
+    if(!span||!standaloneGeneratedSearchHighlights.has(span)||span.id||
+        span.childNodes.length!==1||span.childNodes[0]!==node||start!==0||end!==node.length||
+        Array.from(span.attributes).some(a=>a.name!=='class'&&a.name!=='style')||
+        span.parentElement?.closest(overlapSelector))return null;
+    return span;
+  }
+
+  // Only for an explicit double-click word, never arbitrary regex. On
+  // flat source BRs separate text runs; same word/case-insensitive
+  // matches without allocating one offset record per unmatching line.
+  function planStandaloneFlatLiteralHighlights(editor,regex,literal,limit=standaloneDoubleClickPieceLimit) {
+    if(typeof literal!=='string'||!literal||/[\r\n]/.test(literal))return null;
+    let root=editor,visited=1;
+    if(editor.childNodes.length===1){
+        const child=editor.childNodes[0];
+        if(child.nodeType===Node.ELEMENT_NODE&&child.tagName.toUpperCase()==='DIV'&&child.attributes?.length===0){
+            root=child;visited++;
+        }
+    }
+    // First certify the entire tree, including adjacent Text, before
+    // creating any plan or changing the live DOM.
+    let previousText=false;
+    for(const child of root.childNodes){
+        visited++;
+        if(child.nodeType===Node.TEXT_NODE){if(previousText)return null;previousText=true;}
+        else if(child.nodeType===Node.ELEMENT_NODE&&child.tagName.toUpperCase()==='BR'&&child.attributes?.length===0)previousText=false;
+        else return null;
+    }
+    const pieces=[];let ordinal=0,absolute=(editor.tagName?.toUpperCase()==='DIV'?1:0)+(root===editor?0:1);
+    for(const node of root.childNodes){
+        if(node.nodeType!==Node.TEXT_NODE){absolute++;continue;}
+        const value=node.textContent;
+        if(!regex.ignoreCase){
+            let start=value.indexOf(literal);
+            while(start!==-1){
+                const end=start+literal.length;
+                const accepted=!/[A-Za-z0-9_$]/.test(value.charAt(start-1))&&!/[A-Za-z0-9_$]/.test(value.charAt(end));
+                if(accepted){
+                    if(pieces.length>=limit)return {limited:true};
+                    pieces.push({node,spanStart:start,spanEnd:end,absoluteStart:absolute+start,absoluteEnd:absolute+end,matchOrdinal:++ordinal,matchText:literal});
+                }
+                // Regex advances to end of an accepted match, but can find
+                // a later overlapping candidate when boundaries reject one.
+                start=value.indexOf(literal,accepted?end:start+1);
+            }
+        }else{
+            // Use the same regex engine/case folding as the general path.
+            regex.lastIndex=0;let match;
+            while((match=regex.exec(value))!==null){
+                const start=match.index,end=start+match[0].length;
+                if(end<=start)throw Error('Nonempty literal match expected.');
+                if(pieces.length>=limit)return {limited:true};
+                pieces.push({node,spanStart:start,spanEnd:end,absoluteStart:absolute+start,absoluteEnd:absolute+end,matchOrdinal:++ordinal,matchText:match[0]});
+            }
+        }
+        absolute+=value.length;
+    }
+    return {pieces,visited};
+  }
+
+  function highlightRegexRobust(pattern, colid , showResultsListing=false, literalWord=null) {
     const editor = document.getElementById('editor');
     const isCaseInsensitive = document.getElementById('caseInsensitive')?.checked;
     const regexFlags = isCaseInsensitive ? 'gim' : 'gm';
@@ -4980,9 +5073,16 @@ function getEditorHTML() {
         }
     }
 
-    traverse(editor);
-
-    const highlights=collectStandaloneHighlightPieces(textWithNewlines,textNodes,regex);
+    const doubleClick=!showResultsListing&&colid===0&&typeof literalWord==='string'&&literalWord.length>0&&
+        !/[\r\n]/.test(literalWord)&&pattern===standaloneDoubleClickPattern(literalWord);
+    const limit=doubleClick?standaloneDoubleClickPieceLimit:Infinity;
+    function tooDense(){setStatus('Too many persistent word-highlight pieces; use a more specific token. Nothing changed.');return 0;}
+    const flat=doubleClick?planStandaloneFlatLiteralHighlights(editor,regex,literalWord,limit):null;
+    if(flat?.limited)return tooDense();
+    if(!flat)traverse(editor);
+    else visited=flat.visited;
+    const highlights=flat?flat.pieces:collectStandaloneHighlightPieces(textWithNewlines,textNodes,regex,limit);
+    if(!highlights)return tooDense();
     const bulk=visited>=4096||highlights.length>=256;
 
     if(resultListing){
@@ -5050,16 +5150,19 @@ function getEditorHTML() {
     // live DOM. Existing overlapping highlights use the established clear
     // and fresh-style path because their parent may change.
     const svgRegex=new RegExp(regex.source,regex.flags),svgPlans=[],svgFills=new Map();
-    svgGroups.forEach(grp=>{
-        if(!grp.text)return;
-        const pieces=collectStandaloneHighlightPieces(grp.text,grp.nodes,svgRegex);
+    let remaining=limit-highlights.length;
+    for(const grp of svgGroups.values()){
+        if(!grp.text)continue;
+        const pieces=collectStandaloneHighlightPieces(grp.text,grp.nodes,svgRegex,remaining);
+        if(!pieces)return tooDense();
+        remaining-=pieces.length;
         for(const {node} of pieces){
             const parent=node.parentNode;
             if(parent&&!node.parentElement?.closest(overlapSelector)&&!svgFills.has(parent))
                 svgFills.set(parent,parent instanceof Element?getComputedStyle(parent).fill:null);
         }
         if(pieces.length)svgPlans.push(pieces);
-    });
+    }
     let totalMatches=0,skipped=0;
     const colorSel=document.getElementById("colorChooser").value;
     const fontSel=document.getElementById("fontChooser").value;
@@ -5068,15 +5171,20 @@ function getEditorHTML() {
         const {node,spanStart,spanEnd,anchorId}=piece;
         if(!editor.contains(node)||spanStart<0||spanEnd>node.length||spanEnd<=spanStart){skipped++;return;}
         const needsClear=!!node.parentElement?.closest(overlapSelector);
+        const reused=doubleClick&&needsClear&&!removeUnderlineMode?reusableStandaloneSearchHighlight(node,spanStart,spanEnd,overlapSelector):null;
         const direct=bulk&&!needsClear&&!removeUnderlineMode;
         let range=null;
-        if(!direct){
+        if(!direct&&!reused){
             range=document.createRange();range.setStart(node,spanStart);range.setEnd(node,spanEnd);
             // Nonempty range wholly within a text node: only an ancestor
             // highlight can overlap it. Keep legacy clearing for those.
             if(needsClear)clearStandaloneSingleNodeHighlights(range,editor,node);
         }
-        const span=document.createElement('span');
+        const span=reused||document.createElement('span');
+        // Re-highlighting the entire exact node inside a span that this
+        // session created can update its presentation in place. Preserve
+        // node identity and avoid the old per-hit clone/Range unwrap path.
+        if(reused)span.style.cssText='';
         span.className = colid === 0 ? 'highlight' : 'highlight' + colid;
         if (colid >=1 && colid <= 7 ) {
             span.style.backgroundColor = colorFromButton;
@@ -5109,6 +5217,9 @@ function getEditorHTML() {
         // Special handling of underline removal
         if(removeUnderlineMode) removeUnderlineHelper('editor', range);
 
+        if(reused){
+            piece.appliedNode=span;totalMatches++;return;
+        }
         if(direct){
             if(spanEnd<node.length)node.splitText(spanEnd);
             const middle=spanStart?node.splitText(spanStart):node;
@@ -5118,6 +5229,7 @@ function getEditorHTML() {
             if(range.collapsed||!editor.contains(range.commonAncestorContainer)){skipped++;return;}
             range.surroundContents(span);
         }
+        standaloneGeneratedSearchHighlights.add(span);
         piece.appliedNode=span;
         totalMatches++;
     });
@@ -5353,6 +5465,30 @@ function standaloneFileLoadCurrent(snapshot) {
             r.startOffset===snapshot.startOffset&&r.endOffset===snapshot.endOffset));
 }
 
+// Only generated text/BR is eligible for the fast plain opening
+// path. Independently project the actual constructed DOM, not expected
+// input. A different element/attributed BR falls back to full checks.
+function projectStandaloneGeneratedPlain(root) {
+    if(!root?.childNodes)return null;
+    const parts=[];
+    for(const child of root.childNodes){
+        if(child.nodeType===Node.TEXT_NODE)parts.push(child.textContent);
+        else if(child.nodeType===Node.ELEMENT_NODE&&child.tagName?.toUpperCase()==='BR'&&child.attributes?.length===0)parts.push('\n');
+        else return null;
+    }
+    return parts.join('').replace(/\r\n|\r/g,'\n');
+}
+
+// Single conservative hydration discriminator for imported rich files.
+// Exactly the union of hydrateEditorControls' descendant selectors,
+// including embedded media. Unknown/unsupported DOM operations fall
+// back to the full hydration routine.
+function needsStandaloneOpeningHydration(root){
+    try{
+        return typeof root.querySelector!=='function'||!!root.querySelector('button[onclick*="showText"],.note-button,a[onclick],a[data-select-id],.image-button-reveal[data-imghtml],video[src^="data:video/"]');
+    }catch{return true;}
+}
+
 // Deliberate standalone exact-source mode. The rich HTML document and
 // exact source authority remain separate; no disk write or network call.
 let standaloneSourceBinding=null,standaloneSourceLoadBusy=false;
@@ -5379,9 +5515,11 @@ function clearStandaloneSourceBinding(){
     if(pair)pair.disabled=true;
 }
 function standaloneExactProjection(root){
-    const clone=root.cloneNode(true);
-    stripSourceExcludedNodes(clone);
-    return SpectralStandaloneSourceAuthority.normalizeEol(sourceClipboardTreeText(clone));
+    // This is a read-only projection, not the detached transaction or
+    // companion serialization itself. The shared static exclusion set
+    // is exactly the old clone-and-strip source view, including fragments.
+    // Retain independent before/after source/HTML/file identity proofs.
+    return SpectralStandaloneSourceAuthority.normalizeEol(sourceProjectionWithoutClone(root));
 }
 function exactSourceFileName(name){
     return typeof name==='string'&&name.length>0&&name.length<=255&&name!=='.'&&name!=='..'&&!/[\\/\u0000-\u001f]/.test(name);
@@ -5397,7 +5535,8 @@ async function selectStandaloneExactSource(file,mode){
         if(bytes.length!==file.size)throw Error('Selected source byte count changed.');
         const raw=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes),logical=SpectralStandaloneSourceAuthority.normalizeEol(raw);
         const fragment=mode==='open'?SpectralStandaloneSourceAuthority.makeSourceFragment(document,logical):null;
-        const model=SpectralStandaloneSourceAuthority.sourceModel(bytes,standaloneExactProjection(fragment??editor));
+        const openingProjection=fragment?projectStandaloneGeneratedPlain(fragment):null;
+        const model=SpectralStandaloneSourceAuthority.sourceModel(bytes,openingProjection??standaloneExactProjection(fragment??editor));
         if(!standaloneFileLoadCurrent(snapshot))throw Error('Editor changed during source read; nothing replaced or bound.');
         if(mode==='open'){
             // Keep the current editor untouched unless the local operator
@@ -5419,7 +5558,7 @@ async function selectStandaloneExactSource(file,mode){
             }
             try{
                 editor.replaceChildren(fragment);
-                if(standaloneExactProjection(editor)!==model.logical)throw Error('Live source projection does not match selected bytes.');
+                if((projectStandaloneGeneratedPlain(editor)??standaloneExactProjection(editor))!==model.logical)throw Error('Live source projection does not match selected bytes.');
             }catch(error){editor.replaceChildren(...priorNodes);throw error;}
             if(snapshot.html||priorSource)recoveryExactSourceDraft={html:priorDraft.innerHTML,name:currentFileName,style:snapshot.style,css:snapshot.css,...(priorSource?{source:priorSource}:{})};
             removeImportedEditorCss();editor.removeAttribute('style');cursors=[];lineNumbersShown=false;
@@ -5427,7 +5566,8 @@ async function selectStandaloneExactSource(file,mode){
             const point=document.createRange();point.selectNodeContents(editor);point.collapse(true);
             savedEditorRange=point.cloneRange();const sel=window.getSelection();sel.removeAllRanges();sel.addRange(point);
         }
-        if(standaloneExactProjection(editor)!==model.logical)throw Error('Live source projection does not match selected bytes.');
+        const finalProjection=(mode==='open'?projectStandaloneGeneratedPlain(editor):null)??standaloneExactProjection(editor);
+        if(finalProjection!==model.logical)throw Error('Live source projection does not match selected bytes.');
         standaloneSourceBinding={editor,model,name:file.name,documentName:currentFileName};
         exactSourceStatus('Exact UTF-8 source bound: '+file.name+'. Annotation-only export preserves original bytes.');
         return true;
@@ -5592,18 +5732,24 @@ document.getElementById('fileLoader').addEventListener('change', async function(
                     source = doc.getElementById('editor');
                 }
                 const node = document.createDocumentFragment();
+                let plainVerified=false;
                 if (source) {
-                    node.append(...Array.from(source.childNodes, child => document.importNode(child, true)));
+                    // Large source units can have 60k+ top-level children.
+                    // No spread-argument ceiling or second full node array;
+                    // import the same detached nodes in exact order.
+                    for(const child of source.childNodes)node.appendChild(document.importNode(child,true));
                     // Old exports can contain ephemeral cursor/line-number
                     // markup; these are not persistent rich annotations.
                     stripStandaloneTransientMarkers(node);
                 } else {
                     const textContainer = document.createElement('div');
                     textContainer.innerHTML = escapeTextWithLineBreaks(contents);
+                    plainVerified=textContainer.attributes?.length===0&&
+                        projectStandaloneGeneratedPlain(textContainer)===contents.replace(/\r\n|\r/g,'\n');
                     node.appendChild(textContainer);
                     doc = null;
                 }
-                loaded.push({ file, node, doc });
+                loaded.push({ file, node, doc, plainVerified });
             } catch (err) {
                 failures.push(`${file.name}: ${err.message}`);
             }
@@ -5629,6 +5775,10 @@ document.getElementById('fileLoader').addEventListener('change', async function(
             if (svg) fragment.appendChild(document.createElement('br'));
         }
         const lastNode = fragment.lastChild;
+        // All-generated, independently verified plain containers and
+        // separators only. Capture their original identity before native
+        // adoption. Unknown/mixed/rich documents always hydrate normally.
+        const plainChildren=!svgOnly&&loaded.every(item=>item.plainVerified===true)?Array.from(fragment.childNodes):null;
         if (svgOnly) {
             if (!editor.contains(range.commonAncestorContainer)) {
                 throw new Error('The insertion point is no longer inside the editor.');
@@ -5659,7 +5809,9 @@ document.getElementById('fileLoader').addEventListener('change', async function(
         const selection = window.getSelection();
         selection.removeAllRanges();
         selection.addRange(after);
-        hydrateEditorControls(editor);
+        const plainAdopted=plainChildren&&editor.childNodes.length===plainChildren.length&&
+            plainChildren.every((node,i)=>editor.childNodes[i]===node);
+        if(!plainAdopted&&needsStandaloneOpeningHydration(editor))hydrateEditorControls(editor);
         currentFileName = loaded[0].file.name;
         setStatus(`Loaded ${loaded.length} file(s): ${loaded.map(item => item.file.name).join(', ')}` +
             (failures.length ? `. Failed: ${failures.join('; ')}` : '.'));
